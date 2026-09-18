@@ -1,0 +1,9 @@
+{
+  "name": "@courses-tools/neural-network-lab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node ../../scripts/copy-static.mjs"
+  }
+}

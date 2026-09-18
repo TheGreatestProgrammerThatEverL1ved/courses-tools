@@ -1,0 +1,18 @@
+{
+  "name": "courses-tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Interactive tools for teaching and exploring course material.",
+  "engines": {
+    "node": "24.x"
+  },
+  "workspaces": [
+    "tools/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "test": "node --test"
+  }
+}

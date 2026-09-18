@@ -1,0 +1,115 @@
+# Courses Tools
+
+Набір інтерактивних інструментів для навчальних курсів. Кожен тул має власну папку в `tools/`; один спільний сервер запускає обраний тул за змінною середовища `COURSE_TOOL`.
+
+**Поточний стан:** готовий каркас репозиторію, збірка й перемикання тулів. Перший тул має стартову сторінку; редактор нейромереж і графічний калькулятор ще не реалізовані.
+## Тули
+
+| Значення `COURSE_TOOL` | Інструмент | Статус |
+| --- | --- | --- |
+| `neural-network-lab` | [Редактор нейромереж і графічний калькулятор](tools/neural-network-lab/README.md) | Каркас |
+## Структура
+
+| Шлях | Призначення |
+| --- | --- |
+| `tools/<tool-name>/` | Окремий тул зі своїм `package.json` і README |
+| `tools/<tool-name>/public/` | Вихідні статичні файли поточного каркаса |
+| `tools/<tool-name>/dist/` | Готовий вебінтерфейс після збірки; не зберігається в Git |
+| `server.mjs` | Вибір тулу та видача його файлів |
+| `scripts/copy-static.mjs` | Збірка простих статичних тулів |
+| `test/` | Перевірки вибору тулу та HTTP-сервера |
+| `.env.example` | Приклад локальних налаштувань |
+| `Procfile` | Команда запуску на Heroku |
+
+Тули організовані як npm workspaces. `npm run build` збирає **всі** тули, а `npm start` читає `COURSE_TOOL` **під час запуску**. Тому перемикання між уже зібраними тулами потребує лише зміни змінної й перезапуску процесу.
+## Локальний запуск
+
+Потрібен **Node.js 24.x** із npm. Усі команди виконуються з кореня репозиторію.
+
+```sh
+git clone https://github.com/TheGreatestProgrammerThatEverL1ved/courses-tools.git
+cd courses-tools
+npm ci
+cp .env.example .env
+npm run build
+npm start
+```
+
+Відкрий [localhost:3000](http://localhost:3000). Репозиторій приватний, тому для клонування потрібна авторизація GitHub.
+
+У `.env`:
+
+```dotenv
+COURSE_TOOL=neural-network-lab
+PORT=3000
+```
+
+- `COURSE_TOOL` — назва папки тулу. Типове значення: `neural-network-lab`.
+- `PORT` — порт локального сервера, типово `3000`. На Heroku він надається платформою.
+- Змінні, задані середовищем запуску, мають пріоритет над `.env`. Сам файл `.env` не додається в Git.
+
+Щоб переключитися на інший доданий тул, зміни тільки `COURSE_TOOL` і перезапусти `npm start`. Після редагування коду або додавання нового тулу повторно виконай `npm run build`. Невідома назва тулу чи відсутня збірка зупиняє запуск із поясненням.
+## Додавання нового тулу
+
+1. Створи `tools/my-tool/` і додай README та `public/index.html`. Використовуй малі латинські літери, цифри й дефіси в назві папки.
+2. Додай у цю папку `package.json`:
+
+```json
+{
+  "name": "@courses-tools/my-tool",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node ../../scripts/copy-static.mjs"
+  }
+}
+```
+
+3. Виконай `npm install`, щоб оновити спільний `package-lock.json`, потім `npm run build`.
+4. Задай `COURSE_TOOL=my-tool` у `.env` і запусти `npm start`.
+5. Додай тул у таблицю вище та збережи оновлений lockfile в Git.
+
+Для інтерфейсу на TypeScript або з іншим збирачем задай власний build-скрипт і залежності у workspace. Контракт лишається одним: збірка створює `tools/<tool-name>/dist/index.html` та всі необхідні браузеру файли всередині `dist/`. Ресурси й Web Workers мають бути доступні від кореня сайту `/`. Сервер повертає 404 для відсутніх файлів і не підміняє їх HTML-сторінкою.
+
+Під час одного запуску сервер видає лише обраний тул. Обчислення навчальних моделей виконуватимуться в браузері; сервер відповідає за доставку файлів.
+## Heroku
+
+Потрібні Heroku CLI, авторизований обліковий запис і локальна копія репозиторію. Для нового застосунку на Cedar заміни `your-app-name` на свою унікальну назву:
+
+```sh
+heroku login
+heroku create your-app-name --stack heroku-24
+heroku buildpacks:set heroku/nodejs --app your-app-name
+heroku config:set COURSE_TOOL=neural-network-lab --app your-app-name
+git push heroku main
+heroku ps:scale web=1:basic --app your-app-name
+heroku open --app your-app-name
+```
+
+Heroku встановлює залежності, запускає кореневий `npm run build` і стартує сервер за `Procfile`. Basic — платний тариф; активні студентські кредити можуть покривати його вартість. Актуальні умови — на [сторінці тарифів](https://www.heroku.com/pricing/).
+
+Якщо Heroku-застосунок уже існує, замість `heroku create` прив'яжи його до локального репозиторію:
+
+```sh
+heroku git:remote --app your-app-name
+```
+
+На Heroku змінна задається через **Settings → Config Vars**, а не через файл `.env`. `PORT` вручну задавати не потрібно.
+
+Після додавання та розгортання іншого тулу для перемикання достатньо:
+
+```sh
+heroku config:set COURSE_TOOL=my-tool --app your-app-name
+```
+
+Зміна Config Var перезапускає застосунок. Повторний deploy для вибору вже зібраного тулу не потрібен. Перезавантаж сторінку браузера, щоб відкрити новий тул; уже відкрита вкладка сама не переключиться.
+
+Довідка: [Node.js на Heroku](https://devcenter.heroku.com/articles/deploying-nodejs), [збірка](https://devcenter.heroku.com/articles/nodejs-classic-buildpack-builds), [Config Vars](https://devcenter.heroku.com/articles/config-vars).
+## Перевірка
+
+```sh
+npm test
+```
+
+Тести запускають сервер із тимчасовими тулами та перевіряють їхній вибір, видачу ресурсів, помилки конфігурації й недоступність файлів за межами обраної збірки.

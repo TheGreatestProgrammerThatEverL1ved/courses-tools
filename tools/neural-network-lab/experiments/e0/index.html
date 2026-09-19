@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="uk">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E0 — дослідницький стенд</title>
+<style>
+  :root { font: 16px system-ui; color-scheme: light; }
+  body { margin: 1rem; max-width: 76rem; }
+  math-field { display: block; min-height: 3rem; margin: 1rem 0; font-size: 1.3rem; }
+  button,input { font: inherit; margin: .3rem; }
+  :focus-visible { outline: 3px solid #7434bb; outline-offset: 3px; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #board { width: min(100%,900px); height: 420px; border: 1px solid #555; }
+</style>
+<h1>Технічний стенд E0</h1>
+<p>Експерименти бібліотек; інтерфейс Neural Network Lab ще не реалізовано.</p>
+<label id="formula-label">Математичний вираз</label>
+<div id="formula-host"></div>
+<button id="parse">Перевірити вираз у Worker</button>
+<p id="status" role="status"></p>
+<pre id="result"></pre>
+<button id="cartesian">Декартова площина</button><button id="log">Логарифмічна вісь</button><button id="polar">Полярна сітка</button>
+<div id="board" role="group" aria-label="Експериментальна координатна площина"></div>
+<canvas id="export-canvas" hidden></canvas>
+<label>Вага (стенд черг) <input id="weight" type="range" min="-5" max="10" step="0.01" value="5"></label>
+<output id="analysis-status" aria-live="polite">Аналіз не запущений</output>
+<pre id="network-result" data-status="empty"></pre>
+<label>Дослідження кривої: x <input id="trace-x" type="range" min="-4" max="6" step="0.1" value="0"></label>
+<button id="trace-play">Увімкнути звук кривої</button><button id="trace-stop">Зупинити звук</button>
+<p id="trace-info" role="status"></p>
+<script type="module" src="./main.mjs"></script>
+</html>

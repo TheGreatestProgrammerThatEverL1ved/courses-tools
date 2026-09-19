@@ -4,6 +4,28 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node ../../scripts/copy-static.mjs"
+    "build": "node ../../scripts/copy-static.mjs",
+    "e0:math": "node experiments/e0/math.check.mjs",
+    "e0:analysis": "node experiments/e0/analysis.check.mjs",
+    "e0:catalog": "node experiments/e0/catalog.check.mjs",
+    "e0:prepare-mathcat": "node experiments/e0/prepare-mathcat.mjs",
+    "e0:braille": "node experiments/e0/braille.check.mjs",
+    "e0:tactile": "node experiments/e0/tactile.mjs",
+    "e0:persistence": "node experiments/e0/persistence.check.mjs",
+    "e0:portability": "node experiments/e0/portability.check.mjs",
+    "e0:build": "vite build --config experiments/e0/vite.config.mjs",
+    "e0:browser": "node experiments/e0/browser.check.mjs",
+    "e0:serve": "node experiments/e0/serve.mjs"
+  },
+  "devDependencies": {
+    "@cortex-js/compute-engine": "0.131.3",
+    "jstat": "1.9.6",
+    "jsxgraph": "1.13.3",
+    "mathjax": "4.1.3",
+    "mathlive": "0.110.0",
+    "ml-levenberg-marquardt": "5.1.0",
+    "ml-matrix": "6.15.0",
+    "playwright": "1.63.0",
+    "vite": "8.3.0"
   }
 }

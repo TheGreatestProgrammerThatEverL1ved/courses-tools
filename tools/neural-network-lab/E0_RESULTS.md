@@ -194,3 +194,12 @@ Production parser/scopes, повна схема документа й dirty-dial
 Локальні звіти відокремлено в `experiments/e0/artifacts/review-e0.1/baseline/` та `after/`; історичні виміри вище не замінено. Малий/великий persistence-fixtures після baseline скопійовані для R5, а не згенеровані новим stress-прогоном. Різниця лічильників URL залежить від моменту відкидання застарілого імпорту; критерієм є збалансоване звільнення. Порівняння часу/пам'яті не використано для заяви про оптимізацію. Команди й передумови — у [README](README.md#вибіркові-перевірки-e0).
 
 Не виконано: новий MathCAT network download, повний `e0:catalog`, повтор великого Node memory benchmark, інший фізичний комп'ютер, узгоджений навчальний ноутбук/P1–P5, ручний screen reader/native browser zoom/фізичний звук, експертне Braille/embossing-приймання. Braille-блокер та O-01–O-04 лишаються відкритими. Push і deployment не виконувалися.
+### Уточнення E0.1 — рання відмова імпорту за розміром, 20.09.2026
+
+На базі `7ef02eb` підтверджено вузький дефект: завеликий файл B відхилявся до збільшення `generation`, тому затриманий імпорт A міг замінити вже відкритий документ C і статус `file:size`. Новий детермінований browser-тест із керованим Promise у `image.decode()` спочатку впав: A повернув `imported` замість `stale-import`.
+
+У `portability.mjs` інвалідацію перенесено після перевірки скасованого вибору, але перед перевіркою розміру. Регресія перевіряє незмінність C, epoch, історії й кількості commit, збереження його доступного object URL, звільнення тимчасового URL A та статус `file:size`. Завеликий файл не читається й не передається у Worker. Окремі варіанти для `null` та `undefined` підтверджують відсутність змін і успішне завершення попереднього A.
+
+Фактично виконано на Node 24.21.0: `npm run e0:lifecycle -w @courses-tools/neural-network-lab` — 12 Worker/Lane + 6 harness checks PASS; `npm run e0:build -w @courses-tools/neural-network-lab` — PASS; `npm run e0:lifecycle:browser -w @courses-tools/neural-network-lab` — 12 сценаріїв PASS після виправлення. Browser-прогони виконано з локальним Chrome поза мережевим sandbox; звіт після зміни — `/tmp/nnlab-e01-refinement-after/lifecycle-browser.json`. Відомі Vite warnings щодо JessieCode `eval` і великого chunk залишилися.
+
+Повний E0, Braille-дослідження та performance benchmarks у цьому уточненні не запускалися; історичні виміри не змінено. Результат E0.1 очікує зовнішнього review. Нові продуктові задачі залишаються на паузі.

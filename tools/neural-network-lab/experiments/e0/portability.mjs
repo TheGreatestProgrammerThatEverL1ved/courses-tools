@@ -61,11 +61,12 @@ async function decodeImage(image) {
 async function importFile(file) {
   requireActive();
   if (!file) return { cancelled: true };
+  // Кожен вибраний файл заміщує попередню спробу, навіть якщо одразу завеликий.
+  const ticket = ++generation, candidateURLs = [];
   if (file.size > limits.file) {
     status.textContent = 'file:size';
     throw new Error('file:size');
   }
-  const ticket = ++generation, candidateURLs = [];
   let committed = false;
   status.textContent = 'Перевірка';
   try {

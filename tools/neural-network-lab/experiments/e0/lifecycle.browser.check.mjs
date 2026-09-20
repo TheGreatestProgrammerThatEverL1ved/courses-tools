@@ -4,6 +4,7 @@ import { withBrowser } from './browser-session.mjs';
 import { artifact, prepareArtifacts } from './artifacts.mjs';
 import { fixture } from './portable-fixture.mjs';
 import { png } from './png-fixture.mjs';
+import { limits } from './persistence.mjs';
 
 const demo = JSON.stringify(await fixture(png()));
 const results = [];
@@ -121,6 +122,80 @@ await withBrowser(async ({ browser, server }) => {
     assert.equal(await page.locator('#status').textContent(), 'Некоректна вага');
     await page.evaluate(() => window.portability.dispose());
   });
+
+  for (const selection of ['oversized', 'null', 'undefined']) {
+    await scenario(`pending import after ${selection} selection`, async page => {
+      await page.evaluate(() => window.portability.ready);
+      await page.evaluate(async demo => {
+        const current = JSON.parse(demo);
+        current.metadata.title = 'Документ C';
+        await window.portability.importFile(new File([JSON.stringify(current)], 'C.json'));
+      }, demo);
+      const before = await page.evaluate(() => window.portability.snapshot());
+      const currentURL = await page.locator('#images img').getAttribute('src');
+      await page.evaluate(demo => {
+        const decode = HTMLImageElement.prototype.decode;
+        HTMLImageElement.prototype.decode = async function () {
+          await decode.call(this);
+          await new Promise(resolve => { window.releaseImage = resolve; });
+        };
+        const candidate = JSON.parse(demo);
+        candidate.metadata.title = 'Документ A';
+        window.pendingImport = window.portability.importFile(new File([JSON.stringify(candidate)], 'A.json'))
+          .then(() => 'imported', error => error.message);
+      }, demo);
+      await page.waitForFunction(() => !!window.releaseImage);
+      const decoding = await page.evaluate(() => window.portability.snapshot());
+      assert.equal(decoding.counters.liveURLs, before.counters.liveURLs + 1);
+
+      const attempt = await page.evaluate(async ({ selection, fileLimit }) => {
+        // Після decode A більше немає RPC; новий файл не має потрапити у Worker.
+        window.holdRequests = true;
+        let file, reads = 0;
+        if (selection === 'oversized') {
+          file = new File([new Uint8Array(fileLimit + 1)], 'B.json');
+          for (const method of ['text', 'arrayBuffer', 'stream', 'slice']) {
+            file[method] = () => { reads++; throw new Error('unexpected-file-read'); };
+          }
+        } else if (selection === 'null') file = null;
+        let result;
+        try { result = await window.portability.importFile(file); }
+        catch (error) { result = error.message; }
+        return { result, reads, sent: window.heldRequests.length,
+          status: document.querySelector('#status').textContent, state: window.portability.snapshot() };
+      }, { selection, fileLimit: limits.file });
+      assert.equal(attempt.reads, 0);
+      assert.equal(attempt.sent, 0);
+      assert.deepEqual(attempt.state, decoding);
+      if (selection === 'oversized') {
+        assert.equal(attempt.result, 'file:size');
+        assert.equal(attempt.status, 'file:size');
+      } else {
+        assert.deepEqual(attempt.result, { cancelled: true });
+        assert.equal(attempt.status, 'Перевірка');
+      }
+
+      await page.evaluate(() => window.releaseImage());
+      const outcome = await page.evaluate(() => window.pendingImport);
+      const after = await page.evaluate(() => window.portability.snapshot());
+      if (selection === 'oversized') {
+        assert.equal(outcome, 'stale-import');
+        assert.deepEqual(after, { ...before, counters: { ...before.counters,
+          created: before.counters.created + 1, revoked: before.counters.revoked + 1 } });
+        assert.equal(await page.locator('#status').textContent(), 'file:size');
+        assert.equal(await page.locator('#images img').getAttribute('src'), currentURL);
+        assert.equal(await page.evaluate(async url => (await fetch(url)).ok, currentURL), true);
+      } else {
+        assert.equal(outcome, 'imported');
+        assert.equal(after.current.metadata.title, 'Документ A');
+        assert.equal(after.epoch, before.epoch + 1);
+        assert.equal(after.counters.commits, before.counters.commits + 1);
+        assert.equal(after.counters.liveURLs, before.counters.liveURLs);
+        assert.equal(await page.locator('#status').textContent(), 'Імпортовано');
+      }
+      await page.evaluate(() => window.portability.dispose());
+    });
+  }
 
   await scenario('image decode deadline leaves no candidate resources', async page => {
     await page.evaluate(() => window.portability.ready);

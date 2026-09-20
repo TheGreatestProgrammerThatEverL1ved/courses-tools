@@ -21,7 +21,7 @@ export function geometryProbe() {
     { name: 'h₁', segments: sample(x => activations.sigmoid(5 * x - 5), [[-4, 6]]) },
     { name: 'h₂', segments: sample(x => activations.sigmoid(5 * x - 15), [[-4, 6]]) },
     { name: 'Identity: y=10', segments: sample(x => network(x, { activation: 'identity' }).y, [[-4, 6]]) },
-    { name: 'piecewise', segments: [...sample(x => -1, [[-4, -.001]]), ...sample(x => 1, [[0, 6]])] }
+    { name: 'piecewise', segments: [...sample(() => -1, [[-4, -.001]]), ...sample(() => 1, [[0, 6]])] }
   ];
   for (let i = curves.length; i < 20; i++) curves.push({ name: `sin(x)+${i / 5}`, segments: sample(x => Math.sin(x) + i / 5, [[-4, 6]]) });
   return { curves, polygon: [[-4, -4], [-4, 6], [6, 6]], vertices: curves.reduce((n, c) => n + c.segments.reduce((m, s) => m + s.x.length, 0), 0) };

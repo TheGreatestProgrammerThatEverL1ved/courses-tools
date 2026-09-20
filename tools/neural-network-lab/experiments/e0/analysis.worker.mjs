@@ -22,7 +22,8 @@ self.onmessage = async ({ data }) => {
     if (data.kind === 'analysis-probe') self.postMessage({ ...data, status: 'ok', result: analysisProbe(), elapsed: performance.now() - start });
     if (data.kind === 'hang') {
       self.postMessage({ kind: 'started', requestId: data.requestId });
-      // Навмисний монолітний виклик доводить terminate/watchdog, а не cooperative cancel.
+      // Навмисний нескінченний цикл: лише watchdog у головному потоці та terminate()
+      // можуть зупинити цей негативний сценарій. Cooperative cancel тут неможливий.
       for (;;) Math.sqrt(performance.now());
     }
   } catch (error) { self.postMessage({ ...data, status: 'error', error: error.message }); }

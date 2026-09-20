@@ -1,12 +1,13 @@
+import { artifact, prepareArtifacts } from './artifacts.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { fixture } from './portable-fixture.mjs';
 import { png } from './png-fixture.mjs';
 import { validateFile, limits, digest } from './persistence.mjs';
 const asFile=obj=>new File([JSON.stringify(obj)],'demo.nnlab.json');
 const original=await fixture(png());
-await mkdir(new URL('./artifacts/',import.meta.url),{recursive:true});
+await prepareArtifacts();
 test('R5: round-trip відомих полів, ресурсу та фактичних випадкових значень; playback paused',async()=>{
   const before=structuredClone(original),result=await validateFile(asFile(original));
   assert.deepEqual(original,before); // кандидат не мутує старий документ
@@ -14,7 +15,7 @@ test('R5: round-trip відомих полів, ресурсу та фактич
   for(const k of ['ticker','animationSettings','toneSettings'])expected.document.interaction[k].playing=false;
   assert.deepEqual(result.candidate,expected);assert.deepEqual(Buffer.from(result.decoded[0].buffer),png());
   const again=await validateFile(asFile(result.candidate));assert.deepEqual(again.candidate,expected);
-  await writeFile(new URL('./artifacts/demo.nnlab.json',import.meta.url),JSON.stringify(original));
+  await writeFile(artifact('demo.nnlab.json'),JSON.stringify(original));
 });
 test('R5: версії, capability, модель, посилання, числові межі й ресурс відхиляються до commit',async()=>{
   const cases=[['capability:future.v9',x=>x.requiredCapabilities.push('future.v9')],['schemaVersion',x=>x.schemaVersion=2],['mathSemanticsVersion',x=>x.mathSemanticsVersion=2],
@@ -36,9 +37,9 @@ test('R5: вимір навчального прикладу та PNG-ресур
   large.document.items.push(...[2,3].map(i=>({id:`img${i}`,kind:'image',resourceId:`r${i}`})));large.document.itemOrder.push('img2','img3');
   const smallResult=await validateFile(asFile(original)),largeFile=asFile(large),largeResult=await validateFile(largeFile);
   assert.ok(largeResult.metrics.resourceBytes>18*2**20&&largeResult.metrics.resourceBytes<limits.totalResources);
-  await writeFile(new URL('./artifacts/large.nnlab.json',import.meta.url),await largeFile.text());
+  await writeFile(artifact('large.nnlab.json'),await largeFile.text());
   const report={limits,small:smallResult.metrics,large:largeResult.metrics,note:'Node memoryUsage на контрольних точках, не безперервний peak і не браузерна/GPU пам’ять'};
-  await writeFile(new URL('./artifacts/persistence-node.json',import.meta.url),JSON.stringify(report,null,2));
+  await writeFile(artifact('persistence-node.json'),JSON.stringify(report,null,2));
   console.log('R5 memory evidence',JSON.stringify(report));
   large.resources.push({...large.resources[0],id:'r4'});
   await assert.rejects(validateFile(asFile(large)),/file:size/);

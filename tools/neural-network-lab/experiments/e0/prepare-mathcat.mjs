@@ -8,7 +8,7 @@ const directory = new URL('./artifacts/mathcat/MathCATDemo/',import.meta.url);
 await mkdir(directory,{recursive:true});
 const hashes = {};
 for(const file of files) {
-  const response = await fetch(`https://raw.githubusercontent.com/daisy/MathCATDemo/${commit}/${file}`);
+  const response = await fetch(`https://raw.githubusercontent.com/daisy/MathCATDemo/${commit}/${file}`, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw Error(`${file}: HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
   hashes[file] = createHash('sha256').update(bytes).digest('hex');

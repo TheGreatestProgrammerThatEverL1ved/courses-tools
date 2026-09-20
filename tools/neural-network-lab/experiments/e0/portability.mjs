@@ -1,43 +1,166 @@
 import { limits } from './persistence.mjs';
 import { network } from './network-fixture.mjs';
-const worker=new Worker(new URL('./persistence.worker.mjs',import.meta.url),{type:'module'});
-let current=null,epoch=0,generation=0,historyCount=0,id=0,urls=[],readyResolve,lastMetrics=null;
-const pending=new Map(),ready=new Promise(resolve=>readyResolve=resolve),status=document.querySelector('#status');
-const counters={created:0,revoked:0,commits:0,workers:1};
-const create=blob=>{counters.created++;return URL.createObjectURL(blob);};
-const revoke=url=>{counters.revoked++;URL.revokeObjectURL(url);};
-worker.onmessage=({data})=>{if(data.kind==='ready'){readyResolve(data);return;}const call=pending.get(data.requestId);pending.delete(data.requestId);if(call)data.error?call.reject(Error(data.error)):call.resolve(data);};
-async function request(data){await ready;return new Promise((resolve,reject)=>{pending.set(++id,{resolve,reject});worker.postMessage({...data,requestId:id});});}
-function presentation(candidate){const d=candidate.document,w=d.network.parameters.find(p=>p.id==='w1').value;
-  return {w,source:d.items.find(i=>i.id==='f').source,summary:JSON.stringify({title:candidate.metadata.title,weight:w,y:network(2,{weight:w}).y,random:d.stochasticValues,note:d.items.find(i=>i.id==='note').text,paused:!d.interaction.toneSettings.playing})};
+import { WorkerClient } from './worker-client.mjs';
+
+const client = new WorkerClient(() => new Worker(new URL('./persistence.worker.mjs', import.meta.url), { type: 'module' }));
+const status = document.querySelector('#status');
+let current = null, epoch = 0, generation = 0, historyCount = 0, lastMetrics = null;
+let disposed = false, urls = [], rejectDisposed;
+const ownedURLs = new Set(), downloadTimers = new Set();
+const counters = { created: 0, revoked: 0, commits: 0 };
+const ended = new Promise((_, reject) => { rejectDisposed = reject; });
+ended.catch(() => {});
+client.ready.catch(error => { if (!disposed) status.textContent = error.message; });
+
+function createURL(blob) {
+  const url = URL.createObjectURL(blob);
+  ownedURLs.add(url);
+  counters.created++;
+  return url;
 }
-function render(view=presentation(current)){
-  document.querySelector('#weight').value=view.w;document.querySelector('#source').value=view.source;
-  document.querySelector('#summary').textContent=view.summary;
-  for(const selector of ['#export','#weight','#source'])document.querySelector(selector).disabled=false;
+function revokeURL(url) {
+  if (!ownedURLs.delete(url)) return;
+  URL.revokeObjectURL(url);
+  counters.revoked++;
 }
-async function importFile(file){
-  if(!file)return {cancelled:true};
-  const ticket=++generation,candidateURLs=[];status.textContent='Перевірка';
-  try{
-    if(file.size>limits.file)throw Error('file:size');
-    const result=await request({kind:'import',file}),images=[],view=presentation(result.candidate);
-    for(const r of result.decoded){const url=create(new Blob([r.buffer],{type:'image/png'}));candidateURLs.push(url);
-      const image=new Image();image.src=url;image.alt=`Ресурс ${r.id}`;await image.decode();images.push(image);}
-    if(ticket!==generation)throw Error('stale-import');
-    // Єдина синхронна заміна після всіх перевірок і декодування; помилка до цього місця не змінює current.
-    const previousURLs=urls;current=result.candidate;urls=candidateURLs;lastMetrics=result.metrics;epoch++;historyCount=1;counters.commits++;
-    document.querySelector('#images').replaceChildren(...images);render(view);previousURLs.forEach(revoke);status.textContent='Імпортовано';
+function requireActive() {
+  if (disposed) throw new Error('session-disposed');
+}
+function requireCurrent(ticket) {
+  requireActive();
+  if (ticket !== generation) throw new Error('stale-import');
+}
+function presentation(candidate) {
+  const document = candidate.document;
+  const weight = document.network.parameters.find(parameter => parameter.id === 'w1').value;
+  return {
+    weight,
+    source: document.items.find(item => item.id === 'f').source,
+    summary: JSON.stringify({ title: candidate.metadata.title, weight, y: network(2, { weight }).y,
+      random: document.stochasticValues, note: document.items.find(item => item.id === 'note').text,
+      paused: !document.interaction.toneSettings.playing })
+  };
+}
+function render(view = presentation(current)) {
+  document.querySelector('#weight').value = view.weight;
+  document.querySelector('#source').value = view.source;
+  document.querySelector('#summary').textContent = view.summary;
+  for (const selector of ['#export', '#weight', '#source']) document.querySelector(selector).disabled = false;
+}
+async function decodeImage(image) {
+  let timer;
+  try {
+    await Promise.race([image.decode(), ended, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('image-decode-timeout')), 5000);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function importFile(file) {
+  requireActive();
+  if (!file) return { cancelled: true };
+  if (file.size > limits.file) {
+    status.textContent = 'file:size';
+    throw new Error('file:size');
+  }
+  const ticket = ++generation, candidateURLs = [];
+  let committed = false;
+  status.textContent = 'Перевірка';
+  try {
+    const result = await client.request({ kind: 'import', file });
+    requireCurrent(ticket);
+    const images = [], view = presentation(result.candidate);
+    for (const resource of result.decoded) {
+      const url = createURL(new Blob([resource.buffer], { type: 'image/png' }));
+      candidateURLs.push(url);
+      const image = new Image();
+      image.src = url;
+      image.alt = `Ресурс ${resource.id}`;
+      await decodeImage(image);
+      requireCurrent(ticket);
+      images.push(image);
+    }
+    // Єдина синхронна заміна після валідації/декодування. Пізня відповідь не відновлює disposed-сесію.
+    const previousURLs = urls;
+    current = result.candidate;
+    urls = candidateURLs;
+    lastMetrics = result.metrics;
+    epoch++;
+    historyCount = 1;
+    counters.commits++;
+    committed = true;
+    document.querySelector('#images').replaceChildren(...images);
+    render(view);
+    previousURLs.forEach(revokeURL);
+    status.textContent = 'Імпортовано';
     return result.metrics;
-  }catch(error){candidateURLs.forEach(revoke);status.textContent=error.message;throw error;}
+  } catch (error) {
+    // Застарілий import не перезаписує статус новішого. Помилка повертається також зовнішньому await.
+    if (!disposed && ticket === generation) status.textContent = error.message;
+    throw error;
+  } finally {
+    if (!committed) candidateURLs.forEach(revokeURL);
+  }
 }
-document.querySelector('#import').onchange=async event=>{try{await importFile(event.target.files[0]);}catch{}event.target.value='';};
-document.querySelector('#weight').oninput=event=>{const value=Number(event.target.value);if(!Number.isFinite(value))return;generation++;historyCount++;current.document.network.parameters.find(p=>p.id==='w1').value=value;render();};
-document.querySelector('#source').oninput=event=>{generation++;historyCount++;current.document.items.find(i=>i.id==='f').source=event.target.value;};
-document.querySelector('#export').onclick=async()=>{
-  try{const {file}=await request({kind:'export',candidate:current}),url=create(file),a=document.createElement('a');a.href=url;a.download=file.name;a.click();setTimeout(()=>revoke(url),0);}
-  catch(error){status.textContent=error.message;}
+async function exportFile() {
+  requireActive();
+  const { file } = await client.request({ kind: 'export', candidate: current });
+  requireActive();
+  return file;
+}
+
+document.querySelector('#import').onchange = async event => {
+  try { await importFile(event.target.files[0]); }
+  catch { /* importFile показує локальну помилку; сесія залишається цілою. */ }
+  finally { event.target.value = ''; }
 };
-window.portability={ready,importFile,snapshot:()=>({current,epoch,historyCount,lastMetrics,counters:{...counters,liveURLs:counters.created-counters.revoked},pending:pending.size}),
-  async exportFile(){return(await request({kind:'export',candidate:current})).file;},
-  dispose(){worker.terminate();counters.workers=0;urls.forEach(revoke);urls=[];document.querySelector('#images').replaceChildren();current=null;}};
+document.querySelector('#weight').oninput = event => {
+  if (disposed || !current) return;
+  const value = event.target.valueAsNumber;
+  if (!Number.isFinite(value)) { status.textContent = 'Некоректна вага'; return; }
+  generation++;
+  historyCount++;
+  current.document.network.parameters.find(parameter => parameter.id === 'w1').value = value;
+  render();
+};
+document.querySelector('#source').oninput = event => {
+  if (disposed || !current) return;
+  generation++;
+  historyCount++;
+  current.document.items.find(item => item.id === 'f').source = event.target.value;
+};
+document.querySelector('#export').onclick = async () => {
+  try {
+    const file = await exportFile(), url = createURL(file), link = document.createElement('a');
+    link.href = url;
+    link.download = file.name;
+    link.click();
+    const timer = setTimeout(() => { downloadTimers.delete(timer); revokeURL(url); }, 0);
+    downloadTimers.add(timer);
+  } catch (error) {
+    if (!disposed) status.textContent = error.message;
+  }
+};
+
+function dispose() {
+  if (disposed) return;
+  disposed = true;
+  generation++;
+  client.dispose();
+  rejectDisposed(new Error('session-disposed'));
+  for (const timer of downloadTimers) clearTimeout(timer);
+  downloadTimers.clear();
+  for (const url of ownedURLs) revokeURL(url);
+  urls = [];
+  document.querySelector('#images').replaceChildren();
+  for (const selector of ['#import', '#export', '#weight', '#source']) document.querySelector(selector).disabled = true;
+  current = null;
+}
+window.portability = {
+  ready: client.ready, importFile, exportFile, dispose,
+  snapshot: () => ({ current, epoch, historyCount, lastMetrics,
+    counters: { ...counters, workers: client.worker ? 1 : 0, liveURLs: ownedURLs.size }, pending: client.pending.size })
+};
+window.addEventListener('pagehide', dispose, { once: true });

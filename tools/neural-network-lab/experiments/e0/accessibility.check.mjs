@@ -1,6 +1,8 @@
+import { artifact, prepareArtifacts } from './artifacts.mjs';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 export async function checkAccessibility(page,context) {
+  await prepareArtifacts();
   const initial=await page.evaluate(()=>window.e0.accessibility.state);
   assert.equal(initial.playing,false);
   // Клавіатурний шлях від математичного поля до звукового дослідження.
@@ -35,10 +37,10 @@ export async function checkAccessibility(page,context) {
   await page.locator('#trace-x').focus();await page.keyboard.press('ArrowRight');
   assert.match(await page.locator('#trace-info').innerText(),/x=0.20/);
   const bounds=await page.locator('#trace-x').boundingBox();assert.ok(bounds.width>0&&bounds.height>0);
-  await page.screenshot({path:new URL('./artifacts/r4-200-percent.png',import.meta.url).pathname,fullPage:true});
+  await page.screenshot({path:artifact('r4-200-percent.png').pathname,fullPage:true});
   await page.evaluate(()=>document.documentElement.style.zoom='1');
   const mathlive=await page.evaluate(()=>({speech:window.e0.field.getValue('spoken-text'),mathML:window.e0.field.getValue('math-ml')}));
-  await writeFile(new URL('./artifacts/r4-ax.json',import.meta.url),JSON.stringify(ax,null,2));
+  await writeFile(artifact('r4-ax.json'),JSON.stringify(ax,null,2));
   await page.evaluate(()=>window.e0.accessibility.dispose());
   return {waveform,mathlive,keyboardPoint:{before:pointBefore,after:pointAfter},keyboardPan:{before:boxBefore,after:boxAfter},axNodes:ax.nodes.length,cssZoom:2,nativeBrowserZoom:'unverified',screenReader:'unverified; AX tree is not a screen reader',physicalAudio:'unverified'};
 }

@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
 import { readFile,writeFile } from 'node:fs/promises';
-import { serveExperiment } from './serve.mjs';
+import { withBrowser } from './browser-session.mjs';
+import { artifacts as directory, prepareArtifacts } from './artifacts.mjs';
 import { png } from './png-fixture.mjs';
 import { fixture } from './portable-fixture.mjs';
-const directory=new URL('./artifacts/',import.meta.url),small=JSON.parse(await readFile(new URL('demo.nnlab.json',directory),'utf8'));
-const large=await readFile(new URL('large.nnlab.json',directory));
-const server=await serveExperiment();let browser;
-try{
-  browser=await chromium.launch({executablePath:process.env.E0_CHROMIUM||'/opt/google/chrome/chrome',headless:true});
+await prepareArtifacts();
+// Fixtures походять із e0:persistence (з тим самим E0_ARTIFACTS), не створюються приховано тестом.
+const readFixture = async name => {
+  try { return await readFile(new URL(name, directory)); }
+  catch (error) { throw new Error(`Missing ${name}: run e0:persistence with the same E0_ARTIFACTS first`, { cause: error }); }
+};
+const small = JSON.parse(await readFixture('demo.nnlab.json'));
+const large = await readFixture('large.nnlab.json');
+await withBrowser(async ({ browser, server }) => {
   const networkRequests=[],errors=[],workerURLs=[];
   async function cleanPage(){const context=await browser.newContext({viewport:{width:1366,height:768}});
     await context.route('**/*',route=>route.request().url().startsWith(server.url)?route.continue():route.abort());
@@ -83,4 +87,4 @@ try{
   const report={browser:browser.version(),download:download.suggestedFilename(),roundTrip:'all fixture fields except forced pause',cycles:20,counters:disposed.counters,decodeError,largeFileBytes:large.length,largeElapsedMs:largeElapsed,large:largeState,largeWorkerMetrics,baselineHeap,cycleHeaps:heaps,largeHeap,largeHeapAfterGC,afterDispose,workerURLs,networkRequests,errors,
     memoryScope:'CDP main-isolate JS/external arrays; не Worker heap, native decoder або GPU/RSS peak; 16 MP=64 MB RGBA перед додатковими копіями',unverified:'інший фізичний комп’ютер, повна schema/dirty-dialog/міграції E5, повний P5 E11'};
   await writeFile(new URL('portability-browser.json',directory),JSON.stringify(report,null,2));console.log('R5 browser PASS',JSON.stringify(report));await context.close();
-}finally{await browser?.close();await server.close();}
+});

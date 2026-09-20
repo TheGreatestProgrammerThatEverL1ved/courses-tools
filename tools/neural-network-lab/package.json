@@ -15,7 +15,14 @@
     "e0:portability": "node experiments/e0/portability.check.mjs",
     "e0:build": "vite build --config experiments/e0/vite.config.mjs",
     "e0:browser": "node experiments/e0/browser.check.mjs",
-    "e0:serve": "node experiments/e0/serve.mjs"
+    "e0:serve": "node experiments/e0/serve.mjs",
+    "e0:lifecycle": "node experiments/e0/lifecycle.check.mjs && node experiments/e0/harness.check.mjs",
+    "e0:lifecycle:browser": "node experiments/e0/lifecycle.browser.check.mjs",
+    "e0:browser:core": "node experiments/e0/browser.check.mjs core",
+    "e0:browser:plot": "node experiments/e0/browser.check.mjs plot",
+    "e0:browser:scheduling": "node experiments/e0/browser.check.mjs scheduling",
+    "e0:browser:accessibility": "node experiments/e0/browser.check.mjs accessibility",
+    "e0:persistence:quick": "node --test-name-pattern='round-trip|версії' experiments/e0/persistence.check.mjs"
   },
   "devDependencies": {
     "@cortex-js/compute-engine": "0.131.3",

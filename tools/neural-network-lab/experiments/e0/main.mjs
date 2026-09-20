@@ -2,38 +2,67 @@ import { MathfieldElement } from 'mathlive';
 import { plotProbe } from './plot.mjs';
 import { schedulingProbe } from './scheduling.mjs';
 import { setupAccessibility } from './accessibility.mjs';
+import { WorkerClient } from './worker-client.mjs';
+
 MathfieldElement.fontsDirectory = '/fonts';
 MathfieldElement.soundsDirectory = null;
+// MathLive реєструє math-field; browser-check перевіряє фактичний customElements registry.
 const field = new MathfieldElement();
+field.className = 'math-input';
 field.id = 'formula';
 field.setAttribute('aria-labelledby', 'formula-label');
 field.value = String.raw`\frac{x_1}{2}`;
 field.mathVirtualKeyboardPolicy = 'manual';
 document.querySelector('#formula-host').append(field);
-const worker = new Worker(new URL('./compute.worker.mjs', import.meta.url), { type: 'module' });
-let requestId = 0;
-const pending = new Map();
-const ready = new Promise(resolve => worker.addEventListener('message', ({ data }) => {
-  if (data.kind === 'ready') resolve(data);
-}));
-worker.addEventListener('message', ({ data }) => {
-  const resolve = pending.get(data.requestId);
-  if (resolve) { pending.delete(data.requestId); resolve(data); }
-});
-async function request(data) {
-  await ready;
-  const id = ++requestId;
-  return new Promise(resolve => { pending.set(id, resolve); worker.postMessage({ ...data, requestId: id }); });
-}
+
+const client = new WorkerClient(() => new Worker(new URL('./compute.worker.mjs', import.meta.url), { type: 'module' }));
+const status = document.querySelector('#status');
+let disposed = false, parseRevision = 0;
+const showError = error => { if (!disposed) status.textContent = error.message; };
+const request = data => client.request(data);
+client.ready.catch(showError);
+
 document.querySelector('#parse').onclick = async () => {
-  const result = await request({ kind: 'parse', source: field.value });
-  document.querySelector('#status').textContent = result.error ?? 'Обчислено';
-  document.querySelector('#result').textContent = JSON.stringify(result, null, 2);
+  const revision = ++parseRevision;
+  try {
+    const result = await request({ kind: 'parse', source: field.value });
+    if (disposed || revision !== parseRevision) return;
+    status.textContent = 'Обчислено';
+    document.querySelector('#result').textContent = JSON.stringify(result, null, 2);
+  } catch (error) {
+    if (revision === parseRevision) showError(error);
+  }
 };
-window.e0 = { ready, request, field };
-window.e0.accessibility = setupAccessibility(() => window.e0.scheduling?.snapshot().latest ?? {weight:5,activation:'sigmoid'});
-window.e0.startScheduling = () => { worker.terminate(); window.e0.scheduling = schedulingProbe(); };
-window.e0.plotReady = request({ kind: 'geometry' }).then(({ geometry }) => {
-  const plot = plotProbe(geometry); window.e0.plot = plot; return plot.snapshot();
+
+const experiment = window.e0 = { ready: client.ready, request, field };
+experiment.accessibility = setupAccessibility(() => experiment.scheduling?.snapshot().latest ?? { weight: 5, activation: 'sigmoid' });
+experiment.startScheduling = () => {
+  if (disposed) throw new Error('experiment-disposed');
+  // Справжнє закриття probe завершує також його pending promises.
+  client.dispose();
+  experiment.scheduling?.dispose();
+  experiment.scheduling = schedulingProbe();
+};
+experiment.plotReady = request({ kind: 'geometry' }).then(({ geometry }) => {
+  if (disposed) throw new Error('experiment-disposed');
+  experiment.plot = plotProbe(geometry);
+  return experiment.plot.snapshot();
 });
-for (const mode of ['cartesian', 'log', 'polar']) document.querySelector(`#${mode}`).onclick = () => window.e0.plot.setMode(mode);
+experiment.plotReady.catch(showError);
+for (const mode of ['cartesian', 'log', 'polar']) {
+  document.querySelector(`#${mode}`).onclick = () => {
+    if (disposed) return;
+    if (experiment.plot) experiment.plot.setMode(mode);
+    else status.textContent = 'Площина ще не готова';
+  };
+}
+experiment.dispose = async () => {
+  if (disposed) return;
+  disposed = true;
+  parseRevision++;
+  client.dispose();
+  experiment.scheduling?.dispose();
+  experiment.plot?.dispose();
+  await experiment.accessibility.dispose();
+};
+window.addEventListener('pagehide', () => { void experiment.dispose().catch(() => {}); }, { once: true });

@@ -2,13 +2,18 @@ import JXG from 'jsxgraph';
 import 'e0-jsxgraph.css';
 
 export function plotProbe(geometry) {
-  const timings = [], longTasks = [], samplerCalls = [];
-  new PerformanceObserver(list => longTasks.push(...list.getEntries().map(e => ({ start: e.startTime, duration: e.duration })))).observe({ type: 'longtask', buffered: true });
+  const timings = [], longTasks = [], samplerCalls = [], instrumented = [];
+  const observer = new PerformanceObserver(list => {
+    longTasks.push(...list.getEntries().map(e => ({ start: e.startTime, duration: e.duration })));
+  });
+  observer.observe({ type: 'longtask', buffered: true });
   // Інструментуємо всі бібліотечні семплери: готові data plots їх не потребують.
   for (const name of Object.keys(JXG.Math.Plot)) {
     if (/plotCurve|updateParametricCurve/.test(name) && typeof JXG.Math.Plot[name] === 'function') {
       const original = JXG.Math.Plot[name];
-      JXG.Math.Plot[name] = function (...args) { samplerCalls.push(name); return original.apply(this, args); };
+      const wrapped = function (...args) { samplerCalls.push(name); return original.apply(this, args); };
+      instrumented.push({ name, original, wrapped });
+      JXG.Math.Plot[name] = wrapped;
     }
   }
   const board = JXG.JSXGraph.initBoard('board', {
@@ -83,7 +88,17 @@ export function plotProbe(geometry) {
     ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.restore();
     return canvas.toDataURL('image/png');
   }
+  let disposed = false;
   return { board, point, setMode, pointValue, snapshot, png,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      observer.disconnect();
+      for (const { name, original, wrapped } of instrumented) {
+        if (JXG.Math.Plot[name] === wrapped) JXG.Math.Plot[name] = original;
+      }
+      JXG.JSXGraph.freeBoard(board);
+    },
     renderNetwork(data) {
       const target = curves.find(c => c.name === 'y: дві сигмоїди').curve;
       board.suspendUpdate();

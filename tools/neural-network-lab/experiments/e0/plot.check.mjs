@@ -1,9 +1,10 @@
+import { artifact, prepareArtifacts } from './artifacts.mjs';
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 
 export async function checkPlot(page, context) {
   await page.evaluate(() => window.e0.plotReady);
-  await mkdir(new URL('./artifacts/', import.meta.url), { recursive: true });
+  await prepareArtifacts();
   const cdp = await context.newCDPSession(page);
   await cdp.send('Tracing.start', { categories: 'devtools.timeline,v8,blink.user_timing', transferMode: 'ReturnAsStream' });
   const times = await page.evaluate(async () => {
@@ -50,10 +51,10 @@ export async function checkPlot(page, context) {
   await page.mouse.move(logBox.x + log.screen.x, logBox.y + log.screen.y); await page.mouse.down();
   await page.mouse.move(logBox.x + log.screen.x + 30, logBox.y + log.screen.y, { steps: 4 }); await page.mouse.up();
   assert.ok((await page.evaluate(() => window.e0.plot.pointValue())).x > 10);
-  await page.screenshot({ path: new URL('./artifacts/r2-log.png', import.meta.url).pathname, fullPage: true });
+  await page.screenshot({ path: artifact('r2-log.png').pathname, fullPage: true });
   await page.locator('#polar').click();
   assert.ok(await page.evaluate(() => Math.abs(window.e0.plot.board.unitX - window.e0.plot.board.unitY) < 1e-8), 'Кола полярної сітки мають однаковий масштаб осей');
-  await page.screenshot({ path: new URL('./artifacts/r2-polar.png', import.meta.url).pathname, fullPage: true });
+  await page.screenshot({ path: artifact('r2-polar.png').pathname, fullPage: true });
   await page.locator('#cartesian').click();
   const exported = await page.evaluate(async () => {
     const svg = window.e0.plot.svg(), png = await window.e0.plot.png();
@@ -68,15 +69,15 @@ export async function checkPlot(page, context) {
   assert.equal(exported.width, 900); assert.equal(exported.height, 420); assert.ok(exported.colored > 1000);
   const svgText = exported.svg.includes(';base64,') ? Buffer.from(exported.svg.split(',')[1], 'base64').toString() : decodeURIComponent(exported.svg.split(',')[1]);
   assert.match(svgText, /<svg/); assert.match(svgText, /#b42318/);
-  await writeFile(new URL('./artifacts/r2.svg', import.meta.url), svgText);
-  await writeFile(new URL('./artifacts/r2.png', import.meta.url), Buffer.from(exported.png.split(',')[1], 'base64'));
+  await writeFile(artifact('r2.svg'), svgText);
+  await writeFile(artifact('r2.png'), Buffer.from(exported.png.split(',')[1], 'base64'));
   const completion = new Promise(resolve => cdp.once('Tracing.tracingComplete', resolve));
   await cdp.send('Tracing.end');
   const { stream } = await completion;
   let trace = '';
   for (;;) { const chunk = await cdp.send('IO.read', { handle: stream }); trace += chunk.data; if (chunk.eof) break; }
   await cdp.send('IO.close', { handle: stream });
-  await writeFile(new URL('./artifacts/r2-trace.json', import.meta.url), trace);
+  await writeFile(artifact('r2-trace.json'), trace);
   const events = JSON.parse(trace).traceEvents;
   const main = events.find(e => e.name === 'thread_name' && e.args.name === 'CrRendererMain');
   assert.ok(main, 'Main thread trace recorded');

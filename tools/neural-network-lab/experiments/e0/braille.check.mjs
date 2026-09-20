@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
 import { writeFile } from 'node:fs/promises';
-import { serveExperiment } from './serve.mjs';
-const server = await serveExperiment(new URL('./artifacts/mathcat-local/',import.meta.url));
-const browser = await chromium.launch({executablePath:process.env.E0_CHROMIUM||'/opt/google/chrome/chrome'});
-try {
+import { withBrowser } from './browser-session.mjs';
+import { artifact, prepareArtifacts } from './artifacts.mjs';
+await prepareArtifacts();
+await withBrowser(async ({ browser, server }) => {
   const context = await browser.newContext(), page=await context.newPage();
   const errors=[],blocked=[],httpErrors=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -40,7 +39,7 @@ try {
   assert.equal(results.find(r=>r.code==='Nemeth'&&r.name==='fraction').braille,'⠹⠂⠌⠆⠼');
   assert.equal(results.find(r=>r.code==='UEB'&&r.name==='fraction').braille,'⠼⠁⠌⠃');
   assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);assert.deepEqual(httpErrors,[]);
-  await writeFile(new URL('./artifacts/braille.json',import.meta.url),JSON.stringify(report,null,2));
+  await writeFile(artifact('braille.json'),JSON.stringify(report,null,2));
   console.log(JSON.stringify(report,null,2));
   await context.close();
-} finally {await browser.close();await server.close();}
+}, { build: new URL('./artifacts/mathcat-local/', import.meta.url) });

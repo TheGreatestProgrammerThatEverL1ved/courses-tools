@@ -2,7 +2,7 @@
 
 Навчальний інструмент для дослідження нейромереж і функцій активації.
 
-**Статус:** створений каркас зі стартовою сторінкою. Редактор нейромереж і графічний калькулятор ще не реалізовані. План розбитий на окремі задачі для /goal; E0/R1–R5 завершено як дослідження, Braille-блокер лишається відкритим. E0.1: один прохід review та виправлень виконано; результат очікує окремого review користувача. Реалізація нових функцій лишається на паузі.
+**Статус:** E1.1 виконано й очікує зовнішнього review: продуктова стартова сторінка React/TypeScript/Vite, strict typecheck та справжній module Worker. Редактор нейромереж і графічний калькулятор ще не реалізовані. Користувач підтвердив зовнішнє review E0.1 для `c58eed0`; E0/R1–R5 залишаються дослідженням. E0.2–E0.5 і Braille-блокер відкриті, наступні задачі не розпочато.
 ## Документація
 
 - [REQUIREMENTS.md](REQUIREMENTS.md) — єдине основне місце вимог: вигляд і чотири поля, світла/темна теми, можливості калькулятора, редагування та візуалізація мережі, пресети, зв'язок із графіками, швидкодія й сценарії перевірки.
@@ -12,10 +12,10 @@
 - [AGENTS.md](../../AGENTS.md) — правила для агентів.
 - [Промпт на планування](../../docs/prompts/neural-network-lab-plan.md) і [Linux-команди](../../docs/CODEX_START.md) — підготовка до роботи в Codex.
 
-Точний frontend stack і позначені у специфікації варіанти UI ще не затверджені. Зміна цього README не означає реалізацію описаних можливостей.
+TypeScript/React/Vite дозволені користувачем для E1.1. Остаточний математичний стек та позначені у специфікації варіанти UI залишаються відкритими.
 ## Запуск і розробка
 
-У кореневому `.env`: `COURSE_TOOL=neural-network-lab`.
+Потрібен Node **24.x**. У кореневому `.env`: `COURSE_TOOL=neural-network-lab`.
 
 З кореня репозиторію:
 
@@ -25,9 +25,55 @@ npm run build
 npm start
 ```
 
-Поточна збірка копіює `public/` у `dist/`. Коли з'явиться інтерфейс на TypeScript, власний build-скрипт цього workspace може збирати його в той самий `dist/`; спільний сервер змінювати не потрібно.
+Кореневий build збирає всі workspaces. Для цього тулу він спершу запускає `typecheck`, потім Vite: результат — `dist/index.html`, локальні JS/CSS і Worker у `dist/assets/`. HTML-вхід перенесено з `public/index.html` у корінь workspace. `experiments/e0/` не входить до продуктового build. Сервер, `Procfile` і `copy-static.mjs` не змінені; `COURSE_TOOL` обирає вже зібраний тул під час запуску.
+
+Команди з кореня:
+
+| Команда | Призначення |
+| --- | --- |
+| `npm run dev -w @courses-tools/neural-network-lab` | Vite для розробки, адреса в консолі (типово `http://127.0.0.1:5173`), React Fast Refresh. |
+| `npm run typecheck -w @courses-tools/neural-network-lab` | `tsc --noEmit` у strict-режимі: UI, окреме WebWorker-середовище, Vite config і unit-тести. Vite сам перевірку типів не виконує. |
+| `npm run test:unit -w @courses-tools/neural-network-lab` | 7 Node-тестів протоколу, відмов і cleanup; браузер/порти не потрібні. Node 24 виконує `.ts`, typecheck є окремим кроком. |
+| `npm test` | 4 серверні тести та unit-тести workspace. Не запускає E0 або браузер. |
+| `npm run build` | Production-збірка всіх тулів, включно з typecheck NN Lab. |
+| `npm run test:browser -w @courses-tools/neural-network-lab` | 3 browser/HTTP-сценарії у спільному harness; потребує свіжої production-збірки та Chrome/Chromium. |
+
+Browser smoke запускає наявний `createToolServer` на випадковому loopback-порті й закриває сервер/браузер також при помилці. Типовий executable — `/opt/google/chrome/chrome`; інший шлях задається через `NNLAB_CHROMIUM`. Необов'язковий `NNLAB_ARTIFACTS` з абсолютним шляхом зберігає screenshots готовності й помилки:
+
+```sh
+NNLAB_CHROMIUM=/path/to/chromium NNLAB_ARTIFACTS=/tmp/nnlab-e1.1 npm run test:browser -w @courses-tools/neural-network-lab
+```
+
+На стартовій сторінці перевірка надсилає типізований `ping` і приймає `pong` з тим самим token. Відмова конструктора/завантаження/повідомлення або відсутня відповідь протягом 5 секунд дає видиму помилку. Кнопка «Завершити перевірку» прибирає компонент, слухачів і таймер та викликає `terminate()`; нова перевірка запускається лише явною дією. Це мінімальна перевірка зв'язку, без scheduler, черг, автоматичних перезапусків чи математичного runtime.
+
+Структура E1.1: `src/app/App.tsx` — сторінка й компонент сесії, `src/workers/` — протокол, клієнт і Worker; `src/main.tsx`, `src/styles.css` — вхід та базове оформлення. DOM і WebWorker типізуються окремо через `tsconfig*.json`.
 
 Загальні інструкції та розміщення на Heroku — у [README репозиторію](../../README.md).
+## Версії та перевірка E1.1
+
+Перевірено 21.09.2026 за опублікованими npm-метаданими, файлами ліцензій установлених пакетів та офіційними джерелами. Нові прямі залежності зафіксовані точними версіями в `package.json` і спільному lockfile:
+
+| Пакет | Версія, ліцензія | Сумісність і офіційне джерело |
+| --- | --- | --- |
+| `react`, `react-dom` | **19.3.0**, MIT | [React metadata](https://registry.npmjs.org/react/19.3.0): Node `>=0.10.0`; [React DOM](https://registry.npmjs.org/react-dom/19.3.0) потребує React `^19.3.0`; [ліцензія](https://github.com/react/react/blob/v19.3.0/LICENSE). |
+| `typescript` | **7.0.2**, Apache-2.0 | [Metadata](https://registry.npmjs.org/typescript/7.0.2): Node `>=16.20.0`; [ліцензія](https://github.com/microsoft/TypeScript/blob/main/LICENSE.txt). Установлений compiler пройшов усі три конфігурації на Node 24. |
+| `@types/react`, `@types/react-dom` | **19.3.0**, MIT | [React types](https://registry.npmjs.org/@types/react/19.3.0), [DOM types](https://registry.npmjs.org/@types/react-dom/19.3.0): сумісний peer `@types/react ^19.3.0`; [ліцензія DefinitelyTyped](https://github.com/DefinitelyTyped/DefinitelyTyped/blob/master/LICENSE). |
+| `@types/node` | **24.13.6**, MIT | [Metadata](https://registry.npmjs.org/@types/node/24.13.6): типи лінійки Node 24; та сама ліцензія DefinitelyTyped. |
+| `@vitejs/plugin-react` | **6.1.1**, MIT | [Metadata](https://registry.npmjs.org/@vitejs/plugin-react/6.1.1): Node `^20.19.0 || >=22.12.0`, Vite `^8.0.0`; [ліцензія](https://github.com/vitejs/vite-plugin-react/blob/main/LICENSE). React Compiler та його optional peers не додані. |
+
+Наявні **Vite 8.3.0** (MIT, Node `^20.19.0 || >=22.12.0`) і **Playwright 1.63.0** (Apache-2.0, Node `>=20`) використані без оновлення. Версії решти наявних пакетів також не змінені. [Vite](https://vite.dev/guide/) описує вимоги до Node; [typecheck і module Workers](https://vite.dev/guide/features.html#typescript) перевірені на продуктовому build.
+
+Фактично виконано на **Node 24.21.0 / npm 11.19.0**, Linux x64, **Google Chrome 153.0.8010.52**:
+
+- `npm ci --cache /tmp/nnlab-npm-cache --no-audit --no-fund` — чисте встановлення зі спільного lockfile; 48 пакетів. Cache/audit/fund-параметри не змінюють dependency graph.
+- `npm run typecheck -w @courses-tools/neural-network-lab` і `npm run build` — успішно; build також виконує typecheck.
+- `npm test` — **4 серверні + 7 unit-перевірок**, без пропусків.
+- `NNLAB_ARTIFACTS=/tmp/nnlab-e1.1 npm run test:browser -w @courses-tools/neural-network-lab` — **3 сценарії**: локальні assets/реальна відповідь module Worker/unmount/нова сесія; відмова завантаження та ручне відновлення; 404 для відсутніх ресурсів і E0. Node reporter додатково рахує батьківський harness: **4 passed**.
+- Screenshots готовності й помилки переглянуто: текст і кнопка доступні, вміст не обрізаний. `git diff --check` та локальні посилання документації перевірені.
+
+У restricted sandbox DNS повертав `ENOTFOUND`, а серверні порти — `listen EPERM`; мережеве встановлення й серверні/browser-перевірки успішно виконані з дозволеним розширенням доступу. Це усунуті обмеження середовища, не пропущені перевірки. Node 24 завантажено з офіційного `nodejs.org` у `/tmp` з перевіркою SHA-256; системний Node не змінено.
+
+Результат доводить каркас і запуск/cleanup Worker, а не виконання всього PERF-02 чи математичних вимог. Повний E0, performance benchmarks, ручна доступність, інші браузери та deployment у E1.1 не перевірялися. E0.1 прийнятий за повідомленням користувача; E1.1 очікує окремого зовнішнього review.
 ## Вибіркові перевірки E0
 
 Передумови: Node **24.x**, `npm ci` з кореня; для браузера — локальний Chrome/Chromium (типово `/opt/google/chrome/chrome`, інший шлях через `E0_CHROMIUM`). Команди нижче запускаються з кореня з `-w @courses-tools/neural-network-lab`.

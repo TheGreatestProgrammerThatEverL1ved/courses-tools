@@ -13,6 +13,7 @@
   "scripts": {
     "build": "npm run build --workspaces",
     "start": "node --env-file-if-exists=.env server.mjs",
-    "test": "node --test"
+    "test": "npm run test:server && npm run test --workspaces --if-present",
+    "test:server": "node --test test/*.test.mjs"
   }
 }

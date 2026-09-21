@@ -2,11 +2,12 @@
 
 Навчальний інструмент для дослідження нейромереж і функцій активації.
 
-**Статус:** E1.1 виконано й очікує зовнішнього review: продуктова стартова сторінка React/TypeScript/Vite, strict typecheck та справжній module Worker. Редактор нейромереж і графічний калькулятор ще не реалізовані. Користувач підтвердив зовнішнє review E0.1 для `c58eed0`; E0/R1–R5 залишаються дослідженням. E0.2–E0.5 і Braille-блокер відкриті, наступні задачі не розпочато.
+**Статус:** E1.1 (`b81ab16`) пройшов зовнішнє review за повідомленням користувача: продуктова стартова сторінка React/TypeScript/Vite, strict typecheck та справжній module Worker. E1.2 виконано й очікує нового review: типізований document store з командами, ревізіями, undo/redo та числовою чернеткою. Редактор нейромереж і графічний калькулятор ще не реалізовані. Користувач також підтвердив review E0.1 для `c58eed0`; E0/R1–R5 залишаються дослідженням. E0.2–E0.5 і Braille-блокер відкриті, наступні задачі не розпочато.
 ## Документація
 
 - [REQUIREMENTS.md](REQUIREMENTS.md) — єдине основне місце вимог: вигляд і чотири поля, світла/темна теми, можливості калькулятора, редагування та візуалізація мережі, пресети, зв'язок із графіками, швидкодія й сценарії перевірки.
 - [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) — задачі зі стабільними ID, потрібне читання, залежності, критерії приймання та покриття вимог.
+- [API document store](src/state/README.md) — фактичні типи E1.2, команди, ревізії, транзакції та політика selection/чернетки.
 - [E0_RESULTS.md](E0_RESULTS.md) — докази R1–R5 і команди відтворення. Дослідницький код у `experiments/e0/` не входить у штатний build і не є готовим продуктом; повтор для читання плану не потрібний.
 - [Контекст проєкту](../../docs/PROJECT_CONTEXT.md) — аудиторія та навчальний задум.
 - [AGENTS.md](../../AGENTS.md) — правила для агентів.
@@ -33,7 +34,7 @@ npm start
 | --- | --- |
 | `npm run dev -w @courses-tools/neural-network-lab` | Vite для розробки, адреса в консолі (типово `http://127.0.0.1:5173`), React Fast Refresh. |
 | `npm run typecheck -w @courses-tools/neural-network-lab` | `tsc --noEmit` у strict-режимі: UI, окреме WebWorker-середовище, Vite config і unit-тести. Vite сам перевірку типів не виконує. |
-| `npm run test:unit -w @courses-tools/neural-network-lab` | 7 Node-тестів протоколу, відмов і cleanup; браузер/порти не потрібні. Node 24 виконує `.ts`, typecheck є окремим кроком. |
+| `npm run test:unit -w @courses-tools/neural-network-lab` | 23 Node-тести: 7 для readiness Worker і 16 для document store; браузер/порти не потрібні. Node 24 виконує `.ts`, typecheck є окремим кроком. |
 | `npm test` | 4 серверні тести та unit-тести workspace. Не запускає E0 або браузер. |
 | `npm run build` | Production-збірка всіх тулів, включно з typecheck NN Lab. |
 | `npm run test:browser -w @courses-tools/neural-network-lab` | 3 browser/HTTP-сценарії у спільному harness; потребує свіжої production-збірки та Chrome/Chromium. |
@@ -49,6 +50,20 @@ NNLAB_CHROMIUM=/path/to/chromium NNLAB_ARTIFACTS=/tmp/nnlab-e1.1 npm run test:br
 Структура E1.1: `src/app/App.tsx` — сторінка й компонент сесії, `src/workers/` — протокол, клієнт і Worker; `src/main.tsx`, `src/styles.css` — вхід та базове оформлення. DOM і WebWorker типізуються окремо через `tsconfig*.json`.
 
 Загальні інструкції та розміщення на Heroku — у [README репозиторію](../../README.md).
+## Стан документа E1.2
+
+[Публічний API](src/state/index.ts) та [його опис](src/state/README.md) надають один авторитетний документ, стабільні ID, атомарні команди, підписки з відпискою й selectors. Snapshot відділяє дані від сесії редагування та версій. Підтримані лише числові записи параметрів/поточних входів, їхній порядок/підписи/видимість і область графіка. Один drag — одна undo-дія; cancel і undo/redo відновлюють дані без повернення старих службових ревізій. Заміна документа створює новий epoch і початкову history.
+
+Це фундамент STATE-01, PERF-03/04 і D-02, а не їх повне виконання. Store перевіряється незалежно від React через публічний API; продуктові панелі ще не використовують його. Нових UI, залежностей, моделі мережі E3.1, persistence E5, обчислень чи scheduler E2.5 не додано. Повний набір типів документа розширюватиметься у відповідних задачах.
+
+Фактично перевірено 21.09.2026 на **Node 24.21.0 / npm 11.19.0**, Linux x64, **Google Chrome 153.0.8010.52**:
+
+- `npm test` — **4 серверні + 23 unit/integration**, без пропусків; 16 нових [поведінкових тестів store](test/unit/store.test.ts) охоплюють незмінність snapshots, атомарність відмов, ID, транзакції/redo, чернетки, ревізії, заміну документа й узгоджені підписки/cleanup.
+- `npm run build` — strict typecheck UI/Worker/tools і production Vite build успішні.
+- `NNLAB_ARTIFACTS=/tmp/nnlab-e1.2 npm run test:browser -w @courses-tools/neural-network-lab` — чинні **3 production browser/HTTP-сценарії** на фінальній збірці (reporter: **4 passed** із батьківським harness). Це перевірка каркаса E1.1; поведінку store доводять тести API.
+- `git diff --check` і локальні посилання зміненої документації перевірені. Залежності не змінені; `npm ci`, повний E0 та performance benchmarks у E1.2 не повторювалися.
+
+Node 24 завантажено в `/tmp` з офіційного `nodejs.org`, SHA-256 перевірено. Серверні та browser-тести виконані з дозволеним розширенням доступу після невдалого серверного запуску в restricted sandbox. E1.1 пройшов зовнішнє review за повідомленням користувача; **E1.2 очікує нового зовнішнього review**, наступну задачу не розпочато.
 ## Версії та перевірка E1.1
 
 Перевірено 21.09.2026 за опублікованими npm-метаданими, файлами ліцензій установлених пакетів та офіційними джерелами. Нові прямі залежності зафіксовані точними версіями в `package.json` і спільному lockfile:
@@ -73,7 +88,7 @@ NNLAB_CHROMIUM=/path/to/chromium NNLAB_ARTIFACTS=/tmp/nnlab-e1.1 npm run test:br
 
 У restricted sandbox DNS повертав `ENOTFOUND`, а серверні порти — `listen EPERM`; мережеве встановлення й серверні/browser-перевірки успішно виконані з дозволеним розширенням доступу. Це усунуті обмеження середовища, не пропущені перевірки. Node 24 завантажено з офіційного `nodejs.org` у `/tmp` з перевіркою SHA-256; системний Node не змінено.
 
-Результат доводить каркас і запуск/cleanup Worker, а не виконання всього PERF-02 чи математичних вимог. Повний E0, performance benchmarks, ручна доступність, інші браузери та deployment у E1.1 не перевірялися. E0.1 прийнятий за повідомленням користувача; E1.1 очікує окремого зовнішнього review.
+Результат доводить каркас і запуск/cleanup Worker, а не виконання всього PERF-02 чи математичних вимог. Повний E0, performance benchmarks, ручна доступність, інші браузери та deployment у E1.1 не перевірялися. E0.1 і E1.1 прийняті за повідомленням користувача; для E1.1 (`b81ab16`) зовнішнє review незалежно підтвердило встановлення, typecheck, production build, 11 серверних/unit-тестів і 3 браузерні сценарії.
 ## Вибіркові перевірки E0
 
 Передумови: Node **24.x**, `npm ci` з кореня; для браузера — локальний Chrome/Chromium (типово `/opt/google/chrome/chrome`, інший шлях через `E0_CHROMIUM`). Команди нижче запускаються з кореня з `-w @courses-tools/neural-network-lab`.

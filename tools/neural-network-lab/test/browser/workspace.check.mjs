@@ -121,6 +121,8 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
       await screenshot(page, `workspace-${viewport.width}x${viewport.height}.png`);
     }
     await page.keyboard.press('Tab');
+    assert.equal(await page.getByRole('combobox', { name: 'Тема', exact: true }).evaluate(element => element === document.activeElement), true);
+    await page.keyboard.press('Tab');
     const focus = separator(page, 'Функції');
     assert.equal(await focus.evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
     assert.equal(await focus.getAttribute('aria-orientation'), 'vertical');
@@ -134,7 +136,8 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
     await noClipping(page);
     await screenshot(page, 'workspace-390x844.png');
     await page.keyboard.press('Control+End');
-    await settle(page);
+    // Native keyboard scroll може тривати довше двох animation frames.
+    await page.waitForFunction(() => scrollY > 0 && document.getElementById('controls-panel').getBoundingClientRect().bottom <= innerHeight + 1);
     assert.ok((await size(page, 'controls')).y < 844);
     assert.ok(await page.evaluate(() => scrollY > 0));
   });
@@ -292,5 +295,82 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
       await waitForPong(page); await settle(page);
     }
     assert.deepEqual(await page.evaluate(() => window.__fixture.retained()), retained);
+  });
+
+  await t.test('E1.4: тема зберігає весь snapshot, DOM-панелі, Worker, redo та активну математичну транзакцію', async t => {
+    const page = await open(t);
+    const theme = page.getByRole('combobox', { name: 'Тема', exact: true });
+    await separator(page, 'Функції').press('ArrowRight');
+    await separator(page, 'Нейромережа').press('Shift+ArrowDown');
+    const before = await snapshot(page);
+    assert.equal(before.session.numericDraft.text, '1e-');
+    assert.equal(before.session.selectedEntityId, before.document.entities[0].id);
+    assert.equal(before.history.redoDepth, 1);
+    const worker = page.workers()[0];
+    const traffic = await page.evaluate(() => window.__workerTraffic);
+    async function toggleWithoutChanges() {
+      await page.evaluate(() => window.__fixture.checkpoint());
+      const notifications = await page.evaluate(() => window.__fixture.notifications());
+      for (const preference of ['dark', 'light', 'system']) {
+        await theme.selectOption(preference);
+        for (const colorScheme of ['dark', 'light']) {
+          await page.emulateMedia({ colorScheme }); await settle(page);
+          assert.equal(await page.evaluate(() => window.__fixture.unchanged()), true);
+          assert.equal(await page.evaluate(() => window.__fixture.notifications()), notifications);
+          assert.deepEqual(await page.evaluate(() => window.__workerTraffic), traffic);
+          assert.equal(page.workers()[0], worker);
+        }
+      }
+    }
+    await toggleWithoutChanges();
+    assert.deepEqual(await snapshot(page), before);
+    await page.evaluate(() => window.__fixture.store.redo());
+    assert.equal((await snapshot(page)).document.entities[0].value, 9);
+    await toggleWithoutChanges();
+    await page.evaluate(() => window.__fixture.store.undo());
+    assert.deepEqual((await snapshot(page)).document, before.document);
+    assert.deepEqual((await snapshot(page)).workspace, before.workspace);
+
+    // Незавершений жест має і зміну параметра, і окрему незавершену чернетку.
+    await page.evaluate(() => {
+      const store = window.__fixture.store;
+      const id = store.getSnapshot().document.entities[0].id;
+      store.setNumericDraft(id, '1e-');
+      store.beginTransaction();
+      store.updateTransaction({ type: 'set-values', values: [{ id, value: 4 }] });
+      store.setNumericDraft(id, '2e-');
+    });
+    assert.equal((await snapshot(page)).history.transactionActive, true);
+    await toggleWithoutChanges();
+    await page.evaluate(() => window.__fixture.store.cancelTransaction());
+    assert.equal((await snapshot(page)).session.numericDraft.text, '1e-');
+    assert.deepEqual((await snapshot(page)).document, before.document);
+    assert.equal((await snapshot(page)).history.redoDepth, 1);
+
+    await page.evaluate(() => {
+      const store = window.__fixture.store;
+      const id = store.getSnapshot().document.entities[0].id;
+      store.beginTransaction();
+      store.updateTransaction({ type: 'set-values', values: [{ id, value: 6 }] });
+    });
+    await toggleWithoutChanges();
+    await page.evaluate(() => window.__fixture.store.commitTransaction());
+    await page.evaluate(() => window.__fixture.store.undo());
+    assert.deepEqual((await snapshot(page)).document, before.document);
+    await page.evaluate(() => window.__fixture.store.redo());
+    assert.equal((await snapshot(page)).document.entities[0].value, 6);
+    assert.deepEqual((await snapshot(page)).workspace, before.workspace);
+
+    // У теми немає JS-підписок: системні зміни обробляє CSS.
+    await theme.selectOption('dark');
+    for (let cycle = 0; cycle < 3; cycle++) {
+      await page.evaluate(() => window.__fixture.unmount());
+      assert.equal(await page.evaluate(() => window.__mediaListeners), 0);
+      await page.emulateMedia({ colorScheme: cycle % 2 ? 'dark' : 'light' });
+      await page.evaluate(() => window.__fixture.mount());
+      await waitForPong(page); await settle(page);
+      assert.equal(await theme.inputValue(), 'dark');
+      assert.equal(await page.evaluate(() => window.__mediaListeners), 1);
+    }
   });
 });

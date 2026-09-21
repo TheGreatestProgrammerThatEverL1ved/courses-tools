@@ -1,0 +1,26 @@
+/* Семантичні пари: light-dark(світла, темна). Правила використання — README. */
+:root {
+  color-scheme: light dark;
+  --color-background: light-dark(#f5f7fa, #101820);
+  --color-surface: light-dark(#ffffff, #1b2834);
+  --color-text: light-dark(#182b3a, #edf2f7);
+  --color-text-muted: light-dark(#526572, #b3c2cf);
+  --color-border: light-dark(#b5c2ce, #536b7e);
+  --color-divider: light-dark(#dce2e7, #354c5e);
+  --color-resize-handle: light-dark(#627786, #9bb0c1);
+  --color-hover: light-dark(#e3edf5, #2b4052);
+  --color-active: light-dark(#cfdfed, #36536b);
+  --color-focus: light-dark(#21699c, #8bcaff);
+  --color-focus-surface: light-dark(#e3eff9, #263e52);
+  --color-control: light-dark(#ffffff, #1b2834);
+  --color-control-text: var(--color-text);
+  --color-control-border: light-dark(#627786, #9bb0c1);
+  --color-action: light-dark(#234c6b, #9bcfff);
+  --color-action-text: light-dark(#ffffff, #102638);
+  --color-action-hover: light-dark(#193c57, #b9deff);
+  --color-action-active: light-dark(#102b40, #79b8ef);
+  --color-error-surface: light-dark(#fff3ef, #3b2528);
+  --color-error-text: light-dark(#922525, #ffb9af);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }

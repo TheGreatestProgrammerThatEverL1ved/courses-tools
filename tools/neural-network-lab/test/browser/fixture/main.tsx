@@ -13,6 +13,9 @@ store.undo();
 store.select(weight.id);
 store.setNumericDraft(weight.id, '1e-');
 const initial = store.getSnapshot();
+let checkpoint = initial;
+const panelNodes = () => [...document.querySelectorAll('.panel')];
+let checkpointPanels: Element[] = [];
 let subscriptions = 0;
 let notifications = 0;
 const subscribe = store.subscribe;
@@ -38,6 +41,9 @@ const fixture = {
   },
   subscriptions: () => subscriptions,
   notifications: () => notifications,
+  checkpoint: () => { checkpoint = store.getSnapshot(); checkpointPanels = panelNodes(); },
+  unchanged: () => store.getSnapshot() === checkpoint
+    && checkpointPanels.every((element, index) => element === panelNodes()[index]),
   unmount: () => root.unmount(),
   mount: () => { root = createRoot(document.getElementById('root')!); render(); },
 };

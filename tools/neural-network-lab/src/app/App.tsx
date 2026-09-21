@@ -3,6 +3,7 @@ import { startReadinessProbe } from '../workers/readiness.ts';
 import type { ProbeStatus } from '../workers/readiness.ts';
 import type { DocumentStore } from '../state/index.ts';
 import { Workspace } from '../ui/panels/Workspace.tsx';
+import { ThemeControl } from '../ui/ThemeControl.tsx';
 
 function ReadinessNotice() {
   const [status, setStatus] = useState<ProbeStatus>({ phase: 'pending' });
@@ -21,7 +22,10 @@ function ReadinessNotice() {
 export function App({ store }: { store: DocumentStore }) {
   return (
     <div className="app-shell">
-      <header className="app-header"><h1>Neural Network Lab</h1><span>Courses Tools</span></header>
+      <header className="app-header">
+        <h1>Neural Network Lab</h1>
+        <div className="header-controls"><span className="app-brand">Courses Tools</span><ThemeControl /></div>
+      </header>
       <ReadinessNotice />
       <Workspace store={store} />
     </div>

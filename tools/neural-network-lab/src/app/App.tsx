@@ -1,35 +1,29 @@
 import { useEffect, useState } from 'react';
 import { startReadinessProbe } from '../workers/readiness.ts';
 import type { ProbeStatus } from '../workers/readiness.ts';
+import type { DocumentStore } from '../state/index.ts';
+import { Workspace } from '../ui/panels/Workspace.tsx';
 
-function ReadinessCheck() {
+function ReadinessNotice() {
   const [status, setStatus] = useState<ProbeStatus>({ phase: 'pending' });
+  const [attempt, setAttempt] = useState(0);
 
-  useEffect(() => startReadinessProbe(setStatus), []);
+  useEffect(() => startReadinessProbe(setStatus), [attempt]);
 
   return status.phase === 'error'
-    ? <p role="alert">{status.message}</p>
-    : <p role="status">{status.phase === 'ready'
-      ? 'Фонові обчислення доступні.'
-      : 'Перевіряємо фонові обчислення…'}</p>;
+    ? <div className="readiness-error">
+      <p role="alert">{status.message}</p>
+      <button onClick={() => setAttempt(value => value + 1)}>Повторити</button>
+    </div>
+    : null;
 }
 
-export function App() {
-  const [checking, setChecking] = useState(true);
-
+export function App({ store }: { store: DocumentStore }) {
   return (
-    <main>
-      <p className="label">Courses Tools</p>
-      <h1>Neural Network Lab</h1>
-      <p>Майбутній редактор нейромереж і графічний калькулятор для навчальних демонстрацій.</p>
-      <p>Поки доступна лише стартова сторінка. Редактор і графіки ще не реалізовані.</p>
-      <section aria-labelledby="readiness-title">
-        <h2 id="readiness-title">Перевірка готовності</h2>
-        {checking ? <ReadinessCheck /> : <p role="status">Перевірку завершено.</p>}
-        <button onClick={() => setChecking(value => !value)}>
-          {checking ? 'Завершити перевірку' : 'Перевірити готовність'}
-        </button>
-      </section>
-    </main>
+    <div className="app-shell">
+      <header className="app-header"><h1>Neural Network Lab</h1><span>Courses Tools</span></header>
+      <ReadinessNotice />
+      <Workspace store={store} />
+    </div>
   );
 }

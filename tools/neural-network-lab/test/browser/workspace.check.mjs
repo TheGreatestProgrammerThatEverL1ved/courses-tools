@@ -1,0 +1,296 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
+import { test } from 'node:test';
+import { chromium } from 'playwright';
+import { build } from 'vite';
+import config from '../../vite.config.ts';
+import { createToolServer } from '../../../../server.mjs';
+import { observeWorkers, waitForPong } from './worker-observer.mjs';
+
+const panels = ['functions', 'graphs', 'network', 'controls'];
+const retained = { document: true, versions: true, session: true, history: true };
+const settle = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+const snapshot = page => page.evaluate(() => window.__fixture.snapshot());
+const near = (actual, expected, tolerance = 1) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} ≈ ${expected}`);
+const separator = (page, name) => page.getByRole('separator', { name, exact: true });
+const size = (page, id) => page.locator(`#${id}-panel`).boundingBox();
+async function screenshot(page, name) {
+  if (!process.env.NNLAB_ARTIFACTS) return;
+  const directory = resolve(process.env.NNLAB_ARTIFACTS);
+  await mkdir(directory, { recursive: true });
+  await page.screenshot({ path: join(directory, name), fullPage: true });
+}
+async function beginDrag(page, handle) {
+  const box = await handle.boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  return { x, y };
+}
+async function noClipping(page) {
+  assert.deepEqual(await page.evaluate(() => ({
+    horizontal: document.documentElement.scrollWidth > innerWidth,
+    clipped: [...document.querySelectorAll('.panel-heading, .panel-content')].some(element =>
+      element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight),
+  })), { horizontal: false, clipped: false });
+}
+
+// Окрема production-збірка лише test entry у /tmp, з тим самим App та CSS.
+// Звичайний dist не змінюється й не отримує тестовий API.
+test('E1.3: production layout і fixture з реальним React/store', { timeout: 90000 }, async t => {
+  const temporary = await mkdtemp(join(tmpdir(), 'nnlab-workspace-'));
+  const servers = [];
+  let browser;
+  t.after(async () => {
+    try { await browser?.close(); }
+    finally {
+      for (const server of servers) {
+        server.closeAllConnections();
+        if (server.listening) await new Promise(resolve => server.close(resolve));
+      }
+      await rm(temporary, { recursive: true, force: true });
+    }
+  });
+  await build({
+    ...config, configFile: false, root: resolve(import.meta.dirname, 'fixture'), logLevel: 'warn',
+    build: { ...config.build, outDir: join(temporary, 'fixture/dist'), emptyOutDir: true },
+  });
+  async function serve(options) {
+    const server = await createToolServer(options);
+    servers.push(server);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    return `http://127.0.0.1:${server.address().port}`;
+  }
+  const production = await serve({ tool: 'neural-network-lab' });
+  const fixture = await serve({ tool: 'fixture', toolsDirectory: temporary });
+  browser = await chromium.launch({
+    executablePath: process.env.NNLAB_CHROMIUM || '/opt/google/chrome/chrome', headless: true, timeout: 15000,
+  });
+  async function open(t, url = fixture) {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await observeWorkers(page);
+    await page.addInitScript(() => {
+      window.__lastPointerId = null;
+      document.addEventListener('pointerdown', event => { window.__lastPointerId = event.pointerId; });
+      const NativeObserver = window.ResizeObserver;
+      window.__observers = 0;
+      window.ResizeObserver = class extends NativeObserver {
+        observe(...args) { window.__observers += 1; super.observe(...args); }
+        disconnect() { window.__observers -= 1; super.disconnect(); }
+      };
+      window.__mediaListeners = 0;
+      const matchMedia = window.matchMedia.bind(window);
+      window.matchMedia = query => {
+        const media = matchMedia(query);
+        const add = media.addEventListener.bind(media), remove = media.removeEventListener.bind(media);
+        media.addEventListener = (...args) => { window.__mediaListeners += 1; add(...args); };
+        media.removeEventListener = (...args) => { window.__mediaListeners -= 1; remove(...args); };
+        return media;
+      };
+    });
+    t.after(async () => { await page.close(); assert.deepEqual(errors, []); });
+    await page.goto(url);
+    await waitForPong(page);
+    await settle(page);
+    return page;
+  }
+
+  await t.test('видимі чотири панелі, 1366×768 / 1920×1080 / 390×844, scroll і фокус', async t => {
+    const page = await open(t, production);
+    assert.equal(await page.evaluate(() => typeof window.__fixture), 'undefined');
+    for (const viewport of [{ width: 1366, height: 768 }, { width: 1920, height: 1080 }]) {
+      await page.setViewportSize(viewport);
+      await settle(page);
+      const boxes = await Promise.all(panels.map(id => size(page, id)));
+      for (const box of boxes) {
+        assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width + 1 && box.y + box.height <= viewport.height + 1);
+      }
+      assert.ok(boxes[1].width > boxes[0].width && boxes[1].width > boxes[2].width);
+      assert.ok(boxes[0].x < boxes[1].x && boxes[1].x < boxes[2].x);
+      near(boxes[2].x, boxes[3].x);
+      assert.ok(boxes[2].y + boxes[2].height < boxes[3].y);
+      assert.equal(await page.getByRole('separator').count(), 3);
+      await noClipping(page);
+      await screenshot(page, `workspace-${viewport.width}x${viewport.height}.png`);
+    }
+    await page.keyboard.press('Tab');
+    const focus = separator(page, 'Функції');
+    assert.equal(await focus.evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
+    assert.equal(await focus.getAttribute('aria-orientation'), 'vertical');
+    assert.equal(await focus.getAttribute('aria-controls'), 'functions-panel');
+    await screenshot(page, 'workspace-keyboard-focus.png');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle(page);
+    assert.equal(await page.getByRole('separator').count(), 0);
+    const boxes = await Promise.all(panels.map(id => size(page, id)));
+    for (let i = 1; i < boxes.length; i++) assert.ok(boxes[i].y >= boxes[i - 1].y + boxes[i - 1].height);
+    await noClipping(page);
+    await screenshot(page, 'workspace-390x844.png');
+    await page.keyboard.press('Control+End');
+    await settle(page);
+    assert.ok((await size(page, 'controls')).y < 844);
+    assert.ok(await page.evaluate(() => scrollY > 0));
+  });
+
+  await t.test('mouse drag усіх меж, release за межами розділювача, мінімальні розміри', async t => {
+    const page = await open(t);
+    for (const [name, id, axis] of [['Функції', 'functions', 'x'], ['Графіки', 'graphs', 'x'], ['Нейромережа', 'network', 'y']]) {
+      const handle = separator(page, name);
+      const before = await size(page, id);
+      const start = await beginDrag(page, handle);
+      await page.mouse.move(start.x + (axis === 'x' ? 65 : -70), start.y + (axis === 'y' ? 50 : -70), { steps: 5 });
+      await page.mouse.up();
+      await settle(page);
+      const after = await size(page, id);
+      near(axis === 'x' ? after.width - before.width : after.height - before.height, axis === 'x' ? 65 : 50);
+      assert.equal(await page.locator('[data-dragging]').count(), 0);
+      const stopped = (await snapshot(page)).workspace;
+      await page.mouse.move(start.x + 150, start.y + 120);
+      await settle(page);
+      assert.deepEqual((await snapshot(page)).workspace, stopped);
+    }
+    const first = separator(page, 'Функції');
+    let start = await beginDrag(page, first);
+    await page.mouse.move(0, start.y); await page.mouse.up(); await settle(page);
+    near((await size(page, 'functions')).width, 200);
+    start = await beginDrag(page, first);
+    await page.mouse.move(1360, start.y); await page.mouse.up(); await settle(page);
+    near((await size(page, 'graphs')).width, 320);
+    const second = separator(page, 'Графіки');
+    start = await beginDrag(page, second);
+    await page.mouse.move(1360, start.y); await page.mouse.up(); await settle(page);
+    near((await size(page, 'network')).width, 240);
+    const row = separator(page, 'Нейромережа');
+    start = await beginDrag(page, row);
+    await page.mouse.move(start.x, 0); await page.mouse.up(); await settle(page);
+    near((await size(page, 'network')).height, 160);
+    start = await beginDrag(page, row);
+    await page.mouse.move(start.x, 765); await page.mouse.up(); await settle(page);
+    near((await size(page, 'controls')).height, 160);
+    await noClipping(page);
+    await screenshot(page, 'workspace-resized-limits.png');
+    assert.deepEqual(await page.evaluate(() => window.__fixture.retained()), retained);
+  });
+
+  await t.test('keyboard: кроки, Home/End, семантика separator й history', async t => {
+    const page = await open(t);
+    const before = await snapshot(page);
+    for (const [name, id, forward, backward, dimension, minimum] of [
+      ['Функції', 'functions', 'ArrowRight', 'ArrowLeft', 'width', 200],
+      ['Графіки', 'graphs', 'ArrowRight', 'ArrowLeft', 'width', 320],
+      ['Нейромережа', 'network', 'ArrowDown', 'ArrowUp', 'height', 160],
+    ]) {
+      const handle = separator(page, name);
+      const initialSize = (await size(page, id))[dimension];
+      await handle.press(forward); await settle(page);
+      near((await size(page, id))[dimension], initialSize + 10);
+      await handle.press(`Shift+${backward}`); await settle(page);
+      near((await size(page, id))[dimension], initialSize - 30);
+      await handle.press('Home'); await settle(page);
+      near((await size(page, id))[dimension], minimum);
+      assert.equal(await handle.getAttribute('aria-valuenow'), await handle.getAttribute('aria-valuemin'));
+      const atMinimum = (await snapshot(page)).workspace;
+      await handle.press(backward);
+      assert.deepEqual((await snapshot(page)).workspace, atMinimum);
+      await handle.press('End'); await settle(page);
+      assert.equal(await handle.getAttribute('aria-valuenow'), await handle.getAttribute('aria-valuemax'));
+      await page.evaluate(layout => window.__fixture.store.setWorkspaceLayout(layout), before.workspace);
+      await settle(page);
+    }
+    assert.deepEqual(await page.evaluate(() => window.__fixture.retained()), retained);
+    await separator(page, 'Функції').press('ArrowRight');
+    const changed = await snapshot(page);
+    await page.evaluate(() => window.__fixture.store.redo());
+    assert.equal((await snapshot(page)).document.entities[0].value, 9);
+    assert.deepEqual((await snapshot(page)).workspace, changed.workspace);
+    await page.evaluate(() => window.__fixture.store.undo());
+    assert.deepEqual((await snapshot(page)).document, before.document);
+    assert.deepEqual((await snapshot(page)).workspace, changed.workspace);
+  });
+
+  await t.test('Escape, реальний touch pointercancel, lost capture і resize під час жесту', async t => {
+    const page = await open(t);
+    const initial = (await snapshot(page)).workspace;
+    const handle = separator(page, 'Функції');
+    for (const end of ['escape', 'lost-capture', 'viewport']) {
+      const start = await beginDrag(page, handle);
+      await page.mouse.move(start.x + 60, start.y); await settle(page);
+      assert.notDeepEqual((await snapshot(page)).workspace, initial);
+      if (end === 'escape') await page.keyboard.press('Escape');
+      if (end === 'lost-capture') {
+        await handle.evaluate(element => element.releasePointerCapture(window.__lastPointerId));
+        await page.mouse.move(start.x + 65, start.y);
+      }
+      if (end === 'viewport') await page.setViewportSize({ width: 390, height: 844 });
+      await settle(page);
+      await page.mouse.up();
+      assert.deepEqual((await snapshot(page)).workspace, initial);
+      assert.equal(await page.locator('[data-dragging]').count(), 0);
+      await page.setViewportSize({ width: 1366, height: 768 }); await settle(page);
+    }
+    const cdp = await page.context().newCDPSession(page);
+    const box = await handle.boundingBox();
+    const point = { x: box.x + box.width / 2, y: box.y + 80 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point, x: point.x + 70 }] });
+    await settle(page);
+    assert.notDeepEqual((await snapshot(page)).workspace, initial);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await settle(page);
+    assert.deepEqual((await snapshot(page)).workspace, initial);
+    assert.equal(await page.locator('[data-dragging]').count(), 0);
+    await cdp.detach();
+    assert.deepEqual(await page.evaluate(() => window.__fixture.retained()), retained);
+  });
+
+  await t.test('desktop → constrained → narrow → desktop зберігає бажані пропорції й стан; unmount cleanup', async t => {
+    const page = await open(t);
+    await separator(page, 'Функції').press('Home');
+    await separator(page, 'Нейромережа').press('Shift+ArrowDown');
+    const before = await snapshot(page);
+    const widths = await Promise.all(panels.map(id => size(page, id)));
+    await page.evaluate(() => { window.__panels = [...document.querySelectorAll('.panel')]; });
+    for (const viewport of [{ width: 960, height: 520 }, { width: 390, height: 844 }, { width: 1366, height: 768 }]) {
+      await page.setViewportSize(viewport); await settle(page);
+      assert.deepEqual((await snapshot(page)).workspace, before.workspace);
+      assert.deepEqual(await page.evaluate(() => window.__fixture.retained()), retained);
+      assert.equal(await page.evaluate(() => window.__panels.every((element, index) => element === document.querySelectorAll('.panel')[index])), true);
+      await noClipping(page);
+    }
+    const restored = await Promise.all(panels.map(id => size(page, id)));
+    for (let i = 0; i < widths.length; i++) { near(restored[i].width, widths[i].width); near(restored[i].height, widths[i].height); }
+    await page.setViewportSize({ width: 960, height: 360 }); await settle(page);
+    await noClipping(page);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollHeight > innerHeight));
+    await page.setViewportSize({ width: 1366, height: 768 }); await settle(page);
+    for (let cycle = 0; cycle < 3; cycle++) {
+      assert.deepEqual(await page.evaluate(() => [window.__fixture.subscriptions(), window.__observers, window.__mediaListeners]), [1, 1, 1]);
+      const start = await beginDrag(page, separator(page, 'Функції'));
+      await page.mouse.move(start.x + 30, start.y); await settle(page);
+      const worker = page.workers()[0];
+      const closed = new Promise(resolve => worker.once('close', resolve));
+      await page.evaluate(() => window.__fixture.unmount());
+      await closed;
+      await page.mouse.up();
+      await settle(page);
+      assert.deepEqual((await snapshot(page)).workspace, before.workspace);
+      assert.deepEqual(await page.evaluate(() => [window.__fixture.subscriptions(), window.__observers, window.__mediaListeners]), [0, 0, 0]);
+      assert.equal(page.workers().length, 0);
+      assert.equal(await page.evaluate(() => window.__workerTraffic.every(record => record.terminated)), true);
+      const notifications = await page.evaluate(() => window.__fixture.notifications());
+      await page.mouse.move(start.x + 90, start.y);
+      await settle(page);
+      assert.equal(await page.evaluate(() => window.__fixture.notifications()), notifications);
+      await page.evaluate(() => window.__fixture.mount());
+      await waitForPong(page); await settle(page);
+    }
+    assert.deepEqual(await page.evaluate(() => window.__fixture.retained()), retained);
+  });
+});

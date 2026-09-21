@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { createToolServer } from '../../../../server.mjs';
+import { observeWorkers, waitForPong } from './worker-observer.mjs';
 
 test('production React і module Worker через createToolServer', { timeout: 60000 }, async t => {
   const server = await createToolServer({ tool: 'neural-network-lab' });
@@ -28,7 +29,7 @@ test('production React і module Worker через createToolServer', { timeout:
     timeout: 15000,
   });
 
-  await t.test('локальні assets, справжня відповідь module Worker та unmount', async t => {
+  await t.test('локальні assets, справжня відповідь module Worker та закриття сторінки', async t => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     t.after(() => page.close());
     page.setDefaultTimeout(5000);
@@ -36,12 +37,13 @@ test('production React і module Worker через createToolServer', { timeout:
     const responses = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('response', response => responses.push(response));
+    await observeWorkers(page);
     const workerCreated = page.waitForEvent('worker');
     const workerLoaded = page.waitForResponse(response => /\/assets\/readiness\.worker-.*\.js$/.test(response.url()));
     const document = await page.goto(origin);
     assert.equal(document.status(), 200);
     await page.getByRole('heading', { name: 'Neural Network Lab', exact: true }).waitFor();
-    await page.getByRole('status').filter({ hasText: 'Фонові обчислення доступні.' }).waitFor();
+    await waitForPong(page);
     const worker = await workerCreated;
     const asset = await workerLoaded;
     assert.equal(asset.status(), 200);
@@ -69,16 +71,15 @@ test('production React і module Worker через createToolServer', { timeout:
       await page.screenshot({ path: resolve(directory, 'production-ready.png'), fullPage: true });
     }
     const closed = new Promise(resolve => worker.once('close', resolve));
-    await page.getByRole('button', { name: 'Завершити перевірку' }).click();
+    await page.goto('about:blank');
     await closed;
-    await page.getByRole('status').filter({ hasText: 'Перевірку завершено.' }).waitFor();
     assert.equal(page.workers().length, 0);
 
-    // Нова явна перевірка створює нову сесію, без старих Worker.
+    // Нове відкриття створює нову сесію; React unmount окремо перевіряє fixture.
     const nextWorker = page.waitForEvent('worker');
-    await page.getByRole('button', { name: 'Перевірити готовність' }).click();
+    await page.goto(origin);
     assert.notEqual(await nextWorker, worker);
-    await page.getByRole('status').filter({ hasText: 'Фонові обчислення доступні.' }).waitFor();
+    await waitForPong(page);
     assert.equal(page.workers().length, 1);
   });
 
@@ -86,6 +87,7 @@ test('production React і module Worker через createToolServer', { timeout:
     const page = await browser.newPage();
     t.after(() => page.close());
     page.setDefaultTimeout(5000);
+    await observeWorkers(page);
     let blocked = 0;
     // Блокуємо лише HTTP-завантаження; Worker і його події лишаються браузерними.
     await page.route('**/assets/readiness.worker-*.js', route => {
@@ -100,15 +102,15 @@ test('production React і module Worker через createToolServer', { timeout:
       await mkdir(directory, { recursive: true });
       await page.screenshot({ path: resolve(directory, 'production-error.png'), fullPage: true });
     }
-    await page.getByRole('button', { name: 'Завершити перевірку' }).click();
-    await page.getByRole('status').filter({ hasText: 'Перевірку завершено.' }).waitFor();
+    assert.equal(page.workers().length, 0);
+    await page.getByRole('separator', { name: 'Функції', exact: true }).press('ArrowRight');
     await page.unroute('**/assets/readiness.worker-*.js');
-    await page.getByRole('button', { name: 'Перевірити готовність' }).click();
-    await page.getByRole('status').filter({ hasText: 'Фонові обчислення доступні.' }).waitFor();
+    await page.getByRole('button', { name: 'Повторити', exact: true }).click();
+    await waitForPong(page);
   });
 
   await t.test('відсутні ресурси та E0 не підміняються продуктовим HTML', async () => {
-    for (const path of ['/missing.js', '/assets/missing.worker.js', '/missing-page', '/experiments/e0/index.html']) {
+    for (const path of ['/missing.js', '/assets/missing.worker.js', '/missing-page', '/experiments/e0/index.html', '/test/browser/fixture/index.html']) {
       const response = await fetch(origin + path);
       assert.equal(response.status, 404, path);
       assert.match(response.headers.get('content-type'), /^text\/plain/);

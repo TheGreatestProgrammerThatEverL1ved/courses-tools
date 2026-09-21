@@ -5,6 +5,8 @@ import type { EntityId, LabDocument } from './document.ts';
 import { emptyHistory, recordChange, stepHistory } from './history.ts';
 import type { History } from './history.ts';
 import type { DocumentVersions } from '../workers/protocol.ts';
+import { copyWorkspaceLayout, defaultWorkspaceLayout } from './workspace.ts';
+import type { WorkspaceLayout } from './workspace.ts';
 
 export type NumericDraft = Readonly<{ entityId: EntityId; text: string }>;
 export type EditorSession = Readonly<{
@@ -15,6 +17,7 @@ export type StoreSnapshot = Readonly<{
   document: LabDocument;
   versions: DocumentVersions;
   session: EditorSession;
+  workspace: WorkspaceLayout;
   history: Readonly<{ undoDepth: number; redoDepth: number; transactionActive: boolean }>;
 }>;
 
@@ -68,6 +71,7 @@ export function createDocumentStore(initialDocument: LabDocument = createEmptyDo
     document: copyDocument(initialDocument),
     versions: Object.freeze({ documentEpoch: 0, mathRevision: 0, inputRevision: 0, viewportRevision: 0 }),
     session: emptySession(),
+    workspace: defaultWorkspaceLayout,
     history: Object.freeze({ undoDepth: 0, redoDepth: 0, transactionActive: false }),
   });
 
@@ -84,9 +88,10 @@ export function createDocumentStore(initialDocument: LabDocument = createEmptyDo
     document: LabDocument, session: EditorSession, nextHistory: History,
     nextTransaction: Transaction | null,
     versions = advanceVersions(snapshot.versions, snapshot.document, document),
+    workspace = snapshot.workspace,
   ) {
     const next = Object.freeze({
-      document, versions, session,
+      document, versions, session, workspace,
       history: Object.freeze({
         undoDepth: nextHistory.past.length, redoDepth: nextHistory.future.length,
         transactionActive: nextTransaction !== null,
@@ -129,6 +134,15 @@ export function createDocumentStore(initialDocument: LabDocument = createEmptyDo
 
   return {
     getSnapshot: (): StoreSnapshot => snapshot,
+    // Налаштування UI не займають document history й не переривають чернетку/транзакцію.
+    setWorkspaceLayout(layout: WorkspaceLayout): boolean {
+      assertWritable();
+      const candidate = copyWorkspaceLayout(layout);
+      if (candidate.networkRatio === snapshot.workspace.networkRatio
+        && candidate.columns.every((value, index) => value === snapshot.workspace.columns[index])) return false;
+      publish(snapshot.document, snapshot.session, history, transaction, snapshot.versions, candidate);
+      return true;
+    },
     subscribe(listener: Listener): () => void {
       // Окремий запис навіть для двох підписок з однаковим callback.
       const subscription: Listener = value => listener(value);

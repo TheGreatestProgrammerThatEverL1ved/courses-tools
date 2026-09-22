@@ -120,7 +120,7 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
       await noClipping(page);
       await screenshot(page, `workspace-${viewport.width}x${viewport.height}.png`);
     }
-    await page.keyboard.press('Tab');
+    for (let index = 0; index < 5; index++) await page.keyboard.press('Tab');
     assert.equal(await page.getByRole('combobox', { name: 'Тема', exact: true }).evaluate(element => element === document.activeElement), true);
     await page.keyboard.press('Tab');
     const focus = separator(page, 'Функції');

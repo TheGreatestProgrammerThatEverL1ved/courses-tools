@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from '../../../src/app/App.tsx';
 import { createDocumentStore, createEmptyDocument, createNumericEntity } from '../../../src/state/index.ts';
 import '../../../src/styles.css';
+import { mountInspectorFixture } from './inspector.tsx';
 
 const weight = createNumericEntity({ kind: 'parameter', label: 'w', value: 2.5 });
 const input = createNumericEntity({ kind: 'input', label: 'x', value: -0.75 });
@@ -28,6 +29,7 @@ store.subscribe = listener => {
 let root = createRoot(document.getElementById('root')!);
 function render() { root.render(<StrictMode><App store={store} /></StrictMode>); }
 const fixture = {
+  mountInspectorFixture,
   store,
   snapshot: store.getSnapshot,
   retained: () => {

@@ -3,6 +3,7 @@
   color-scheme: light dark;
   --color-background: light-dark(#f5f7fa, #101820);
   --color-surface: light-dark(#ffffff, #1b2834);
+  --color-modal-backdrop: light-dark(#182b3a80, #000000a6);
   --color-text: light-dark(#182b3a, #edf2f7);
   --color-text-muted: light-dark(#526572, #b3c2cf);
   --color-border: light-dark(#b5c2ce, #536b7e);

@@ -1,19 +1,24 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode, RefObject } from 'react';
 import type { DocumentStore } from '../../state/index.ts';
 import { projectLayout } from './layout.ts';
 import { Splitter } from './Splitter.tsx';
+import { Inspector } from '../Inspector.tsx';
 
-function Panel({ id, title, children }: { id: string; title: string; children: string }) {
-  return <section className={`panel panel-${id}`} id={`${id}-panel`} aria-labelledby={`${id}-title`}>
+function Panel({ id, title, children, panelRef }: {
+  id: string; title: string; children: ReactNode; panelRef?: RefObject<HTMLElement | null>;
+}) {
+  return <section className={`panel panel-${id}`} id={`${id}-panel`} aria-labelledby={`${id}-title`} tabIndex={-1} ref={panelRef}>
     <header className="panel-heading"><h2 id={`${id}-title`}>{title}</h2></header>
-    <div className="panel-content"><p className="empty-state">{children}</p></div>
+    <div className="panel-content">{children}</div>
   </section>;
 }
 
 export function Workspace({ store }: { store: DocumentStore }) {
   const { workspace: layout } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const element = useRef<HTMLElement>(null);
+  const networkPanel = useRef<HTMLElement>(null);
+  const [inspectorOpener, setInspectorOpener] = useState<HTMLElement | null>(null);
   const [extent, setExtent] = useState({ width: 0, height: 0 });
   const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 960px)').matches);
 
@@ -41,14 +46,22 @@ export function Workspace({ store }: { store: DocumentStore }) {
       Перетягніть межу або скористайтеся стрілками. Крок 10 пікселів, із Shift — 40.
       Home та End — граничні розміри. Escape скасовує перетягування.
     </p>
-    <Panel id="functions" title="Функції">Виразів поки немає.</Panel>
+    <Panel id="functions" title="Функції"><p className="empty-state">Виразів поки немає.</p></Panel>
     <Splitter {...splitter} split="functions" />
-    <Panel id="graphs" title="Графіки">Тут відображатимуться графіки функцій.</Panel>
+    <Panel id="graphs" title="Графіки"><p className="empty-state">Тут відображатимуться графіки функцій.</p></Panel>
     <Splitter {...splitter} split="graphs" />
     <div className="right-panels">
-      <Panel id="network" title="Нейромережа">Нейромережу ще не створено.</Panel>
+      <Panel id="network" title="Нейромережа" panelRef={networkPanel}>
+        <p className="empty-state">Нейромережу ще не створено.</p>
+        <button className="inspector-opener" type="button" aria-haspopup="dialog"
+          onClick={event => setInspectorOpener(event.currentTarget)}>Відкрити інспектор</button>
+      </Panel>
       <Splitter {...splitter} split="network" />
-      <Panel id="controls" title="Пульт">Параметри мережі з’являться тут.</Panel>
+      <Panel id="controls" title="Пульт"><p className="empty-state">Параметри мережі з’являться тут.</p></Panel>
     </div>
+    {inspectorOpener && <Inspector title="Інспектор" returnFocus={inspectorOpener} fallbackFocus={networkPanel}
+      onClose={() => setInspectorOpener(null)}>
+      <p className="empty-state">Нейромережу ще не створено. Поки немає об’єктів для перегляду.</p>
+    </Inspector>}
   </main>;
 }

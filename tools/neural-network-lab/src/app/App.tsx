@@ -4,6 +4,7 @@ import type { ProbeStatus } from '../workers/readiness.ts';
 import type { DocumentStore } from '../state/index.ts';
 import { Workspace } from '../ui/panels/Workspace.tsx';
 import { ThemeControl } from '../ui/ThemeControl.tsx';
+import { PanelNavigation } from '../ui/focus/PanelNavigation.tsx';
 
 function ReadinessNotice() {
   const [status, setStatus] = useState<ProbeStatus>({ phase: 'pending' });
@@ -24,6 +25,7 @@ export function App({ store }: { store: DocumentStore }) {
     <div className="app-shell">
       <header className="app-header">
         <h1>Neural Network Lab</h1>
+        <PanelNavigation />
         <div className="header-controls"><span className="app-brand">Courses Tools</span><ThemeControl /></div>
       </header>
       <ReadinessNotice />

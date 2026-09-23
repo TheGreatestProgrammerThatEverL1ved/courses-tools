@@ -34,6 +34,14 @@ export function ExpressionEditor({ store, source }: { store: DocumentStore; sour
     field.setAttribute('aria-label', 'Вираз');
     field.className = 'expression-field';
     field.mathVirtualKeyboardPolicy = 'manual';
+    host.current!.append(field);
+    field.inlineShortcuts = {
+      ...field.inlineShortcuts,
+      sigmoid: '\\operatorname{sigmoid}',
+      relu: '\\operatorname{relu}',
+      identity: '\\operatorname{identity}',
+    };
+    field.inlineShortcutTimeout = 0;
     field.value = store.getSnapshot().document.expressionSource;
     let mounted = true;
     let exitTimer = 0;
@@ -81,7 +89,6 @@ export function ExpressionEditor({ store, source }: { store: DocumentStore; sour
     field.addEventListener('undo-state-change', onUndoState);
     field.addEventListener('paste', onPaste);
     field.addEventListener('keydown', onKeyDown, { capture: true });
-    host.current!.append(field);
     return () => {
       mounted = false;
       clearTimeout(exitTimer);

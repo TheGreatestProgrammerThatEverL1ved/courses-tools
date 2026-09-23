@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { themeStorageKey } from './src/ui/theme.ts';
-import { cp } from 'node:fs/promises';
+import { cp, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 
@@ -10,6 +10,17 @@ const mathlivePackage = dirname(createRequire(import.meta.url).resolve('mathlive
 export default defineConfig({
   plugins: [react(), {
     name: 'local-mathlive-fonts',
+    configureServer(server) {
+      server.middlewares.use('/fonts', async (request, response, next) => {
+        const name = request.url?.slice(1).split('?')[0] ?? '';
+        if (!/^[A-Za-z0-9_-]+\.woff2$/.test(name)) { next(); return; }
+        try {
+          const bytes = await readFile(join(mathlivePackage, 'fonts', name));
+          response.setHeader('Content-Type', 'font/woff2');
+          response.end(bytes);
+        } catch (error) { next(error); }
+      });
+    },
     async writeBundle(options) {
       if (options.dir) await cp(join(mathlivePackage, 'fonts'), join(options.dir, 'fonts'), { recursive: true });
     },

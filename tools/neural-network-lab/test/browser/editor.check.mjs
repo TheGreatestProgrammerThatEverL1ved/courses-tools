@@ -5,12 +5,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
-import { build } from 'vite';
+import { ComputeEngine } from '@cortex-js/compute-engine';
+import { build, createServer } from 'vite';
 import config from '../../vite.config.ts';
 import { createToolServer } from '../../../../server.mjs';
 
 const source = page => page.evaluate(() => window.__fixture.snapshot().document.expressionSource);
 const field = page => page.locator('math-field');
+const computeEngine = new ComputeEngine();
 async function paste(page, value) {
   await page.evaluate(value => navigator.clipboard.writeText(value), value);
   await field(page).focus();
@@ -25,10 +27,12 @@ async function screenshot(page, name) {
 test('E2.2: продуктовий MathLive-редактор одного виразу', { timeout: 90000 }, async t => {
   const temporary = await mkdtemp(join(tmpdir(), 'nnlab-editor-'));
   const servers = [];
+  let devServer;
   let browser;
   t.after(async () => {
     try { await browser?.close(); }
     finally {
+      await devServer?.close();
       for (const server of servers) {
         server.closeAllConnections();
         if (server.listening) await new Promise(resolve => server.close(resolve));
@@ -46,6 +50,13 @@ test('E2.2: продуктовий MathLive-редактор одного вир
   const production = await serve({ tool: 'neural-network-lab' });
   const fixture = await serve({ tool: 'fixture', toolsDirectory: temporary });
   browser = await chromium.launch({ executablePath: process.env.NNLAB_CHROMIUM || '/opt/google/chrome/chrome', headless: true });
+  async function assertFontResponse(request, url) {
+    const response = await request.get(url);
+    assert.equal(response.status(), 200, url);
+    assert.match(response.headers()['content-type'] ?? '', /font\/woff2/);
+    const bytes = await response.body();
+    assert.equal(bytes.subarray(0, 4).toString(), 'wOF2');
+  }
   async function open(t, url = fixture, viewport = { width: 1366, height: 768 }) {
     const page = await browser.newPage({ viewport, permissions: ['clipboard-read', 'clipboard-write'] });
     page.setDefaultTimeout(5000); t.after(() => page.close());
@@ -77,7 +88,20 @@ test('E2.2: продуктовий MathLive-редактор одного вир
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     const fonts = await page.evaluate(() => performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname.startsWith('/fonts/')).map(entry => entry.name));
     assert.ok(fonts.length > 0);
-    for (const url of fonts) { assert.equal(new URL(url).origin, production); assert.equal((await page.request.get(url)).status(), 200); }
+    for (const url of fonts) { assert.equal(new URL(url).origin, production); await assertFontResponse(page.request, url); }
+  });
+
+  await t.test('dev: MathLive отримує локальні WOFF2', async t => {
+    devServer = await createServer({ ...config, configFile: false, root: resolve(import.meta.dirname, 'fixture'),
+      server: { host: '127.0.0.1', port: 0, strictPort: false }, logLevel: 'warn' });
+    await devServer.listen();
+    const address = devServer.httpServer.address();
+    const page = await open(t, `http://127.0.0.1:${address.port}`);
+    const url = new URL('/fonts/KaTeX_Main-Regular.woff2', page.url()).href;
+    await assertFontResponse(page.request, url);
+    const loaded = await page.evaluate(() => performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname.startsWith('/fonts/')).map(entry => entry.name));
+    assert.ok(loaded.length > 0);
+    for (const resource of loaded) await assertFontResponse(page.request, resource);
   });
 
   await t.test('fixture: source, paste gate, undo/redo, фокус, resize/theme та remount', async t => {
@@ -105,11 +129,29 @@ test('E2.2: продуктовий MathLive-редактор одного вир
       assert.equal(await source(page), prior);
       assert.deepEqual(await field(page).evaluate(element => ({ selection: element.selection, undo: element.canUndo(), redo: element.canRedo() })), beforeRejected);
     }
+    await field(page).focus(); await page.keyboard.press('Control+A');
+    const selected = await field(page).evaluate(element => ({ selection: element.selection, undo: element.canUndo(), redo: element.canRedo() }));
+    for (const invalid of ['\\frac{1+}{2}', '\\frac{1}{2+}', '$2**3$']) {
+      await paste(page, invalid);
+      assert.equal(await source(page), prior);
+      assert.deepEqual(await field(page).evaluate(element => ({ selection: element.selection, undo: element.canUndo(), redo: element.canRedo() })), selected);
+      await page.getByRole('alert').filter({ hasText: 'Вставлення скасовано' }).waitFor();
+    }
     await paste(page, '\\frac{\n1\n}{\n2\n}');
     assert.match(await source(page), /frac/);
     const afterPaste = await source(page);
     await field(page).focus(); await page.keyboard.press('Control+Z');
+    assert.equal(await source(page), prior);
+    await field(page).focus(); await page.keyboard.press('Control+A');
+    const withRedo = await field(page).evaluate(element => ({ selection: element.selection, undo: element.canUndo(), redo: element.canRedo() }));
+    assert.equal(withRedo.redo, true);
+    await paste(page, '$2**3$');
+    assert.equal(await source(page), prior);
+    assert.deepEqual(await field(page).evaluate(element => ({ selection: element.selection, undo: element.canUndo(), redo: element.canRedo() })), withRedo);
+    await page.keyboard.press('Control+Z');
     assert.equal(await source(page), draft);
+    await page.keyboard.press('Control+Y');
+    assert.equal(await source(page), prior);
     await page.keyboard.press('Control+Y');
     assert.equal(await source(page), afterPaste);
     await field(page).focus(); await page.keyboard.press('Tab');
@@ -145,6 +187,46 @@ test('E2.2: продуктовий MathLive-редактор одного вир
       await field(page).focus(); await page.keyboard.press('Control+A');
       await paste(page, `${name}(x)`);
       assert.match(await source(page), new RegExp(`\\\\(?:operatorname|mathrm)\\{${name}\\}`));
+      const pasted = await source(page);
+      await field(page).focus(); await page.keyboard.press('Control+A');
+      await page.keyboard.type(`${name}(x)`);
+      assert.match(await source(page), new RegExp(`\\\\(?:operatorname|mathrm)\\{${name}\\}`));
+      const typed = await source(page);
+      assert.match(typed, /\\left\(x\\right\)|\(x\)/);
+      const expected = ['InvisibleOperator', name, ['Delimiter', 'x']];
+      assert.deepEqual(computeEngine.parse(pasted, { canonical: false }).json, expected);
+      assert.deepEqual(computeEngine.parse(typed, { canonical: false }).json, expected);
+      await page.evaluate(value => window.__fixture.store.replaceDocument({ ...window.__fixture.snapshot().document, expressionSource: value }), typed);
+      assert.equal(await field(page).evaluate(element => element.value), typed);
+      await field(page).focus(); await page.keyboard.press('Control+A');
+      await paste(page, typed);
+      assert.deepEqual(computeEngine.parse(await source(page), { canonical: false }).json, expected);
+    }
+    await field(page).focus(); await page.keyboard.press('Control+A');
+    await page.keyboard.type('sigm');
+    assert.doesNotMatch(await source(page), /operatorname\{sigmoid\}/);
+    await page.keyboard.type('oid(x)');
+    const completedCall = await source(page);
+    assert.match(completedCall, /\\(?:operatorname|mathrm)\{sigmoid\}/);
+    const caret = await field(page).evaluate(element => element.selection);
+    await page.keyboard.press('ArrowLeft');
+    assert.notDeepEqual(await field(page).evaluate(element => element.selection), caret);
+    for (let attempt = 0; attempt < 5 && await source(page) === completedCall; attempt++) await page.keyboard.press('Control+Z');
+    assert.notEqual(await source(page), completedCall);
+    for (let attempt = 0; attempt < 5 && await source(page) !== completedCall; attempt++) await page.keyboard.press('Control+Y');
+    assert.equal(await source(page), completedCall);
+    for (const [input, expected] of [
+      ['1/2(x+1)', /\\frac\{1\}\{2\\left\(x\+1\\right\)\}/],
+      ['1/2xy', /\\frac\{1\}\{2xy\}/],
+      ['1/2x_1', /\\frac\{1\}\{2x_\{1\}\}/],
+      ['1/2*x', /\\frac\{1\}\{2\}\\cdot x/],
+    ]) {
+      await field(page).focus(); await page.keyboard.press('Control+A');
+      await paste(page, input);
+      const saved = await source(page);
+      assert.match(saved, expected, input);
+      await page.evaluate(value => window.__fixture.store.replaceDocument({ ...window.__fixture.snapshot().document, expressionSource: value }), saved);
+      assert.equal(await field(page).evaluate(element => element.value), saved);
     }
     await page.getByRole('button', { name: 'Математична клавіатура' }).click();
     assert.equal(await page.evaluate(() => window.mathVirtualKeyboard.visible), true);

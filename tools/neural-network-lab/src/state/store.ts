@@ -127,13 +127,25 @@ export function createDocumentStore(initialDocument: LabDocument = createEmptyDo
     assertNoTransaction();
     const step = stepHistory(history, snapshot.document, direction);
     if (!step) return false;
-    const session = reconcileSession(snapshot.session, snapshot.document, step.document);
-    publish(step.document, Object.freeze({ ...session, numericDraft: null }), step.history, null);
+    // Ця history стосується числових команд. Активний MathLive володіє undo формули.
+    const document = step.document.expressionSource === snapshot.document.expressionSource
+      ? step.document
+      : copyDocument({ ...step.document, expressionSource: snapshot.document.expressionSource });
+    const session = reconcileSession(snapshot.session, snapshot.document, document);
+    publish(document, Object.freeze({ ...session, numericDraft: null }), step.history, null);
     return true;
   }
 
   return {
     getSnapshot: (): StoreSnapshot => snapshot,
+    setExpressionSource(source: string): boolean {
+      assertWritable();
+      if (typeof source !== 'string') throw new Error('Source виразу має бути текстом.');
+      if (source === snapshot.document.expressionSource) return false;
+      const document = copyDocument({ ...snapshot.document, expressionSource: source });
+      publish(document, snapshot.session, history, transaction, snapshot.versions);
+      return true;
+    },
     // Налаштування UI не займають document history й не переривають чернетку/транзакцію.
     setWorkspaceLayout(layout: WorkspaceLayout): boolean {
       assertWritable();
@@ -159,16 +171,22 @@ export function createDocumentStore(initialDocument: LabDocument = createEmptyDo
     commitTransaction(): boolean {
       assertWritable();
       if (!transaction) throw new Error('Немає активної транзакції.');
-      const changed = compareDocuments(transaction.document, snapshot.document).changed;
+      const before = transaction.document.expressionSource === snapshot.document.expressionSource
+        ? transaction.document
+        : copyDocument({ ...transaction.document, expressionSource: snapshot.document.expressionSource });
+      const changed = compareDocuments(before, snapshot.document).changed;
       publish(snapshot.document, snapshot.session,
-        changed ? recordChange(history, transaction.document) : history, null);
+        changed ? recordChange(history, before) : history, null);
       return changed;
     },
     cancelTransaction(): void {
       assertWritable();
       if (!transaction) throw new Error('Немає активної транзакції.');
       // Cancel відновлює також selection/чернетку початку жесту, але не старі версії.
-      publish(transaction.document, transaction.session, history, null);
+      const document = transaction.document.expressionSource === snapshot.document.expressionSource
+        ? transaction.document
+        : copyDocument({ ...transaction.document, expressionSource: snapshot.document.expressionSource });
+      publish(document, transaction.session, history, null);
     },
     undo: (): boolean => navigate('undo'),
     redo: (): boolean => navigate('redo'),

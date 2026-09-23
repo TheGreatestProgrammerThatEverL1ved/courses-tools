@@ -22,9 +22,38 @@ const revisions = (store: DocumentStore) => {
   return [v.documentEpoch, v.mathRevision, v.inputRevision, v.viewportRevision];
 };
 
+test('source одного виразу переживає числові undo/redo, layout і заміну документа', () => {
+  const { store, weight } = fixture();
+  store.dispatch(setValue(weight.id, 5));
+  store.undo();
+  const history = store.getSnapshot().history;
+  store.setExpressionSource('f\\left(\\right)');
+  assert.deepEqual(store.getSnapshot().history, history);
+  assert.equal(store.getSnapshot().document.expressionSource, 'f\\left(\\right)');
+  store.setWorkspaceLayout({ ...store.getSnapshot().workspace, networkRatio: 0.6 });
+  store.redo();
+  assert.equal(store.getSnapshot().document.expressionSource, 'f\\left(\\right)');
+  store.undo();
+  assert.equal(store.getSnapshot().document.expressionSource, 'f\\left(\\right)');
+  assert.equal(store.setExpressionSource('f\\left(\\right)'), false);
+  const before = store.getSnapshot();
+  assert.throws(() => store.setExpressionSource(42 as unknown as string));
+  assert.equal(store.getSnapshot(), before);
+  store.replaceDocument({ ...before.document, expressionSource: '\\frac{1}{2}' });
+  assert.equal(store.getSnapshot().document.expressionSource, '\\frac{1}{2}');
+  store.beginTransaction();
+  store.setExpressionSource('x_1');
+  assert.equal(store.commitTransaction(), false);
+  assert.equal(store.getSnapshot().history.undoDepth, 0);
+  store.beginTransaction();
+  store.setExpressionSource('y');
+  store.cancelTransaction();
+  assert.equal(store.getSnapshot().document.expressionSource, 'y');
+});
+
 test('snapshots незмінні; зовнішні посилання не змінюють документ, команди чи session', () => {
   const { document, weight } = fixture();
-  const source = { entities: document.entities.map(entity => ({ ...entity })), viewport: { ...document.viewport } };
+  const source = { entities: document.entities.map(entity => ({ ...entity })), viewport: { ...document.viewport }, expressionSource: '' };
   const store = createDocumentStore(source);
   const initial = store.getSnapshot();
   const expected = structuredClone(initial);

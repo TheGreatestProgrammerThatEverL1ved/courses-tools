@@ -24,6 +24,17 @@ select:active { background: var(--color-active); }
 h2 { margin: 0; font-size: 15px; line-height: 1.4; font-weight: 650; }
 .panel-content { min-height: 0; overflow: auto; padding: 18px 14px; }
 .empty-state { margin: 0; font-size: 14px; line-height: 1.6; color: var(--color-text-muted); overflow-wrap: anywhere; }
+.expression-editor { display: grid; gap: 12px; min-width: 0; }
+.expression-line { display: flex; align-items: start; gap: 8px; min-width: 0; }
+.expression-line > div { min-width: 0; flex: 1; }
+.expression-number { padding-top: 9px; color: var(--color-text-muted); font-size: 13px; }
+.expression-field { display: block; width: 100%; min-height: 44px; padding: 7px; border: 1px solid var(--color-control-border); border-radius: 4px; background: var(--color-control); color: var(--color-control-text); }
+.expression-field:focus-within { outline: 3px solid var(--color-focus); outline-offset: 1px; }
+.keypad-toggle { justify-self: start; padding: 7px 9px; border: 1px solid var(--color-control-border); border-radius: 4px; background: var(--color-control); color: var(--color-control-text); font: inherit; font-size: 13px; cursor: pointer; }
+.keypad-toggle:hover { background: var(--color-hover); }
+.keypad-toggle:focus-visible { outline: 3px solid var(--color-focus); }
+.expression-help { margin: 0; color: var(--color-text-muted); font-size: 12px; line-height: 1.4; }
+.expression-message { margin: 0; color: var(--color-error-text); font-size: 13px; line-height: 1.4; }
 .panel-graphs .panel-content { flex: 1; display: grid; place-items: center; text-align: center; }
 .right-panels { min-width: 0; min-height: 0; display: grid; grid-template-rows: var(--network-height) 12px minmax(160px, 1fr); }
 .splitter { position: relative; touch-action: none; user-select: none; border-radius: 3px; }

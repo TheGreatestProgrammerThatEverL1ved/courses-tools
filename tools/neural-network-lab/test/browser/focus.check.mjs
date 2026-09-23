@@ -18,18 +18,21 @@ const nav = (page, name) => page.getByRole('navigation', { name: 'Перейти
 const snapshot = page => page.evaluate(() => window.__fixture.snapshot());
 const settle = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 async function focused(locator) {
-  assert.equal(await locator.evaluate(element => element === document.activeElement), true);
+  assert.equal(await locator.evaluate(element => element === document.activeElement), true,
+    JSON.stringify(await locator.page().evaluate(() => ({ active: document.activeElement?.outerHTML.slice(0, 180), shadow: document.activeElement?.shadowRoot?.activeElement?.outerHTML.slice(0, 180) }))));
 }
 async function visibleFocus(locator) {
   await focused(locator);
   assert.equal(await locator.evaluate(element => {
     const style = getComputedStyle(element);
     return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2;
-  }), true);
+  }), true, JSON.stringify(await locator.evaluate(element => ({ outer: element.outerHTML.slice(0, 180), style: getComputedStyle(element).outline, active: document.activeElement?.outerHTML.slice(0, 180) }))));
 }
 async function tabTo(page, locator) {
   for (let index = 0; index < 20; index++) {
+    const fromMathLive = await page.evaluate(() => document.activeElement?.tagName === 'MATH-FIELD');
     await page.keyboard.press('Tab');
+    if (fromMathLive) await page.waitForFunction(() => document.activeElement?.tagName !== 'MATH-FIELD');
     if (await locator.evaluate(element => element === document.activeElement)) return;
   }
   assert.fail('Елемент недосяжний через Tab');
@@ -131,6 +134,9 @@ test('E1.5: modal, переходи між панелями й ізоляція 
         for (const [id, name] of panels) {
           await tabTo(page, nav(page, name)); await page.keyboard.press('Enter');
           const panel = page.locator(`#${id}-panel`);
+          await page.waitForFunction(id => document.activeElement?.id === `${id}-panel`, id);
+          await settle(page);
+          assert.equal(await panel.evaluate(element => element === document.activeElement), true, `Перехід до ${id}: ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 180))}`);
           await visibleFocus(panel);
           const box = await panel.boundingBox();
           assert.ok(box.y >= 0 && box.y + box.height <= viewport.height + 1);

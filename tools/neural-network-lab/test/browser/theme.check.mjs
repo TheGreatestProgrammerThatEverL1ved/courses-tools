@@ -42,7 +42,8 @@ async function colors(locator, pseudo = null) {
   }, pseudo);
 }
 async function visibleFocus(locator) {
-  assert.equal(await locator.evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
+  assert.equal(await locator.evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true,
+    JSON.stringify(await locator.page().evaluate(() => ({ active: document.activeElement?.outerHTML.slice(0, 180), shadow: document.activeElement?.shadowRoot?.activeElement?.outerHTML.slice(0, 180) }))));
   const style = await colors(locator);
   assert.ok(style.outlineWidth >= 2 && style.outlineStyle !== 'none');
   return style;
@@ -198,17 +199,24 @@ test('E1.4: теми на production build', { timeout: 90000 }, async t => {
         const panelColor = await colors(panel);
         const label = await panel.getAttribute('id');
         check(theme, `${label}: заголовок`, (await colors(panel.locator('h2'))).color, panelColor.background, 4.5);
-        check(theme, `${label}: порожній стан`, (await colors(panel.locator('.empty-state'))).color, panelColor.background, 4.5);
+        const content = label === 'functions-panel' ? panel.locator('.expression-help') : panel.locator('.empty-state');
+        check(theme, `${label}: вміст`, (await colors(content)).color, panelColor.background, 4.5);
       }
       const select = await colors(control(page));
       check(theme, 'select текст', select.color, select.background, 4.5);
       check(theme, 'select межа', select.border, surface.background, 3);
       await control(page).press('Tab'); await page.keyboard.press('Shift+Tab');
+      await page.waitForFunction(() => document.activeElement?.tagName === 'SELECT');
       const selectFocus = await visibleFocus(control(page));
       check(theme, 'select фокус', selectFocus.outline, surface.background, 3);
       await artifact(page, `theme-${theme}-select-focus.png`);
       await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await page.waitForFunction(() => document.activeElement?.tagName !== 'MATH-FIELD');
+      await page.keyboard.press('Tab');
       const splitter = page.getByRole('separator', { name: 'Функції', exact: true });
+      await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'separator');
+      await settle(page);
       const focus = await visibleFocus(splitter);
       check(theme, 'resize фокус зовні', focus.outline, root.background, 3);
       check(theme, 'resize фокус усередині', focus.outline, focus.background, 3);

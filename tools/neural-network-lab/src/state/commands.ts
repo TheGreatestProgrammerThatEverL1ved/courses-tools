@@ -56,5 +56,5 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
       throw new Error(`Невідома команда: ${String(unreachable)}`);
     }
   }
-  return copyDocument({ entities, viewport });
+  return copyDocument({ entities, viewport, expressionSource: document.expressionSource });
 }

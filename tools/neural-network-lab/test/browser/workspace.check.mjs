@@ -82,16 +82,28 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
       const NativeObserver = window.ResizeObserver;
       window.__observers = 0;
       window.ResizeObserver = class extends NativeObserver {
-        observe(...args) { window.__observers += 1; super.observe(...args); }
-        disconnect() { window.__observers -= 1; super.disconnect(); }
+        targets = new Set();
+        observe(target, ...args) {
+          if (!this.targets.has(target)) { this.targets.add(target); window.__observers += 1; }
+          super.observe(target, ...args);
+        }
+        unobserve(target) {
+          if (this.targets.delete(target)) window.__observers -= 1;
+          super.unobserve(target);
+        }
+        disconnect() {
+          window.__observers -= this.targets.size;
+          this.targets.clear(); super.disconnect();
+        }
       };
       window.__mediaListeners = 0;
+      window.__workspaceMedia = 0;
       const matchMedia = window.matchMedia.bind(window);
       window.matchMedia = query => {
         const media = matchMedia(query);
         const add = media.addEventListener.bind(media), remove = media.removeEventListener.bind(media);
-        media.addEventListener = (...args) => { window.__mediaListeners += 1; add(...args); };
-        media.removeEventListener = (...args) => { window.__mediaListeners -= 1; remove(...args); };
+        media.addEventListener = (...args) => { window.__mediaListeners += 1; if (query === '(min-width: 960px)') window.__workspaceMedia += 1; add(...args); };
+        media.removeEventListener = (...args) => { window.__mediaListeners -= 1; if (query === '(min-width: 960px)') window.__workspaceMedia -= 1; remove(...args); };
         return media;
       };
     });
@@ -123,6 +135,11 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
     for (let index = 0; index < 5; index++) await page.keyboard.press('Tab');
     assert.equal(await page.getByRole('combobox', { name: 'Тема', exact: true }).evaluate(element => element === document.activeElement), true);
     await page.keyboard.press('Tab');
+    assert.equal(await page.locator('math-field').evaluate(element => element === document.activeElement), true);
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => document.activeElement?.tagName !== 'MATH-FIELD');
+    assert.equal(await page.getByRole('button', { name: 'Математична клавіатура' }).evaluate(element => element === document.activeElement), true);
+    await page.keyboard.press('Tab');
     const focus = separator(page, 'Функції');
     assert.equal(await focus.evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
     assert.equal(await focus.getAttribute('aria-orientation'), 'vertical');
@@ -135,6 +152,11 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
     for (let i = 1; i < boxes.length; i++) assert.ok(boxes[i].y >= boxes[i - 1].y + boxes[i - 1].height);
     await noClipping(page);
     await screenshot(page, 'workspace-390x844.png');
+    // Якщо MathLive мав фокус до переходу на narrow, Escape повертає стандартну прокрутку сторінки.
+    if (await page.locator('math-field').evaluate(element => element === document.activeElement)) {
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.activeElement?.tagName !== 'MATH-FIELD');
+    }
     await page.keyboard.press('Control+End');
     // Native keyboard scroll може тривати довше двох animation frames.
     await page.waitForFunction(() => scrollY > 0 && document.getElementById('controls-panel').getBoundingClientRect().bottom <= innerHeight + 1);
@@ -273,8 +295,10 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
     await noClipping(page);
     assert.ok(await page.evaluate(() => document.documentElement.scrollHeight > innerHeight));
     await page.setViewportSize({ width: 1366, height: 768 }); await settle(page);
+    const mountedMedia = await page.evaluate(() => window.__workspaceMedia);
+    const mountedObservers = await page.evaluate(() => window.__observers);
     for (let cycle = 0; cycle < 3; cycle++) {
-      assert.deepEqual(await page.evaluate(() => [window.__fixture.subscriptions(), window.__observers, window.__mediaListeners]), [1, 1, 1]);
+      assert.deepEqual(await page.evaluate(() => [window.__fixture.subscriptions(), window.__observers, window.__workspaceMedia]), [1, mountedObservers, mountedMedia]);
       const start = await beginDrag(page, separator(page, 'Функції'));
       await page.mouse.move(start.x + 30, start.y); await settle(page);
       const worker = page.workers()[0];
@@ -284,7 +308,7 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
       await page.mouse.up();
       await settle(page);
       assert.deepEqual((await snapshot(page)).workspace, before.workspace);
-      assert.deepEqual(await page.evaluate(() => [window.__fixture.subscriptions(), window.__observers, window.__mediaListeners]), [0, 0, 0]);
+      assert.deepEqual(await page.evaluate(() => [window.__fixture.subscriptions(), window.__observers, window.__workspaceMedia]), [0, 0, 0]);
       assert.equal(page.workers().length, 0);
       assert.equal(await page.evaluate(() => window.__workerTraffic.every(record => record.terminated)), true);
       const notifications = await page.evaluate(() => window.__fixture.notifications());
@@ -363,14 +387,15 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
 
     // У теми немає JS-підписок: системні зміни обробляє CSS.
     await theme.selectOption('dark');
+    const mountedMedia = await page.evaluate(() => window.__workspaceMedia);
     for (let cycle = 0; cycle < 3; cycle++) {
       await page.evaluate(() => window.__fixture.unmount());
-      assert.equal(await page.evaluate(() => window.__mediaListeners), 0);
+      assert.equal(await page.evaluate(() => window.__workspaceMedia), mountedMedia - 1);
       await page.emulateMedia({ colorScheme: cycle % 2 ? 'dark' : 'light' });
       await page.evaluate(() => window.__fixture.mount());
       await waitForPong(page); await settle(page);
       assert.equal(await theme.inputValue(), 'dark');
-      assert.equal(await page.evaluate(() => window.__mediaListeners), 1);
+      assert.equal(await page.evaluate(() => window.__workspaceMedia), mountedMedia);
     }
   });
 });

@@ -1,72 +1,203 @@
-import { convertAsciiMathToLatex } from 'mathlive';
-
 export type PasteResult = { ok: true; latex: string } | { ok: false; message: string };
 const incomplete = 'Незавершений або непідтримуваний вираз у буфері. Вставлення скасовано.';
 const ambiguous = 'Буфер містить кілька виразів або неоднозначні межі. Вставлення скасовано.';
-const allowedCommands = new Set(['frac', 'sqrt', 'left', 'right', 'cdot', 'times', 'operatorname', 'mathrm', 'sin', 'cos', 'tan', 'ln', 'log', 'exp', 'pi', 'theta', 'alpha', 'beta', 'gamma']);
+const namedFunctions = ['sigmoid', 'identity', 'relu', 'sqrt', 'sin', 'cos', 'tan', 'log', 'exp', 'ln'];
+const operators = new Set(['sigmoid', 'identity', 'relu']);
+const constants = new Set(['pi', 'theta', 'alpha', 'beta', 'gamma']);
 
-function balanced(source: string, latex: boolean): boolean {
-  const stack: string[] = [];
-  const pairs: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
-  for (let index = 0; index < source.length; index++) {
-    const char = source[index];
-    if (latex && char === '\\') {
-      const name = /^[A-Za-z]+/.exec(source.slice(index + 1))?.[0];
-      if (!name || !allowedCommands.has(name)) return false;
-      index += name.length;
-      continue;
-    }
-    if ('([{'.includes(char)) stack.push(char);
-    else if (')]}'.includes(char) && stack.pop() !== pairs[char]) return false;
-    if (char === '{' && source[index + 1] === '}') return false;
+class SyntaxErrorInClipboard extends Error {}
+
+/** Only the E2.2 input grammar. It validates every nested operand before any editor mutation. */
+class ExpressionParser {
+  private index = 0;
+  private readonly source: string;
+  private readonly latex: boolean;
+  constructor(source: string, latex: boolean) { this.source = source; this.latex = latex; }
+
+  private skip() { while (/\s/.test(this.source[this.index] ?? '')) this.index++; }
+  private peek() { this.skip(); return this.source[this.index] ?? ''; }
+  private take(value: string) {
+    this.skip();
+    if (!this.source.startsWith(value, this.index)) return false;
+    this.index += value.length;
+    return true;
   }
-  return stack.length === 0;
-}
-
-function latexIsComplete(source: string): boolean {
-  if (!balanced(source, true) || /[^\s\dA-Za-z\\{}()[\].,+\-*/^_=<>]/u.test(source)) return false;
-  if (/\\(?:frac|sqrt|operatorname|mathrm)(?![A-Za-z])/.test(source)) {
-    // Structural commands need the required nonempty groups, including multiline groups.
-    for (const match of source.matchAll(/\\(frac|sqrt|operatorname|mathrm)\b/g)) {
-      let cursor = match.index + match[0].length;
-      for (let group = 0; group < (match[1] === 'frac' ? 2 : 1); group++) {
-        while (/\s/.test(source[cursor] ?? '')) cursor++;
-        if (source[cursor++] !== '{') return false;
-        let depth = 1, hasContent = false;
-        while (cursor < source.length && depth) {
-          const char = source[cursor++];
-          if (char === '{') depth++;
-          else if (char === '}') depth--;
-          else if (!/\s/.test(char)) hasContent = true;
-        }
-        if (depth || !hasContent) return false;
+  private require(value: string) { if (!this.take(value)) throw new SyntaxErrorInClipboard(); }
+  private command(): string {
+    this.require('\\');
+    const name = /^[A-Za-z]+/.exec(this.source.slice(this.index))?.[0];
+    if (!name) throw new SyntaxErrorInClipboard();
+    this.index += name.length;
+    return name;
+  }
+  private startsPrimary(): boolean {
+    const char = this.peek();
+    if (this.latex && this.source.startsWith('\\right', this.index)) return false;
+    return !!char && (/[\p{L}\d.(\[{]/u.test(char) || (this.latex && char === '\\'));
+  }
+  parse(): string {
+    const result = this.relation();
+    if (this.peek()) throw new SyntaxErrorInClipboard();
+    return result;
+  }
+  private relation(): string {
+    let result = this.sum();
+    for (const operator of ['<=', '>=', '=', '<', '>', '≤', '≥']) {
+      if (this.take(operator)) { result += `${operator}${this.sum()}`; break; }
+    }
+    return result;
+  }
+  private sum(): string {
+    let result = this.product();
+    while (this.peek() === '+' || this.peek() === '-') {
+      const op = this.source[this.index++];
+      result += op + this.product();
+    }
+    return result;
+  }
+  private product(): string {
+    let result = this.juxtaposition();
+    while (this.peek() === '*' || this.peek() === '/' || (this.latex && /^(?:\\cdot|\\times)\b/.test(this.source.slice(this.index)))) {
+      let op: string;
+      if (this.latex && /^(?:\\cdot|\\times)\b/.test(this.source.slice(this.index))) {
+        this.command(); op = '*';
       }
+      else op = this.source[this.index++];
+      const right = this.juxtaposition();
+      result = op === '/' ? `\\frac{${result}}{${right}}` : `${result}\\cdot ${right}`;
     }
+    return result;
   }
-  if (/\\operatorname\{([^}]*)\}/g.test(source)) {
-    for (const match of source.matchAll(/\\operatorname\{([^}]*)\}/g)) {
-      if (!['sigmoid', 'relu', 'identity'].includes(match[1])) return false;
+  private juxtaposition(): string {
+    let result = this.unary();
+    while (this.startsPrimary()) result += this.power();
+    return result;
+  }
+  private unary(): string {
+    if (this.take('+')) return `+${this.unary()}`;
+    if (this.take('-')) return `-${this.unary()}`;
+    return this.power();
+  }
+  private power(): string {
+    let result = this.primary();
+    if (this.take('^')) {
+      let sign = '';
+      if (this.take('+')) sign = '+';
+      else if (this.take('-')) sign = '-';
+      const exponent = this.take('{') ? this.groupBody('}') : `${sign}${this.primary()}`;
+      result += `^{${exponent}}`;
+      if (this.peek() === '^') throw new SyntaxErrorInClipboard();
     }
+    return result;
   }
-  return !/[+*/^_=\-]\s*$/.test(source.trim());
-}
-
-function plainIsComplete(source: string): boolean {
-  if (!/^[\p{L}\d\s.+\-*/^_=()[\]{}]+$/u.test(source) || !balanced(source, false)) return false;
-  if (/\(\s*\)|\[\s*\]|\{\s*\}/.test(source) || /[+*/^_=]\s*[+*/^_=]/.test(source)) return false;
-  if (/\b(?:NaN|Infinity|0x[\da-f]+)\b/i.test(source)) return false;
-  if (/[+*/^_=\-]\s*$/.test(source) || /(?:^|[^\d])\d+\.$/.test(source)) return false;
-  if (/\d(?:\.\d+)?[eE][+\-]?$/.test(source)) return false;
-  if (/\^\s*[^()\s]+\s*\^/.test(source)) return false;
-  return true;
+  private groupBody(close: string): string {
+    if (this.peek() === close) throw new SyntaxErrorInClipboard();
+    let result = this.relation();
+    while (this.take(',')) result += `,${this.relation()}`;
+    this.require(close);
+    return result;
+  }
+  private braced(): string { this.require('{'); return this.groupBody('}'); }
+  private primary(): string {
+    const char = this.peek();
+    if (!char) throw new SyntaxErrorInClipboard();
+    if (this.latex && char === '\\') {
+      const command = this.command();
+      if (command === 'frac') return `\\frac{${this.braced()}}{${this.braced()}}`;
+      if (command === 'sqrt') return `\\sqrt{${this.braced()}}`;
+      if (command === 'operatorname' || command === 'mathrm') {
+        this.require('{');
+        const nestedStyle = this.latex && this.peek() === '\\';
+        if (nestedStyle) {
+          if (command !== 'operatorname' || this.command() !== 'mathrm') throw new SyntaxErrorInClipboard();
+          this.require('{');
+        }
+        const name = /^[A-Za-z]+/.exec(this.source.slice(this.index))?.[0];
+        if (!name || !operators.has(name)) throw new SyntaxErrorInClipboard();
+        this.index += name.length; this.require('}');
+        if (nestedStyle) this.require('}');
+        return this.call(`\\operatorname{${name}}`);
+      }
+      if (command === 'left') {
+        const open = this.peek();
+        if (!'(['.includes(open)) throw new SyntaxErrorInClipboard();
+        this.index++;
+        const close = open === '(' ? ')' : ']';
+        const body = this.groupBodyForRight(close);
+        return `\\left${open}${body}\\right${close}`;
+      }
+      if (['sin', 'cos', 'tan', 'ln', 'log', 'exp'].includes(command)) return this.call(`\\${command}`);
+      if (constants.has(command)) return `\\${command}`;
+      throw new SyntaxErrorInClipboard();
+    }
+    if ('([{'.includes(char)) {
+      this.index++;
+      const close = char === '(' ? ')' : char === '[' ? ']' : '}';
+      const body = this.groupBody(close);
+      return char === '(' ? `\\left(${body}\\right)` : `${char}${body}${close}`;
+    }
+    const number = /^(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+\-]?\d+)?/.exec(this.source.slice(this.index))?.[0];
+    if (number) {
+      if (/^0x[\da-f]/i.test(this.source.slice(this.index))) throw new SyntaxErrorInClipboard();
+      this.index += number.length;
+      if (this.peek() === '.' || /\d/.test(this.peek())) throw new SyntaxErrorInClipboard();
+      if (/[eE]/.test(this.peek())) throw new SyntaxErrorInClipboard();
+      const [mantissa, exponent] = number.split(/[eE]/);
+      const normalized = mantissa.startsWith('.') ? `0${mantissa}` : mantissa;
+      return exponent === undefined ? normalized : `${normalized}\\cdot 10^{${exponent}}`;
+    }
+    if (/[\p{L}]/u.test(char)) {
+      if (!this.latex) {
+        const remaining = this.source.slice(this.index);
+        const name = namedFunctions.find(item => remaining.startsWith(item) && remaining[item.length] === '(');
+        if (name) {
+          this.index += name.length;
+          if (name === 'sqrt') { this.require('('); return `\\sqrt{${this.groupBody(')')}}`; }
+          return this.call(operators.has(name) ? `\\operatorname{${name}}` : `\\${name}`);
+        }
+        if (/^(?:NaN|Infinity|0x[\da-f]+)/i.test(remaining)) throw new SyntaxErrorInClipboard();
+        if (namedFunctions.some(item => remaining.startsWith(item) && !/[\p{L}]/u.test(remaining[item.length] ?? ''))) throw new SyntaxErrorInClipboard();
+      }
+      this.index++;
+      let result = char;
+      if (this.take('_')) {
+        let subscript: string;
+        if (this.take('{')) {
+          const start = this.index;
+          while (/[\p{L}\d]/u.test(this.source[this.index] ?? '')) this.index++;
+          subscript = this.source.slice(start, this.index);
+          this.require('}');
+        } else {
+          subscript = this.source[this.index] ?? '';
+          this.index++;
+        }
+        if (!subscript || !/^[\p{L}\d]+$/u.test(subscript)) throw new SyntaxErrorInClipboard();
+        result += `_{${subscript}}`;
+      }
+      return result;
+    }
+    throw new SyntaxErrorInClipboard();
+  }
+  private call(name: string): string {
+    const fenced = this.latex && this.take('\\left');
+    this.require('(');
+    return `${name}\\left(${fenced ? this.groupBodyForRight(')') : this.groupBody(')')}\\right)`;
+  }
+  private groupBodyForRight(close: string): string {
+    if (this.peek() === '\\' && this.source.startsWith('\\right', this.index)) throw new SyntaxErrorInClipboard();
+    let body = this.relation();
+    while (this.take(',')) body += `,${this.relation()}`;
+    this.require('\\right'); this.require(close);
+    return body;
+  }
 }
 
 function multilineWithinGroups(source: string): boolean {
-  let braces = 0;
+  let depth = 0;
   for (const char of source) {
-    if (char === '{') braces++;
-    else if (char === '}') braces--;
-    else if (char === '\n' && braces === 0) return false;
+    if (char === '{') depth++;
+    else if (char === '}') depth--;
+    else if (char === '\n' && depth === 0) return false;
   }
   return true;
 }
@@ -76,24 +207,16 @@ export function prepareSingleExpressionPaste(text: string): PasteResult {
   if (!normalized) return { ok: false, message: incomplete };
   const dollar = normalized.startsWith('$') && normalized.endsWith('$') && normalized.length > 2;
   const paren = normalized.startsWith('\\(') && normalized.endsWith('\\)');
-  if ((normalized.includes('$') || normalized.startsWith('\\(') || normalized.endsWith('\\)')) && !dollar && !paren) {
-    return { ok: false, message: ambiguous };
-  }
+  if ((normalized.includes('$') || normalized.startsWith('\\(') || normalized.endsWith('\\)')) && !dollar && !paren) return { ok: false, message: ambiguous };
   const source = (dollar ? normalized.slice(1, -1) : paren ? normalized.slice(2, -2) : normalized).trim();
   if (!source) return { ok: false, message: incomplete };
   const latex = dollar || paren || source.includes('\\');
-  if (source.includes('\n') && !((dollar || paren) || (latex && source.startsWith('\\frac') && multilineWithinGroups(source)))) {
-    return { ok: false, message: ambiguous };
+  if (source.includes('\n') && !(dollar || paren || (latex && source.startsWith('\\frac') && multilineWithinGroups(source)))) return { ok: false, message: ambiguous };
+  try {
+    const result = new ExpressionParser(source, latex).parse();
+    return { ok: true, latex: result };
+  } catch (error) {
+    if (!(error instanceof SyntaxErrorInClipboard)) throw error;
+    return { ok: false, message: incomplete };
   }
-  if (latex) {
-    if (!latexIsComplete(source)) return { ok: false, message: incomplete };
-    return { ok: true, latex: source.replace(/\n\s*/g, '') };
-  }
-  if (!plainIsComplete(source)) return { ok: false, message: incomplete };
-  let converted = convertAsciiMathToLatex(source);
-  // AsciiMath treats long names as products; these three are reserved operators.
-  converted = converted.replace(/\b(sigmoid|relu|identity)(?=\\left\(|\()/g, '\\operatorname{$1}');
-  // Profile: implicit multiplication binds in the denominator of simple a/bx.
-  converted = converted.replace(/\\frac\{([^{}]+)\}\{(\d+)\}([A-Za-z])\b/g, '\\frac{$1}{$2$3}');
-  return { ok: true, latex: converted };
 }

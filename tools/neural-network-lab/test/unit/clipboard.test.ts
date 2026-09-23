@@ -11,6 +11,8 @@ test('single-expression paste: базовий запис, оператори й 
   }
   const activation = prepareSingleExpressionPaste('sigmoid(x)');
   assert.equal(activation.ok && activation.latex.includes('\\operatorname{sigmoid}'), true);
+  assert.deepEqual(prepareSingleExpressionPaste('\\operatorname{\\mathrm{sigmoid}}\\left(x\\right)'),
+    { ok: true, latex: '\\operatorname{sigmoid}\\left(x\\right)' });
   const fraction = prepareSingleExpressionPaste('1/2x');
   assert.equal(fraction.ok && fraction.latex.includes('\\frac{1}{2x}'), true);
 });
@@ -18,6 +20,30 @@ test('single-expression paste: базовий запис, оператори й 
 test('single-expression paste відхиляє неповний і багатовиразний clipboard', () => {
   for (const source of ['x+1\ny-1', '\\frac{1}{2}\nx+1', '1e-', 'f(', 'f()', 'x+*y', 'NaN', '\\frac{1}{}', '\\frac{1}',
     '$x+1', 'x+1$', '\\(x+1', '\\evil{x}', '<script>alert(1)</script>']) {
+    assert.equal(prepareSingleExpressionPaste(source).ok, false, source);
+  }
+});
+
+test('текстове ділення зберігає пріоритет неявного й явного множення', () => {
+  const examples = new Map([
+    ['1/2(x+1)', '\\frac{1}{2\\left(x+1\\right)}'],
+    ['1/2xy', '\\frac{1}{2xy}'],
+    ['1/2x_1', '\\frac{1}{2x_{1}}'],
+    ['(a+b)/3(x-1)y_2', '\\frac{\\left(a+b\\right)}{3\\left(x-1\\right)y_{2}}'],
+    ['1/2*x', '\\frac{1}{2}\\cdot x'],
+    ['2+3/4ab', '2+\\frac{3}{4ab}'],
+    ['-2^2', '-2^{2}'],
+    ['2^-2', '2^{-2}'],
+    ['1.2e-3', '1.2\\cdot 10^{-3}'],
+  ]);
+  for (const [source, expected] of examples) {
+    assert.deepEqual(prepareSingleExpressionPaste(source), { ok: true, latex: expected }, source);
+  }
+});
+
+test('вкладений і обгорнутий некоректний clipboard відхиляється повністю', () => {
+  for (const source of ['\\frac{1+}{2}', '\\frac{1}{2+}', '\\frac{1}{\\sqrt{2+}}',
+    '$2**3$', '\\(2**3\\)', '\\frac{1}{2}+', '1/(2+)', '2^3^2', '0x12', '1e-']) {
     assert.equal(prepareSingleExpressionPaste(source).ok, false, source);
   }
 });

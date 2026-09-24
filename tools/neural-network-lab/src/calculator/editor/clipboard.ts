@@ -32,7 +32,7 @@ class ExpressionParser {
   }
   private startsPrimary(): boolean {
     const char = this.peek();
-    if (this.latex && this.source.startsWith('\\right', this.index)) return false;
+    if (this.latex && /^\\(?:right|cdot|times)(?![A-Za-z])/.test(this.source.slice(this.index))) return false;
     return !!char && (/[\p{L}\d.(\[{]/u.test(char) || (this.latex && char === '\\'));
   }
   parse(): string {
@@ -57,9 +57,9 @@ class ExpressionParser {
   }
   private product(): string {
     let result = this.juxtaposition();
-    while (this.peek() === '*' || this.peek() === '/' || (this.latex && /^(?:\\cdot|\\times)\b/.test(this.source.slice(this.index)))) {
+    while (this.peek() === '*' || this.peek() === '/' || (this.latex && /^(?:\\cdot|\\times)(?![A-Za-z])/.test(this.source.slice(this.index)))) {
       let op: string;
-      if (this.latex && /^(?:\\cdot|\\times)\b/.test(this.source.slice(this.index))) {
+      if (this.latex && /^(?:\\cdot|\\times)(?![A-Za-z])/.test(this.source.slice(this.index))) {
         this.command(); op = '*';
       }
       else op = this.source[this.index++];
@@ -79,12 +79,20 @@ class ExpressionParser {
     return this.power();
   }
   private power(): string {
+    const start = this.index;
     let result = this.primary();
     if (this.take('^')) {
+      // Scientific notation is one numeric token, including its mantissa.
+      // The exponent must apply to that whole token, not to its displayed 10^n.
+      if (/^(?:\d+(?:\.\d+)?|\.\d+)[eE][+\-]?\d+$/.test(this.source.slice(start, this.index - 1).trim())) {
+        result = `\\left(${result}\\right)`;
+      }
       let sign = '';
       if (this.take('+')) sign = '+';
       else if (this.take('-')) sign = '-';
-      const exponent = this.take('{') ? this.groupBody('}') : `${sign}${this.primary()}`;
+      const grouped = this.take('{');
+      const body = grouped ? this.groupBody('}') : this.primary();
+      const exponent = grouped && sign ? `${sign}\\left(${body}\\right)` : `${sign}${body}`;
       result += `^{${exponent}}`;
       if (this.peek() === '^') throw new SyntaxErrorInClipboard();
     }
@@ -98,12 +106,19 @@ class ExpressionParser {
     return result;
   }
   private braced(): string { this.require('{'); return this.groupBody('}'); }
+  private fractionArgument(): string {
+    if (this.peek() === '{') return this.braced();
+    const atom = this.peek();
+    if (!/[\p{L}\d]/u.test(atom)) throw new SyntaxErrorInClipboard();
+    this.index++;
+    return atom;
+  }
   private primary(): string {
     const char = this.peek();
     if (!char) throw new SyntaxErrorInClipboard();
     if (this.latex && char === '\\') {
       const command = this.command();
-      if (command === 'frac') return `\\frac{${this.braced()}}{${this.braced()}}`;
+      if (command === 'frac') return `\\frac{${this.fractionArgument()}}{${this.fractionArgument()}}`;
       if (command === 'sqrt') return `\\sqrt{${this.braced()}}`;
       if (command === 'operatorname' || command === 'mathrm') {
         this.require('{');
@@ -205,13 +220,15 @@ function multilineWithinGroups(source: string): boolean {
 export function prepareSingleExpressionPaste(text: string): PasteResult {
   const normalized = text.replace(/\r\n?/g, '\n').replace(/^\s*\n+|\n+\s*$/g, '').trim();
   if (!normalized) return { ok: false, message: incomplete };
-  const dollar = normalized.startsWith('$') && normalized.endsWith('$') && normalized.length > 2;
+  const display = normalized.startsWith('$$') && normalized.endsWith('$$') && normalized.length > 4;
+  const dollar = !display && normalized.startsWith('$') && normalized.endsWith('$') && normalized.length > 2;
   const paren = normalized.startsWith('\\(') && normalized.endsWith('\\)');
-  if ((normalized.includes('$') || normalized.startsWith('\\(') || normalized.endsWith('\\)')) && !dollar && !paren) return { ok: false, message: ambiguous };
-  const source = (dollar ? normalized.slice(1, -1) : paren ? normalized.slice(2, -2) : normalized).trim();
+  if ((normalized.includes('$') && !(display || dollar)) || ((normalized.startsWith('\\(') || normalized.endsWith('\\)')) && !paren)) return { ok: false, message: ambiguous };
+  const source = (display || paren ? normalized.slice(2, -2) : dollar ? normalized.slice(1, -1) : normalized).trim();
+  if (source.includes('$')) return { ok: false, message: ambiguous };
   if (!source) return { ok: false, message: incomplete };
-  const latex = dollar || paren || source.includes('\\');
-  if (source.includes('\n') && !(dollar || paren || (latex && source.startsWith('\\frac') && multilineWithinGroups(source)))) return { ok: false, message: ambiguous };
+  const latex = display || dollar || paren || source.includes('\\');
+  if (source.includes('\n') && !(display || dollar || paren || (latex && source.startsWith('\\frac') && multilineWithinGroups(source)))) return { ok: false, message: ambiguous };
   try {
     const result = new ExpressionParser(source, latex).parse();
     return { ok: true, latex: result };

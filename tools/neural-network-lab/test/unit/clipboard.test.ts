@@ -19,7 +19,7 @@ test('single-expression paste: базовий запис, оператори й 
 
 test('single-expression paste відхиляє неповний і багатовиразний clipboard', () => {
   for (const source of ['x+1\ny-1', '\\frac{1}{2}\nx+1', '1e-', 'f(', 'f()', 'x+*y', 'NaN', '\\frac{1}{}', '\\frac{1}',
-    '$x+1', 'x+1$', '\\(x+1', '\\evil{x}', '<script>alert(1)</script>']) {
+    '$x+1', 'x+1$', '$$x+1$', '$$$x+1$$$', '\\(x+1', '\\evil{x}', '<script>alert(1)</script>']) {
     assert.equal(prepareSingleExpressionPaste(source).ok, false, source);
   }
 });
@@ -46,4 +46,29 @@ test('вкладений і обгорнутий некоректний clipboar
     '$2**3$', '\\(2**3\\)', '\\frac{1}{2}+', '1/(2+)', '2^3^2', '0x12', '1e-']) {
     assert.equal(prepareSingleExpressionPaste(source).ok, false, source);
   }
+});
+
+test('степінь scientific token групує всю основу та зберігає знак показника', () => {
+  for (const [input, expected] of [
+    ['1e3^2', '\\left(1\\cdot 10^{3}\\right)^{2}'],
+    ['2.5e3^2', '\\left(2.5\\cdot 10^{3}\\right)^{2}'],
+    ['1.2e-3^2', '\\left(1.2\\cdot 10^{-3}\\right)^{2}'],
+    ['2^-{2}', '2^{-\\left(2\\right)}'],
+    ['2^-{2+1}', '2^{-\\left(2+1\\right)}'],
+    ['2^{-2}', '2^{-2}'],
+    ['2^-2', '2^{-2}'],
+  ]) assert.deepEqual(prepareSingleExpressionPaste(input), { ok: true, latex: expected }, input);
+});
+
+test('власний MathLive clipboard та явне LaTeX-множення повторно вставляються', () => {
+  for (const [input, expected] of [
+    ['$$ x+1 $$', 'x+1'],
+    ['$$ \\frac12 $$', '\\frac{1}{2}'],
+    ['x\\cdot 2', 'x\\cdot 2'],
+    ['x\\times 2', 'x\\cdot 2'],
+    ['x\\cdot2', 'x\\cdot 2'],
+    ['x\\times2', 'x\\cdot 2'],
+    ['\\frac{1}{2}\\cdot x', '\\frac{1}{2}\\cdot x'],
+    ['$$ \\left(2.5\\cdot10^3\\right)^2 $$', '\\left(2.5\\cdot 10^{3}\\right)^{2}'],
+  ]) assert.deepEqual(prepareSingleExpressionPaste(input), { ok: true, latex: expected }, input);
 });

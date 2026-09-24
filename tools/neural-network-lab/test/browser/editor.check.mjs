@@ -104,6 +104,79 @@ test('E2.2: продуктовий MathLive-редактор одного вир
     for (const resource of loaded) await assertFontResponse(page.request, resource);
   });
 
+  await t.test('scientific степінь зберігає значення після вставлення, відновлення й редагування', async t => {
+    const page = await open(t);
+    for (const [input, expected] of [
+      ['1e3^2', 1_000_000],
+      ['2.5e3^2', 6_250_000],
+      ['1.2e-3^2', 0.00000144],
+      ['2^-{2}', 0.25],
+      ['2^-{2+1}', 0.125],
+      ['2^{-2}', 0.25],
+      ['2^-2', 0.25],
+    ]) {
+      await field(page).focus(); await page.keyboard.press('Control+A');
+      await paste(page, input);
+      const saved = await source(page);
+      const value = await field(page).evaluate(element => element.value);
+      assert.equal(value, saved, input);
+      const actual = Number(computeEngine.parse(value).evaluate().N().json);
+      assert.ok(Math.abs(actual - expected) <= Math.max(1e-12, Math.abs(expected) * 1e-12), `${input}: ${actual} ≠ ${expected}`);
+      await page.evaluate(() => window.__fixture.unmount());
+      await page.evaluate(() => window.__fixture.mount());
+      await field(page).waitFor();
+      assert.equal(await source(page), saved);
+      assert.equal(await field(page).evaluate(element => element.value), saved);
+      await field(page).focus(); await page.keyboard.type('+0');
+      const edited = await field(page).evaluate(element => element.value);
+      const afterEdit = Number(computeEngine.parse(edited).evaluate().N().json);
+      assert.ok(Math.abs(afterEdit - expected) <= Math.max(1e-12, Math.abs(expected) * 1e-12), `${input}+0: ${afterEdit} ≠ ${expected}`);
+      assert.equal(await source(page), edited);
+      if (input === '1e3^2') {
+        for (const theme of ['light', 'dark']) {
+          await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+          await screenshot(page, `editor-scientific-${theme}.png`);
+        }
+      }
+    }
+  });
+
+  await t.test('реальний Ctrl+C/Ctrl+V і Ctrl+X/Ctrl+V відновлюють підтримувані вирази', async t => {
+    const page = await open(t);
+    const copyEngine = new ComputeEngine();
+    let lastCut;
+    for (const input of ['x+1', '1/2', '1/2*x', '2.5e3^2', '2^-2', 'sigmoid(x)']) {
+      await field(page).focus(); await page.keyboard.press('Control+A');
+      await paste(page, input);
+      const before = copyEngine.parse(await source(page)).evaluate().json;
+      await field(page).focus(); await page.keyboard.press('Control+A');
+      await page.keyboard.press('Control+C');
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      assert.match(copied, /^\$\$[\s\S]*\$\$$/, input);
+      assert.notEqual(copied, input);
+      await page.keyboard.press('Backspace');
+      assert.equal(await source(page), '', `clear after copy: ${input}`);
+      await page.keyboard.press('Control+V');
+      assert.deepEqual(copyEngine.parse(await source(page)).evaluate().json, before, `copy/paste: ${input}`);
+      await page.keyboard.type('+7');
+      const beforeCut = copyEngine.parse(await source(page)).evaluate().json;
+      assert.notDeepEqual(beforeCut, before);
+      await field(page).focus(); await page.keyboard.press('Control+A');
+      await page.keyboard.press('Control+X');
+      assert.equal(await source(page), '', `cut: ${input}`);
+      const cutText = await page.evaluate(() => navigator.clipboard.readText());
+      assert.match(cutText, /^\$\$[\s\S]*\$\$$/, input);
+      assert.notEqual(cutText, copied, `cut clipboard: ${input}`);
+      await page.keyboard.press('Control+V');
+      assert.deepEqual(copyEngine.parse(await source(page)).evaluate().json, beforeCut, `cut/paste: ${input}`);
+      lastCut = beforeCut;
+    }
+    await field(page).focus(); await page.keyboard.press('Control+Z');
+    assert.equal(await source(page), '');
+    await page.keyboard.press('Control+Y');
+    assert.deepEqual(copyEngine.parse(await source(page)).evaluate().json, lastCut);
+  });
+
   await t.test('fixture: source, paste gate, undo/redo, фокус, resize/theme та remount', async t => {
     const page = await open(t);
     await field(page).focus(); await page.keyboard.type('f(');

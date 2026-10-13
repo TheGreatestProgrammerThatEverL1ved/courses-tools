@@ -113,13 +113,25 @@ class ExpressionParser {
     this.index++;
     return atom;
   }
+  private sqrtArgument(): string {
+    if (this.peek() === '{') return this.braced();
+    // Без braces аргумент LaTeX — один токен, а не ціле число, степінь
+    // чи символ з індексом. Зокрема, \sqrt23 означає \sqrt{2}3.
+    const atom = this.peek();
+    if (/[\p{L}\d]/u.test(atom)) { this.index++; return atom; }
+    // Командним токеном може бути лише самодостатня команда наявної граматики.
+    // Її власні аргументи теж проходять рекурсивний розбір і перевірку.
+    const name = /^\\([A-Za-z]+)/.exec(this.source.slice(this.index))?.[1];
+    if (name && (name === 'sqrt' || name === 'frac' || constants.has(name))) return this.primary();
+    throw new SyntaxErrorInClipboard();
+  }
   private primary(): string {
     const char = this.peek();
     if (!char) throw new SyntaxErrorInClipboard();
     if (this.latex && char === '\\') {
       const command = this.command();
       if (command === 'frac') return `\\frac{${this.fractionArgument()}}{${this.fractionArgument()}}`;
-      if (command === 'sqrt') return `\\sqrt{${this.braced()}}`;
+      if (command === 'sqrt') return `\\sqrt{${this.sqrtArgument()}}`;
       if (command === 'operatorname' || command === 'mathrm') {
         this.require('{');
         const nestedStyle = this.latex && this.peek() === '\\';

@@ -104,7 +104,7 @@ test('E2.2: продуктовий MathLive-редактор одного вир
     for (const resource of loaded) await assertFontResponse(page.request, resource);
   });
 
-  await t.test('scientific степінь зберігає значення після вставлення, відновлення й редагування', async t => {
+  await t.test('scientific степінь і компактний корінь зберігають значення після вставлення, відновлення й редагування', async t => {
     const page = await open(t);
     for (const [input, expected] of [
       ['1e3^2', 1_000_000],
@@ -114,13 +114,16 @@ test('E2.2: продуктовий MathLive-редактор одного вир
       ['2^-{2+1}', 0.125],
       ['2^{-2}', 0.25],
       ['2^-2', 0.25],
+      ['$$ \\sqrt2 $$', Math.SQRT2],
+      ['$$ \\sqrt23 $$', 3 * Math.SQRT2],
+      ['$$ \\sqrt2^2 $$', 2],
     ]) {
       await field(page).focus(); await page.keyboard.press('Control+A');
       await paste(page, input);
       const saved = await source(page);
       const value = await field(page).evaluate(element => element.value);
       assert.equal(value, saved, input);
-      const actual = Number(computeEngine.parse(value).evaluate().N().json);
+      const actual = computeEngine.parse(value).evaluate().N().re;
       assert.ok(Math.abs(actual - expected) <= Math.max(1e-12, Math.abs(expected) * 1e-12), `${input}: ${actual} ≠ ${expected}`);
       await page.evaluate(() => window.__fixture.unmount());
       await page.evaluate(() => window.__fixture.mount());
@@ -129,7 +132,7 @@ test('E2.2: продуктовий MathLive-редактор одного вир
       assert.equal(await field(page).evaluate(element => element.value), saved);
       await field(page).focus(); await page.keyboard.type('+0');
       const edited = await field(page).evaluate(element => element.value);
-      const afterEdit = Number(computeEngine.parse(edited).evaluate().N().json);
+      const afterEdit = computeEngine.parse(edited).evaluate().N().re;
       assert.ok(Math.abs(afterEdit - expected) <= Math.max(1e-12, Math.abs(expected) * 1e-12), `${input}+0: ${afterEdit} ≠ ${expected}`);
       assert.equal(await source(page), edited);
       if (input === '1e3^2') {
@@ -144,21 +147,55 @@ test('E2.2: продуктовий MathLive-редактор одного вир
   await t.test('реальний Ctrl+C/Ctrl+V і Ctrl+X/Ctrl+V відновлюють підтримувані вирази', async t => {
     const page = await open(t);
     const copyEngine = new ComputeEngine();
-    let lastCut;
-    for (const input of ['x+1', '1/2', '1/2*x', '2.5e3^2', '2^-2', 'sigmoid(x)']) {
+    const roots = new Map([
+      ['sqrt(2)', { raw: ['Sqrt', 2], value: Math.SQRT2 }],
+      ['sqrt(x)', { raw: ['Sqrt', 'x'] }],
+      ['sqrt(1+sqrt(2)/2)', { raw: ['Sqrt', ['Add', 1, ['Divide', ['Sqrt', 2], 2]]], value: Math.sqrt(1 + Math.SQRT2 / 2) }],
+      ['sqrt(1+sqrt(x^2))', { raw: ['Sqrt', ['Add', 1, ['Sqrt', ['Power', 'x', 2]]]] }],
+    ]);
+    async function assertRoot(input, added = []) {
+      const expected = roots.get(input);
+      if (!expected) return;
+      const value = await field(page).evaluate(element => element.value);
+      assert.equal(await source(page), value);
+      assert.deepEqual(copyEngine.parse(value, { canonical: false }).json,
+        added.length ? ['Add', expected.raw, ...added] : expected.raw, input);
+      if (expected.value !== undefined) {
+        const actual = copyEngine.parse(value).evaluate().N().re;
+        assert.ok(Math.abs(actual - expected.value - added.reduce((a, b) => a + b, 0)) < 1e-12, `${input}: ${actual}`);
+      }
+    }
+    async function remount() {
+      const saved = await source(page);
+      await page.evaluate(() => window.__fixture.unmount());
+      await page.evaluate(() => window.__fixture.mount());
+      await field(page).waitFor();
+      assert.equal(await source(page), saved);
+      assert.equal(await field(page).evaluate(element => element.value), saved);
+      await field(page).focus();
+    }
+    for (const input of ['x+1', '1/2', '1/2*x', '2.5e3^2', '2^-2', 'sigmoid(x)', 'relu(x)', 'identity(x)', ...roots.keys()]) {
       await field(page).focus(); await page.keyboard.press('Control+A');
       await paste(page, input);
       const before = copyEngine.parse(await source(page)).evaluate().json;
+      await assertRoot(input);
       await field(page).focus(); await page.keyboard.press('Control+A');
       await page.keyboard.press('Control+C');
       const copied = await page.evaluate(() => navigator.clipboard.readText());
       assert.match(copied, /^\$\$[\s\S]*\$\$$/, input);
       assert.notEqual(copied, input);
+      if (input === 'sqrt(2)') assert.match(copied, /\\sqrt2(?!\d)/);
       await page.keyboard.press('Backspace');
       assert.equal(await source(page), '', `clear after copy: ${input}`);
       await page.keyboard.press('Control+V');
       assert.deepEqual(copyEngine.parse(await source(page)).evaluate().json, before, `copy/paste: ${input}`);
+      await assertRoot(input);
+      if (roots.has(input)) {
+        await remount();
+        await assertRoot(input);
+      }
       await page.keyboard.type('+7');
+      await assertRoot(input, [7]);
       const beforeCut = copyEngine.parse(await source(page)).evaluate().json;
       assert.notDeepEqual(beforeCut, before);
       await field(page).focus(); await page.keyboard.press('Control+A');
@@ -169,12 +206,24 @@ test('E2.2: продуктовий MathLive-редактор одного вир
       assert.notEqual(cutText, copied, `cut clipboard: ${input}`);
       await page.keyboard.press('Control+V');
       assert.deepEqual(copyEngine.parse(await source(page)).evaluate().json, beforeCut, `cut/paste: ${input}`);
-      lastCut = beforeCut;
+      await assertRoot(input, [7]);
+      await page.keyboard.press('Control+Z');
+      assert.equal(await source(page), '');
+      await page.keyboard.press('Control+Y');
+      assert.deepEqual(copyEngine.parse(await source(page)).evaluate().json, beforeCut, `redo cut/paste: ${input}`);
+      if (roots.has(input)) {
+        await remount();
+        await assertRoot(input, [7]);
+        await page.keyboard.type('+0');
+        await assertRoot(input, [7, 0]);
+        if (input === 'sqrt(1+sqrt(x^2))') {
+          for (const theme of ['light', 'dark']) {
+            await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+            await screenshot(page, `editor-root-${theme}.png`);
+          }
+        }
+      }
     }
-    await field(page).focus(); await page.keyboard.press('Control+Z');
-    assert.equal(await source(page), '');
-    await page.keyboard.press('Control+Y');
-    assert.deepEqual(copyEngine.parse(await source(page)).evaluate().json, lastCut);
   });
 
   await t.test('fixture: source, paste gate, undo/redo, фокус, resize/theme та remount', async t => {
@@ -218,9 +267,13 @@ test('E2.2: продуктовий MathLive-редактор одного вир
     await field(page).focus(); await page.keyboard.press('Control+A');
     const withRedo = await field(page).evaluate(element => ({ selection: element.selection, undo: element.canUndo(), redo: element.canRedo() }));
     assert.equal(withRedo.redo, true);
-    await paste(page, '$2**3$');
-    assert.equal(await source(page), prior);
-    assert.deepEqual(await field(page).evaluate(element => ({ selection: element.selection, undo: element.canUndo(), redo: element.canRedo() })), withRedo);
+    for (const invalid of ['$2**3$', '$$ \\sqrt $$', '\\sqrt{}', '\\sqrt{2+}', '\\sqrt^2',
+      '\\sqrt[3]{2}', '\\sqrt\\frac1', '\\sqrt{1+\\sqrt}', '\\frac{1}{\\sqrt}']) {
+      await paste(page, invalid);
+      assert.equal(await source(page), prior, invalid);
+      assert.deepEqual(await field(page).evaluate(element => ({ selection: element.selection, undo: element.canUndo(), redo: element.canRedo() })), withRedo, invalid);
+      await page.getByRole('alert').filter({ hasText: 'Вставлення скасовано' }).waitFor();
+    }
     await page.keyboard.press('Control+Z');
     assert.equal(await source(page), draft);
     await page.keyboard.press('Control+Y');

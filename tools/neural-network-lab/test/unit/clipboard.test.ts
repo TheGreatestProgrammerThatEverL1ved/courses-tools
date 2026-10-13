@@ -72,3 +72,30 @@ test('власний MathLive clipboard та явне LaTeX-множення п�
     ['$$ \\left(2.5\\cdot10^3\\right)^2 $$', '\\left(2.5\\cdot 10^{3}\\right)^{2}'],
   ]) assert.deepEqual(prepareSingleExpressionPaste(input), { ok: true, latex: expected }, input);
 });
+
+test('компактний корінь читає один LaTeX-токен і зберігає межі операцій', () => {
+  for (const [input, expected] of [
+    ['sqrt(2)', '\\sqrt{2}'],
+    ['$$ \\sqrt2 $$', '\\sqrt{2}'],
+    ['\\sqrt x', '\\sqrt{x}'],
+    ['\\sqrt23', '\\sqrt{2}3'],
+    ['\\sqrt2x+1', '\\sqrt{2}x+1'],
+    ['\\sqrt x^2', '\\sqrt{x}^{2}'],
+    ['\\sqrt{x^2}', '\\sqrt{x^{2}}'],
+    ['\\sqrt{x_1}', '\\sqrt{x_{1}}'],
+    ['\\sqrt\\pi', '\\sqrt{\\pi}'],
+    ['\\sqrt\\sqrt2', '\\sqrt{\\sqrt{2}}'],
+    ['\\sqrt\\frac12', '\\sqrt{\\frac{1}{2}}'],
+    ['$$ \\sqrt{1+\\sqrt2} $$', '\\sqrt{1+\\sqrt{2}}'],
+    ['sqrt(1+sqrt(2)/2*x^2)', '\\sqrt{1+\\frac{\\sqrt{2}}{2}\\cdot x^{2}}'],
+  ]) assert.deepEqual(prepareSingleExpressionPaste(input), { ok: true, latex: expected }, input);
+});
+
+test('неповні й непідтримувані аргументи кореня відхиляються у всьому виразі', () => {
+  for (const input of ['\\sqrt', '$$ \\sqrt $$', '\\sqrt{}', '\\sqrt{2+}', '\\sqrt+', '\\sqrt-2',
+    '\\sqrt^2', '\\sqrt_1', '\\sqrt[3]{2}', '\\sqrtx', '\\sqrt.5', '\\sqrt\\evil{2}',
+    '\\sqrt\\sin(x)', '\\sqrt\\frac1', '\\sqrt\\sqrt', '\\sqrt{1+\\sqrt}',
+    '\\frac{1}{\\sqrt}', '$$ \\sqrt{1+\\sqrt{2+}} $$']) {
+    assert.equal(prepareSingleExpressionPaste(input).ok, false, input);
+  }
+});

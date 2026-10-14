@@ -1,6 +1,8 @@
 import { createEngineAdapter, validateRealAst } from './engine-adapter.ts';
-import { checkTime, fail, guarded, isScalarSymbol, REAL_CONSTANTS, resolveLimits } from './contract.ts';
+import { checkTime, fail, guarded, REAL_CONSTANTS, resolveLimits } from './contract.ts';
 import type { Limits, RealAst, RealExpression, RealOperator, Result } from './contract.ts';
+import { normalizeSymbol } from './symbols.ts';
+import { createExponentProof } from './exact-exponent.ts';
 export type { Diagnostic, DiagnosticCode, Limits, RealExpression, Result } from './contract.ts';
 export { REAL_LIMITS } from './contract.ts';
 
@@ -24,7 +26,8 @@ export function createRealRuntime() {
         if (!Object.hasOwn(bindings, key)) continue;
         checkTime(deadline);
         if (++count > limits.maxNodes) fail('node-budget', 'Забагато числових bindings.');
-        if (!isScalarSymbol(key) || Object.hasOwn(REAL_CONSTANTS, key) || key === 'i') {
+        const symbol = normalizeSymbol(key);
+        if (!symbol || Object.hasOwn(REAL_CONSTANTS, symbol) || symbol === 'ImaginaryUnit') {
           fail('invalid-symbol', 'Недопустиме ім’я binding.', { symbol: key });
         }
         const descriptor = Object.getOwnPropertyDescriptor(bindings, key);
@@ -32,9 +35,11 @@ export function createRealRuntime() {
           fail('invalid-type', 'Binding має бути числовим значенням.', { symbol: key });
         }
         if (!Number.isFinite(descriptor.value)) fail('nonfinite-number', 'Binding не є скінченним.', { symbol: key });
-        scope.set(key, descriptor.value);
+        if (scope.has(symbol)) fail('symbol-alias-conflict', 'Кілька bindings називають той самий символ.', { symbol });
+        scope.set(symbol, descriptor.value);
       }
       let operations = 0;
+      const proof = createExponentProof(limits, deadline);
       function walk(node: RealAst, path: readonly number[]): number {
         checkTime(deadline);
         if (++operations > limits.maxOperations) fail('operation-budget', 'Перевищено кількість кроків обчислення.', { path });
@@ -45,6 +50,7 @@ export function createRealRuntime() {
           if (!scope.has(node)) fail('unknown-symbol', 'Не передано числове значення символу.', { path, symbol: node });
           return scope.get(node)!;
         }
+        if (!Array.isArray(node)) return Number((node as { num: string }).num);
         const [operator, ...args] = node;
         const values = args.map((arg, i) => walk(arg, [...path, i + 1]));
         if (operator === 'Delimiter') return values[0];
@@ -65,6 +71,18 @@ export function createRealRuntime() {
         // overflow before boxing; bounded exponents also cap exact underflow work.
         if (operator === 'Power' && a !== 0 && b * Math.log(Math.abs(a)) > Math.log(Number.MAX_VALUE)) {
           fail('nonfinite-result', 'Переповнення степеня.', { path, operator });
+        }
+        if (operator === 'Power' && a < 0) {
+          const exponent = proof.get(args[1], scope);
+          if (!exponent) return domain('unproven-real-power', 'Не доведено раціональний показник степеня від’ємної основи.');
+          if (exponent.denominator % 2n === 0n) domain('complex-in-real', 'Парний знаменник показника при від’ємній основі.');
+          const p = exponent.numerator;
+          if ((p < 0n ? -p : p) > exponent.denominator * BigInt(limits.maxAbsExponent)) {
+            fail('operation-budget', 'Точний показник перевищує ліміт.', { path, operator });
+          }
+          // CE never chooses the sign by approximately rationalizing a Float64.
+          const magnitude = adapter.operation('Power', [-a, b], Math.max(1, deadline - performance.now()));
+          return p % 2n === 0n ? magnitude : -magnitude;
         }
         checkTime(deadline);
         return adapter.operation(operator as RealOperator, values, Math.max(1, deadline - performance.now()));

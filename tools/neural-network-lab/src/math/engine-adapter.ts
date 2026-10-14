@@ -1,14 +1,52 @@
-import { ComputeEngine } from '@cortex-js/compute-engine';
+import { ComputeEngine, isFunction, isSymbol } from '@cortex-js/compute-engine';
+import type { Expression } from '@cortex-js/compute-engine';
 import {
-  checkTime, fail, guarded, isScalarSymbol, REAL_CONSTANTS, REAL_LIMITS, REAL_OPERATORS, resolveLimits,
+  checkTime, fail, guarded, REAL_CONSTANTS, REAL_LIMITS, REAL_OPERATORS, resolveLimits,
 } from './contract.ts';
 import type { Limits, RealAst, RealExpression, RealOperator, Result } from './contract.ts';
 import { prepareRealSource } from '../calculator/syntax/real-source.ts';
+import { normalizeSymbol } from './symbols.ts';
 
 export const COMPUTE_ENGINE_VERSION = '0.131.3';
 const numericLiteral = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const typeSymbols = new Set(['True', 'False', 'Nothing', 'Undefined']);
 const nonfiniteSymbols = new Set(['NaN', 'PositiveInfinity', 'NegativeInfinity', 'ComplexInfinity']);
+
+/** Read the original raw operator/operand tree. Numeric-leaf metadata retains
+ * exact lexical numbers, not machine-rounded `num`, before AST validation.
+ */
+function fromEngineRaw(raw: Expression, limits: Limits, deadline: number): unknown {
+  let nodes = 0;
+  function walk(node: Expression, depth: number): unknown {
+    checkTime(deadline);
+    if (++nodes > limits.maxNodes) fail('node-budget', 'Перевищено розмір дерева.');
+    if (depth > limits.maxDepth) fail('depth-budget', 'Перевищено глибину дерева.');
+    if (node.operator === 'Error') fail('syntax-error', 'Незавершений або некоректний вираз.');
+    if (isFunction(node)) {
+      if (node.ops.length > limits.maxNodes - nodes) fail('node-budget', 'Перевищено розмір дерева.');
+      return [node.operator, ...node.ops.map(arg => walk(arg, depth + 1))];
+    }
+    if (isSymbol(node)) return node.symbol;
+    // Serialize ONLY a numeric leaf. Serializing an entire tree may rewrite
+    // nodes (e.g. Power -> Square or numeric Negate), changing raw budgets.
+    const object = node.toMathJson({ metadata: ['latex'], shorthands: [], exclude: [] }) as Record<string, unknown>;
+    if (typeof object.num === 'string') {
+      let literal = typeof object.latex === 'string' ? object.latex.replace(/\\[,;! ]|\s/g, '') : object.num;
+      const scientific = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))\\(?:cdot|times)10\^(?:\{([+-]?\d+)\}|([+-]?\d+))$/.exec(literal);
+      if (scientific) literal = `${scientific[1]}e${scientific[2] ?? scientific[3]}`;
+      if (!numericLiteral.test(literal)) {
+        if (['NaN', '+Infinity', '-Infinity'].includes(object.num)) return Number(object.num);
+        fail('invalid-type', 'Непідтримуваний запис числового токена.');
+      }
+      // Safe integer tokens need no extra metadata; all others retain their
+      // exact decimal spelling across structuredClone and later evaluations.
+      if (/^[+-]?\d+$/.test(literal) && Number.isSafeInteger(Number(literal))) return Number(literal);
+      return { num: literal };
+    }
+    return object;
+  }
+  return walk(raw, 0);
+}
 
 /** Validate and copy the ENTIRE raw tree before any box/canonical/N call.
  * Unknown MathJSON objects never reach CE. A fresh immutable tree also prevents
@@ -39,9 +77,9 @@ export function validateRealAst(raw: unknown, limits: Limits, deadline: number):
     if (typeof node === 'string') {
       if (nonfiniteSymbols.has(node)) fail('nonfinite-number', 'Число не є скінченним.', { path });
       if (typeSymbols.has(node)) fail('invalid-type', 'Потрібне дійсне число.', { path });
-      if (Object.hasOwn(REAL_CONSTANTS, node) || node === 'ImaginaryUnit' || node === 'i') return node;
-      if (!isScalarSymbol(node)) fail('invalid-symbol', 'Непідтримуване ім’я символу.', { path, symbol: node });
-      return node;
+      const symbol = normalizeSymbol(node);
+      if (!symbol) fail('invalid-symbol', 'Непідтримуване ім’я символу.', { path, symbol: node });
+      return symbol;
     }
     if (node && typeof node === 'object' && !Array.isArray(node)) {
       const object = node as Record<string, unknown>;
@@ -52,7 +90,7 @@ export function validateRealAst(raw: unknown, limits: Limits, deadline: number):
       if (!numericLiteral.test(object.num)) fail('invalid-type', 'Непідтримуваний числовий токен.', { path });
       const value = Number(object.num);
       if (!Number.isFinite(value)) fail('nonfinite-number', 'Число не є скінченним.', { path });
-      return value;
+      return Object.freeze({ num: object.num });
     }
     if (!Array.isArray(node) || typeof node[0] !== 'string') fail('invalid-type', 'Некоректний тип AST.', { path });
     const original = node[0];
@@ -100,10 +138,13 @@ export function createEngineAdapter() {
       const deadline = performance.now() + limits.maxTimeMs;
       const latex = prepareRealSource(source, limits, deadline);
       const raw = engine.withTimeLimit({ ms: limits.maxTimeMs, label: 'nnlab:parse' }, () =>
-        engine.parse(latex, { form: 'raw' })?.json);
+        engine.parse(latex, { form: 'raw', preserveLatex: true }));
       checkTime(deadline);
-      const rawAst = validateRealAst(raw, limits, deadline);
-      return Object.freeze({ source, rawAst, symbols: symbolsIn(rawAst) });
+      if (!raw) fail('syntax-error', 'Порожній вираз.');
+      const rawAst = validateRealAst(fromEngineRaw(raw, limits, deadline), limits, deadline);
+      const symbols = symbolsIn(rawAst);
+      checkTime(deadline);
+      return Object.freeze({ source, rawAst, symbols });
     });
   }
 
@@ -114,6 +155,9 @@ export function createEngineAdapter() {
     if (values.length < min || values.length > max) fail('invalid-arity', 'Неправильна кількість аргументів.');
     if (!values.every(value => typeof value === 'number' && Number.isFinite(value))) fail('invalid-type', 'Потрібні скінченні числа.');
     if (!Number.isFinite(timeMs) || timeMs <= 0 || timeMs > REAL_LIMITS.maxTimeMs) fail('invalid-budget', 'Недопустимий часовий ліміт.');
+    if (operator === 'Power' && values[0] < 0) {
+      fail('domain-error', 'Від’ємна основа потребує перевірки показника з raw AST.', { operator, reason: 'unproven-real-power' });
+    }
     // Keep the hard guard here too: no direct adapter caller can request huge
     // exact integer powers before the engine reaches its cooperative deadline.
     if ((operator === 'Power' || operator === 'Root') && Math.abs(values[1]) > REAL_LIMITS.maxAbsExponent) {

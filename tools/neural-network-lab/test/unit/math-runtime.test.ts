@@ -31,6 +31,129 @@ function prepared(raw: unknown): RealExpression {
   return { source: 'test MathJSON', rawAst: raw, symbols: [] } as RealExpression;
 }
 
+test('refining E2.3: кінцеві десяткові наближення не стають дробами з непарним знаменником', async t => {
+  for (const exponent of ['0.3333333333333334', '0.6666666666666667']) {
+    await t.test(exponent, () => {
+      // These exact finite decimals reduce to even denominators. No CE oracle.
+      failure(runtime.evaluateSource(`(-1)^{${exponent}}`), 'domain-error');
+    });
+  }
+});
+
+test('refining E2.3: грецькі API bindings узгоджені з AST і константами', async t => {
+  for (const [source, bindings, expected] of [
+    ['\\theta', { θ: 2 }, 2], ['α_1', { α_1: 3 }, 3], ['α+β', { α: 2, β: 3 }, 5],
+  ] as const) {
+    await t.test(source, () => number(runtime.evaluateSource(source, bindings), expected));
+  }
+  await t.test('π не перевизначається', () => failure(runtime.evaluateSource('2+3', { π: 2 }), 'invalid-symbol'));
+});
+
+test('refining E2.3: точна область Power, композиції й literal provenance після structuredClone', () => {
+  const valid: [string, Record<string, number>, number][] = [
+    ['(-8)^{\\frac13}', {}, -2], ['(-8)^{\\frac23}', {}, 4], ['(-8)^{-\\frac13}', {}, -0.5],
+    ['(-2)^3', {}, -8], ['(-2)^4', {}, 16], ['(-2)^{-3}', {}, -0.125],
+    ['(-32)^{0.2}', {}, -2], ['(-1)^{0.04}', {}, -1], ['(-1)^{0.08}', {}, 1],
+    ['(-1)^{1/9007199254740993}', {}, -1],
+    ['(-1)^{3333333333333334/9999999999999999}', {}, 1],
+    ['(-8)^{1/6+1/6}', {}, -2], ['(-8)^{1-2/3}', {}, -2],
+    ['(-8)^{2*(1/6)}', {}, -2], ['(-8)^{0.1/0.3}', {}, -2],
+    ['(-8)^{\\sqrt{1/9}}', {}, -2], ['(-8)^{\\sqrt[3]{1/27}}', {}, -2],
+    ['(-8)^{(\\sqrt{2})^2/6}', {}, -2], ['(-1)^{\\sqrt{2}/\\sqrt{2}}', {}, -1],
+    ['(-1)^{\\sqrt{2}-\\sqrt{2}}', {}, 1], ['(-1)^{0.1+0.2-0.3}', {}, 1],
+    ['(-8)^{2^{-1}/1.5}', {}, -2], ['(-8)^{(-1)^{1/9007199254740993}}', {}, -0.125],
+    ['(-8)^{θ/3}', { θ: 1 }, -2], ['(-32)^a', { a: 0.2 }, -2],
+    ['\\sqrt[3]{-8}', {}, -2], ['\\sqrt[-3]{-8}', {}, -0.5],
+  ];
+  for (const [source, bindings, expected] of valid) {
+    const parsed = runtime.parse(source);
+    assert.ok(parsed.ok, JSON.stringify(parsed));
+    if (!parsed.ok) continue;
+    number(runtime.evaluate(parsed.value, bindings), expected);
+    number(runtime.evaluate(structuredClone(parsed.value), bindings), expected);
+    number(runtime.evaluateSource(source, bindings), expected);
+    assert.equal(parsed.value.source, source);
+  }
+  const invalid: [string, Record<string, number>][] = [
+    ['(-1)^{0.3333333333333334}', {}], ['(-1)^{0.6666666666666667}', {}],
+    ['(-1)^{0.3333333333333333333333333333333333333334}', {}],
+    ['(-1)^{1.000000000000000000000000000000001}', {}],
+    ['(-1)^{0.3333333333333334+0}', {}], ['(-1)^{0.3333333333333334*3}', {}],
+    ['(-1)^{0.3333333333333334/1}', {}], ['(-1)^{-0.3333333333333334}', {}],
+    ['(-1)^{0.3333333333333334^2}', {}], ['(-1)^{\\sqrt{0.25}}', {}],
+    ['(-1)^a', { a: 0.3333333333333334 }], ['(-1)^a', { a: 0.6666666666666667 }],
+    ['(-1)^a', { a: 1 / 3 }], ['(-1)^{\\pi}', {}], ['(-1)^{\\sqrt{2}}', {}],
+    ['0*((-1)^{0.3333333333333334})', {}],
+  ];
+  for (const [source, bindings] of invalid) {
+    const parsed = runtime.parse(source);
+    assert.ok(parsed.ok, JSON.stringify(parsed));
+    if (!parsed.ok) continue;
+    failure(runtime.evaluate(parsed.value, bindings), 'domain-error');
+    failure(runtime.evaluate(structuredClone(parsed.value), bindings), 'domain-error');
+    failure(runtime.evaluateSource(source, bindings), 'domain-error');
+    assert.equal(parsed.value.source, source);
+  }
+  // Rounded numeric values must not erase their different authored decimals.
+  for (const literal of ['1.00000000000000000001', '1.00000000000000000002']) {
+    const parsed = runtime.parse(literal);
+    assert.ok(parsed.ok);
+    if (parsed.ok) assert.deepEqual(parsed.value.rawAst, { num: literal });
+  }
+});
+
+test('refining E2.3: грецькі aliases/індекси, колізії, const gate й незмінні bindings', () => {
+  const cases: [string, Record<string, number>, number][] = [
+    ['θ+α_1+β', { theta: 2, alpha_1: 3, beta: 4 }, 9],
+    ['\\theta+\\alpha_1+\\beta', { θ: 2, α_1: 3, β: 4 }, 9],
+    ['α_{β1}+x_{α}+x_θ', { α_β1: 2, x_α: 3, x_θ: 4 }, 9],
+    ['α_{β1}+x_{α}+x_θ', { alpha_beta1: 2, x_alpha: 3, x_theta: 4 }, 9],
+    ['\\vartheta+\\varepsilon+\\varrho+\\varsigma', { ϑ: 1, ϵ: 2, ϱ: 3, ς: 4 }, 10],
+    ['\\vartheta+\\varepsilon+\\varrho+\\varsigma', { vartheta: 1, varepsilon: 2, varrho: 3, varsigma: 4 }, 10],
+    ['φ+ϕ+\\varphi_1', { phiLetter: 1, phi: 2, varphi_1: 3 }, 6],
+    ['Π+Α+Ω', { CapitalPi: 2, Alpha: 3, Omega: 4 }, 9],
+  ];
+  for (const [source, bindings, expected] of cases) {
+    const parsed = runtime.parse(source);
+    assert.ok(parsed.ok, JSON.stringify(parsed));
+    if (!parsed.ok) continue;
+    const before = JSON.stringify(bindings);
+    number(runtime.evaluate(parsed.value, bindings), expected);
+    number(runtime.evaluate(structuredClone(parsed.value), structuredClone(bindings)), expected);
+    assert.equal(JSON.stringify(bindings), before);
+    assert.equal(parsed.value.source, source);
+  }
+  const collisions: Record<string, number>[] = [{ θ: 2, theta: 3 }, { theta: 2, θ: 3 }, { θ: 2, theta: 2 },
+    { α_1: 2, alpha_1: 3 }, { x_α: 2, x_alpha: 3 }, { ϑ: 2, vartheta: 3 }];
+  for (const bindings of collisions) {
+    const before = JSON.stringify(bindings);
+    failure(runtime.evaluateSource('2+3', bindings), 'symbol-alias-conflict');
+    assert.equal(JSON.stringify(bindings), before);
+    number(runtime.evaluateSource('\\theta', { θ: 4 }), 4);
+  }
+  for (const key of ['π', 'pi', 'Pi', 'e', 'ExponentialE', 'i', 'ImaginaryUnit']) {
+    failure(runtime.evaluateSource('2+3', { [key]: 2 }), 'invalid-symbol');
+  }
+  for (const key of ['θ', 'alpha_1']) {
+    const accessor = Object.defineProperty({}, key, { enumerable: true, get() { assert.fail('accessor must not run'); } });
+    failure(runtime.evaluateSource('2+3', accessor), 'invalid-type');
+    failure(runtime.evaluateSource('2+3', { [key]: Infinity }), 'nonfinite-number');
+    failure(runtime.evaluateSource('2+3', { [key]: '2' } as unknown as Record<string, number>), 'invalid-type');
+  }
+  number(runtime.evaluateSource('\\pi'), Math.PI);
+  number(runtime.evaluateSource('θ', { θ: 2 }), 2);
+  failure(runtime.evaluateSource('θ'), 'unknown-symbol');
+  number(runtime.evaluateSource('θ', { theta: 3 }), 3);
+});
+
+test('refining E2.3: точна перевірка показника має окремі bounded budgets', () => {
+  failure(runtime.evaluateSource('(-1)^{0.3333333333333334}', {}, { maxRationalBits: 8 }), 'operation-budget');
+  failure(runtime.evaluateSource('(-8)^{1/3}', {}, { maxRationalSteps: 1 }), 'operation-budget');
+  failure(runtime.evaluateSource('(-1)^{0.' + '0'.repeat(1300) + '1}'), 'operation-budget');
+  failure(runtime.evaluateSource('(-1)^{(1/1023)^{1024}}'), 'operation-budget');
+  number(runtime.evaluateSource('(-1)^{1/3}', {}, { maxRationalBits: 4 }), -1);
+});
+
 test('production runtime використовує явний pinned Compute Engine', () => {
   const pkg = JSON.parse(readFileSync(new URL('../../../../node_modules/@cortex-js/compute-engine/package.json', import.meta.url), 'utf8'));
   const workspace = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
@@ -258,5 +381,39 @@ test('production API без DOM у справжньому Worker; дані й re
     assert.equal(response.undefined.diagnostic.reason, 'divide-by-zero');
     number(response.valid, 0);
     number(response.next, 3.5);
+  } finally { await worker.terminate(); }
+});
+
+test('refining E2.3: Power і грецькі bindings у справжньому Worker', async () => {
+  const cases: [string, Record<string, number>, number | DiagnosticCode][] = [
+    ['(-1)^{0.3333333333333334}', {}, 'domain-error'],
+    ['(-1)^{0.6666666666666667}', {}, 'domain-error'],
+    ['(-1)^{1.00000000000000000000001}', {}, 'domain-error'],
+    ['(-8)^{1/6+1/6}', {}, -2], ['(-8)^{2/3}', {}, 4],
+    ['(-32)^θ', { θ: 0.2 }, -2], ['(-1)^θ', { θ: 0.3333333333333334 }, 'domain-error'],
+    ['α_1+\\theta', { α_1: 3, θ: 2 }, 5],
+    ['2+3', { θ: 1, theta: 2 }, 'symbol-alias-conflict'],
+    ['2+3', { π: 2 }, 'invalid-symbol'],
+  ];
+  const inputs = cases.map(([source, bindings]) => {
+    const parsed = runtime.parse(source);
+    assert.ok(parsed.ok, JSON.stringify(parsed));
+    return parsed.ok ? { expression: structuredClone(parsed.value), bindings } : undefined;
+  });
+  const worker = new Worker(new URL('./fixtures/real-runtime.worker.mjs', import.meta.url));
+  try {
+    const message = once(worker, 'message');
+    worker.postMessage(inputs);
+    const [responses] = await message;
+    for (let i = 0; i < cases.length; i++) {
+      const [source, , expected] = cases[i];
+      const response = responses[i];
+      assert.equal(response.hasDom, false);
+      assert.equal(response.source, source);
+      assert.equal(response.bindingsUnchanged, true);
+      if (typeof expected === 'number') number(response.result, expected);
+      else failure(response.result, expected);
+      number(response.recovery, 5);
+    }
   } finally { await worker.terminate(); }
 });

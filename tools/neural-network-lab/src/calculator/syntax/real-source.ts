@@ -1,5 +1,6 @@
 import { checkTime, fail, GREEK_NAMES } from '../../math/contract.ts';
 import type { Limits } from '../../math/contract.ts';
+import { GREEK_GLYPHS } from '../../math/symbols.ts';
 
 const commands = new Set([
   'frac', 'dfrac', 'tfrac', 'sqrt', 'left', 'right', 'cdot', 'times', 'mathbin',
@@ -60,5 +61,11 @@ export function prepareRealSource(source: string, limits: Limits, deadline: numb
     if (prefixes > limits.maxDepth) fail('depth-budget', 'Перевищено глибину вкладених операторів.');
   }
   if (groups.length) fail('syntax-error', 'Незакриті дужки.');
-  return source.replace(/\\mathbin\{\\(cdot|times)\}/g, (_match, operator: string) => `\\${operator} `);
+  return source.replace(/\\mathbin\{\\(cdot|times)\}/g, (_match, operator: string) => `\\${operator} `)
+    // Keep the Greek identifier variant; pinned CE otherwise reads GoldenRatio.
+    .replace(/\\varphi(?![A-Za-z])/g, 'φ')
+    // Unicode letters in simple subscripts otherwise become quoted CE strings.
+    .replace(/_\{([A-Za-z0-9\u0370-\u03ff]+)\}/gu, (_match, index: string) =>
+      `_{${[...index].map(char => GREEK_GLYPHS[char] ?? char).join('')}}`)
+    .replace(/_([\u0370-\u03ff])/gu, (_match, char: string) => `_{${GREEK_GLYPHS[char] ?? char}}`);
 }

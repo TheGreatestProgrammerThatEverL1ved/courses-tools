@@ -1,7 +1,9 @@
+export { GREEK_NAMES } from './symbols.ts';
+
 export type DiagnosticCode =
   | 'invalid-input' | 'invalid-budget' | 'syntax-error' | 'unsupported-command'
   | 'unsupported-node' | 'invalid-type' | 'invalid-arity' | 'invalid-symbol'
-  | 'unknown-symbol' | 'domain-error' | 'nonfinite-number' | 'nonfinite-result'
+  | 'unknown-symbol' | 'symbol-alias-conflict' | 'domain-error' | 'nonfinite-number' | 'nonfinite-result'
   | 'source-budget' | 'syntax-budget' | 'node-budget' | 'depth-budget'
   | 'operation-budget' | 'time-budget' | 'engine-error';
 
@@ -21,7 +23,8 @@ export const REAL_OPERATORS = Object.freeze({
   Negate: [1, 1], Power: [2, 2], Sqrt: [1, 1], Root: [2, 2],
 } as const);
 export type RealOperator = keyof typeof REAL_OPERATORS;
-export type RealAst = number | string | readonly [RealOperator | 'Delimiter', ...RealAst[]];
+export interface RealNumberLiteral { readonly num: string }
+export type RealAst = number | RealNumberLiteral | string | readonly [RealOperator | 'Delimiter', ...RealAst[]];
 
 /** Plain immutable data: can cross a Worker boundary with structuredClone. */
 export interface RealExpression {
@@ -37,11 +40,14 @@ export interface Limits {
   readonly maxOperations: number;
   readonly maxAbsExponent: number;
   readonly maxTimeMs: number;
+  readonly maxRationalBits: number;
+  readonly maxRationalSteps: number;
 }
 /** Callers may only lower these safeguards; these are not performance guarantees. */
 export const REAL_LIMITS: Limits = Object.freeze({
   maxSourceLength: 20_000, maxSyntaxTokens: 10_000, maxNodes: 10_000,
   maxDepth: 128, maxOperations: 10_000, maxAbsExponent: 1024, maxTimeMs: 1000,
+  maxRationalBits: 4096, maxRationalSteps: 10_000,
 });
 
 export class MathFailure extends Error {
@@ -86,18 +92,6 @@ export function checkTime(deadline: number): void {
   if (performance.now() >= deadline) fail('time-budget', 'Перевищено час обчислення.');
 }
 
-export const GREEK_NAMES = Object.freeze([
-  'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'varepsilon', 'zeta', 'eta', 'theta',
-  'vartheta', 'iota', 'kappa', 'lambda', 'mu', 'nu', 'xi', 'omicron', 'rho', 'varrho',
-  'sigma', 'varsigma', 'tau', 'upsilon', 'phi', 'varphi', 'chi', 'psi', 'omega',
-  'Gamma', 'Delta', 'Theta', 'Lambda', 'Xi', 'Sigma', 'Upsilon', 'Phi', 'Psi', 'Omega',
-]);
-const letters = /^(?:[A-Za-z\u0370-\u03ff]|[A-Za-z]+)(?:_[A-Za-z0-9\u0370-\u03ff]+)?$/u;
-export function isScalarSymbol(symbol: string): boolean {
-  if (symbol.length > 64 || !letters.test(symbol)) return false;
-  const base = symbol.split('_')[0];
-  return /^[A-Za-z\u0370-\u03ff]$/u.test(base) || GREEK_NAMES.includes(base);
-}
 export const REAL_CONSTANTS: Readonly<Record<string, number>> = Object.freeze({
   Pi: Math.PI, ExponentialE: Math.E, e: Math.E,
 });

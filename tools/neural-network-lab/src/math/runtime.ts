@@ -67,11 +67,8 @@ export function createRealRuntime() {
         if ((operator === 'Power' || operator === 'Root') && Math.abs(b) > limits.maxAbsExponent) {
           fail('operation-budget', 'Показник степеня або індекс кореня перевищує ліміт.', { path, operator });
         }
-        // box() may compute huge exact integer powers BEFORE N(). Reject Float64
-        // overflow before boxing; bounded exponents also cap exact underflow work.
-        if (operator === 'Power' && a !== 0 && b * Math.log(Math.abs(a)) > Math.log(Number.MAX_VALUE)) {
-          fail('nonfinite-result', 'Переповнення степеня.', { path, operator });
-        }
+        let powerExponent = b;
+        let powerSign = 1;
         if (operator === 'Power' && a < 0) {
           const exponent = proof.get(args[1], scope);
           if (!exponent) return domain('unproven-real-power', 'Не доведено раціональний показник степеня від’ємної основи.');
@@ -80,11 +77,20 @@ export function createRealRuntime() {
           if ((p < 0n ? -p : p) > exponent.denominator * BigInt(limits.maxAbsExponent)) {
             fail('operation-budget', 'Точний показник перевищує ліміт.', { path, operator });
           }
-          // CE never chooses the sign by approximately rationalizing a Float64.
-          const magnitude = adapter.operation('Power', [-a, b], Math.max(1, deadline - performance.now()));
-          return p % 2n === 0n ? magnitude : -magnitude;
+          // Domain, sign and magnitude all derive from this same exact p/q.
+          powerExponent = proof.toFloat64(exponent);
+          powerSign = p % 2n === 0n ? 1 : -1;
+        }
+        // box() may compute huge exact integer powers BEFORE N(). Reject Float64
+        // overflow before boxing, using the exponent that will actually run.
+        if (operator === 'Power' && a !== 0 && powerExponent * Math.log(Math.abs(a)) > Math.log(Number.MAX_VALUE)) {
+          fail('nonfinite-result', 'Переповнення степеня.', { path, operator });
         }
         checkTime(deadline);
+        if (operator === 'Power' && a < 0) {
+          const magnitude = adapter.operation('Power', [-a, powerExponent], Math.max(1, deadline - performance.now()));
+          return powerSign * magnitude;
+        }
         return adapter.operation(operator as RealOperator, values, Math.max(1, deadline - performance.now()));
       }
       const value = walk(ast, []);

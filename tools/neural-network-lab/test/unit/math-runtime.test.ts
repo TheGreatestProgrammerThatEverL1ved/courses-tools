@@ -6,6 +6,7 @@ import { once } from 'node:events';
 import { createRealRuntime, REAL_LIMITS } from '../../src/math/runtime.ts';
 import type { DiagnosticCode, RealExpression, Result } from '../../src/math/runtime.ts';
 import { COMPUTE_ENGINE_VERSION } from '../../src/math/engine-adapter.ts';
+import { createExponentProof } from '../../src/math/exact-exponent.ts';
 import { prepareSingleExpressionPaste } from '../../src/calculator/editor/clipboard.ts';
 
 const runtime = createRealRuntime();
@@ -30,6 +31,80 @@ function failure(result: Result<unknown>, code: DiagnosticCode, reason?: string)
 function prepared(raw: unknown): RealExpression {
   return { source: 'test MathJSON', rawAst: raw, symbols: [] } as RealExpression;
 }
+
+const integerCancellation = '9007199254740993-9007199254740992';
+const decimalCancellation = '(0.1+0.2-0.3)*10000000000000000';
+const largeDenominator = 5n ** 1000n;
+// Hand-derived rationals: consecutive integers differ by 1, decimal tenths
+// cancel to 0, and 0.2^1000 = 1/5^1000. CE/Float64 is not the proof oracle.
+const provenPowerCases: [string, bigint, bigint, number][] = [
+  [`(-2)^{${integerCancellation}}`, 1n, 1n, -2],
+  [`(-2)^{${decimalCancellation}+1}`, 1n, 1n, -2],
+  [`(-2)^{${decimalCancellation}}`, 0n, 1n, 1],
+  [`(-2)^{${integerCancellation}+1}`, 2n, 1n, 4],
+  [`(-2)^{-(${integerCancellation})}`, -1n, 1n, -0.5],
+  [`(-8)^{(${integerCancellation})/3}`, 1n, 3n, -2],
+  ['(-2)^{1+0.2^{1000}}', largeDenominator + 1n, largeDenominator, 2],
+  ['(-2)^{-(1+0.2^{1000})}', -largeDenominator - 1n, largeDenominator, 0.5],
+  ['(-2)^{0.2^{1000}}', 1n, largeDenominator, -1],
+  ['(-2)^{1/3+0.2^{1000}}', largeDenominator + 3n, 3n * largeDenominator, 2 ** (1 / 3)],
+  [`(-1e300)^{${decimalCancellation}+1}`, 1n, 1n, -1e300],
+];
+
+test('refining E2.3: один доведений показник визначає domain, знак і модуль', () => {
+  for (const [source, numerator, denominator, expected] of provenPowerCases) {
+    const parsed = runtime.parse(source);
+    assert.ok(parsed.ok, JSON.stringify(parsed));
+    if (!parsed.ok) continue;
+    const ast = parsed.value.rawAst;
+    assert.ok(Array.isArray(ast) && ast[0] === 'Power');
+    const proof = createExponentProof(REAL_LIMITS, performance.now() + REAL_LIMITS.maxTimeMs);
+    assert.deepEqual(proof.get(ast[2], new Map()), { numerator, denominator }, source);
+    number(runtime.evaluateSource(source), expected);
+    number(runtime.evaluate(parsed.value), expected);
+    number(runtime.evaluate(structuredClone(parsed.value)), expected);
+    assert.equal(parsed.value.source, source);
+  }
+});
+
+test('refining E2.3: bounded p/q округлюється один раз, без Infinity/Infinity', () => {
+  const proof = createExponentProof(REAL_LIMITS, performance.now() + REAL_LIMITS.maxTimeMs);
+  const two53 = 1n << 53n, tinyDenominator = 1n << 1075n;
+  const hugeOdd = (1n << 4000n) + 1n;
+  // Binary spacing supplies independent exact oracles at normal/subnormal
+  // boundaries and both sides of a halfway value. No decimal/CE oracle.
+  const cases: [bigint, bigint, number][] = [
+    [0n, 1n, 0], [1n, 3n, 1 / 3], [-1n, 3n, -1 / 3],
+    [largeDenominator + 1n, largeDenominator, 1],
+    [two53 + 1n, two53, 1], [two53 + 3n, two53, 1 + 2 ** -51],
+    [(1n << 54n) - 1n, 1n << 54n, 1],
+    [(two53 + 1n) * hugeOdd - 1n, two53 * hugeOdd, 1],
+    [(two53 + 1n) * hugeOdd + 1n, two53 * hugeOdd, 1 + 2 ** -52],
+    [1n, tinyDenominator, 0], [-1n, tinyDenominator, -0],
+    [3n, tinyDenominator, 2 * Number.MIN_VALUE],
+    [5n, tinyDenominator, 2 * Number.MIN_VALUE],
+    [1n, tinyDenominator - 1n, Number.MIN_VALUE],
+    [1n, tinyDenominator + 1n, 0],
+    [two53 - 1n, tinyDenominator, 2 ** -1022],
+    [two53 - 2n, tinyDenominator, 2 ** -1022 - Number.MIN_VALUE],
+  ];
+  assert.equal(Number(largeDenominator), Infinity);
+  for (const [numerator, denominator, expected] of cases) {
+    assert.equal(proof.toFloat64({ numerator, denominator }), expected);
+  }
+});
+
+test('refining E2.3: точний показник зберігає finite/domain/budget gates і recovery', () => {
+  failure(runtime.evaluateSource(`(-1e300)^{${integerCancellation}+1}`), 'nonfinite-result');
+  failure(runtime.evaluateSource(`(-1)^{${integerCancellation}+1024}`), 'operation-budget');
+  number(runtime.evaluateSource(`(-2)^{${integerCancellation}}`, {}, { maxAbsExponent: 1 }), -2);
+  // A rounded integer may not bypass the exact even-denominator domain gate.
+  failure(runtime.evaluateSource(`(-2)^{${integerCancellation}+1e-20}`), 'domain-error', 'complex-in-real');
+  // Exact cancellation does not waive a rejected original intermediate.
+  failure(runtime.evaluateSource('(-2)^{0*(1/0)+1}'), 'domain-error', 'divide-by-zero');
+  failure(runtime.evaluateSource('(-2)^{(1e308*1e308)*0+1}'), 'nonfinite-result');
+  failure(runtime.evaluateSource('(-2)^{1+0.2^{1000}}', {}, { maxRationalBits: 2000 }), 'operation-budget');
+});
 
 test('refining E2.3: кінцеві десяткові наближення не стають дробами з непарним знаменником', async t => {
   for (const exponent of ['0.3333333333333334', '0.6666666666666667']) {
@@ -386,6 +461,10 @@ test('production API без DOM у справжньому Worker; дані й re
 
 test('refining E2.3: Power і грецькі bindings у справжньому Worker', async () => {
   const cases: [string, Record<string, number>, number | DiagnosticCode][] = [
+    ...provenPowerCases.map(([source, , , expected]): [string, Record<string, number>, number] => [source, {}, expected]),
+    [`(-1e300)^{${integerCancellation}+1}`, {}, 'nonfinite-result'],
+    [`(-1)^{${integerCancellation}+1024}`, {}, 'operation-budget'],
+    [`(-2)^{${integerCancellation}+1e-20}`, {}, 'domain-error'],
     ['(-1)^{0.3333333333333334}', {}, 'domain-error'],
     ['(-1)^{0.6666666666666667}', {}, 'domain-error'],
     ['(-1)^{1.00000000000000000000001}', {}, 'domain-error'],

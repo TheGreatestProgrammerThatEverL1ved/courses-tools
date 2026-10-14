@@ -154,5 +154,25 @@ export function createExponentProof(limits: Limits, deadline: number) {
       }
     }
   }
-  return { get: walk };
+  /** Round a proved, bounded p/q once to binary64, including subnormals.
+   * Converting each BigInt separately can produce Infinity/Infinity. Instead
+   * divide in units of one Float64 ulp, then use the exact remainder for ties.
+   * The runtime checks the exact exponent limit before calling this method.
+   */
+  function toFloat64(value: Rational): number {
+    step();
+    const n = abs(value.numerator), d = value.denominator;
+    if (n === 0n) return 0;
+    let exponent = bits(n) - bits(d);
+    if (exponent >= 0 ? n < (d << BigInt(exponent)) : (n << BigInt(-exponent)) < d) exponent--;
+    const unit = Math.max(exponent - 52, -1074);
+    const dividend = unit < 0 ? n << BigInt(-unit) : n;
+    const divisor = unit > 0 ? d << BigInt(unit) : d;
+    let significand = dividend / divisor;
+    const remainder = dividend % divisor;
+    if (2n * remainder > divisor || (2n * remainder === divisor && significand % 2n !== 0n)) significand++;
+    checkTime(deadline);
+    return (value.numerator < 0n ? -Number(significand) : Number(significand)) * 2 ** unit;
+  }
+  return { get: walk, toFloat64 };
 }

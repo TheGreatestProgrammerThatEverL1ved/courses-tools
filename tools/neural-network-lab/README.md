@@ -2,7 +2,7 @@
 
 Навчальний інструмент для дослідження нейромереж і функцій активації.
 
-**Статус:** E1.1–E1.5 пройшли зовнішнє review за повідомленням користувача; також підтверджено review E0.1 (`c58eed0`) і refining E2.1 (`10864269f8fde420ef6ab1503dd9d25e146e3cca`). Користувач погодив [O-02](docs/SYNTAX.md). E2.2 додав один MathLive-редактор у панель «Функції» і пройшов зовнішнє review для `2569bb9f8082916879c24e980b838a9a6aafa5ec` за повідомленням користувача. E2.3 пройшов зовнішнє review для `146012160843038e31cee00e3dd32a0b500f76b2`. E2.4 додає окремий API визначень і залежностей, очікує review. E0.2–E0.5, Braille-блокер, інтеграція обчислень у UI, повний калькулятор і редактор нейромереж залишаються відкритими.
+**Статус:** E1.1–E1.5 пройшли зовнішнє review за повідомленням користувача; також підтверджено review E0.1 (`c58eed0`) і refining E2.1 (`10864269f8fde420ef6ab1503dd9d25e146e3cca`). Користувач погодив [O-02](docs/SYNTAX.md). E2.2 додав один MathLive-редактор у панель «Функції» і пройшов зовнішнє review для `2569bb9f8082916879c24e980b838a9a6aafa5ec` за повідомленням користувача. E2.3 пройшов зовнішнє review для `146012160843038e31cee00e3dd32a0b500f76b2`. E2.4 пройшов зовнішнє review за повідомленням користувача для `4580b585f279d1af0ae8edb5a9bb318b02c2ca0e`. E2.5 додає окремий інтерактивний Worker/scheduler, очікує review. E0.2–E0.5, Braille-блокер, інтеграція обчислень у UI, повний калькулятор і редактор нейромереж залишаються відкритими.
 ## Документація
 
 - [REQUIREMENTS.md](REQUIREMENTS.md) — єдине основне місце вимог: вигляд і чотири поля, світла/темна теми, можливості калькулятора, редагування та візуалізація мережі, пресети, зв'язок із графіками, швидкодія й сценарії перевірки.
@@ -10,6 +10,7 @@
 - [Синтаксичний профіль](docs/SYNTAX.md) — погоджене O-02: текстовий/LaTeX-ввід, математична семантика, класи рядків і діагностики.
 - [API базового real runtime E2.3](src/math/README.md) — синтаксичний обсяг, raw AST, діагностики, бюджети та перевірки.
 - [API визначень і залежностей E2.4](src/calculator/README.md) — scalar/function-визначення, локальні параметри, граф, діагностики, точне походження та ліміти.
+- [API інтерактивного Worker E2.5](src/workers/README.md) — черга, статуси, протокол, stale rejection, cancel, watchdog і recovery.
 - [API document store](src/state/README.md) — фактичні типи E1.2, команди, ревізії, транзакції та політика selection/чернетки.
 - [E0_RESULTS.md](E0_RESULTS.md) — докази R1–R5 і команди відтворення. Дослідницький код у `experiments/e0/` не входить у штатний build і не є готовим продуктом; повтор для читання плану не потрібний.
 - [Контекст проєкту](../../docs/PROJECT_CONTEXT.md) — аудиторія та навчальний задум.
@@ -37,10 +38,10 @@ npm start
 | --- | --- |
 | `npm run dev -w @courses-tools/neural-network-lab` | Vite для розробки, адреса в консолі (типово `http://127.0.0.1:5173`), React Fast Refresh. |
 | `npm run typecheck -w @courses-tools/neural-network-lab` | `tsc --noEmit` у strict-режимі: UI, окреме WebWorker-середовище, Vite config і unit-тести. Vite сам перевірку типів не виконує. |
-| `npm run test:unit -w @courses-tools/neural-network-lab` | Unit/integration: readiness Worker, document store, компонування, single-expression paste та real/document APIs; браузер/порти не потрібні. Node 24 виконує `.ts`, typecheck є окремим кроком. |
+| `npm run test:unit -w @courses-tools/neural-network-lab` | Unit/integration: readiness Worker, scheduler/protocol, document store, компонування, single-expression paste та real/document APIs; браузер/порти не потрібні. Node 24 виконує `.ts`, typecheck є окремим кроком. |
 | `npm test` | 4 серверні тести та unit-тести workspace. Не запускає E0 або браузер. |
 | `npm run build` | Production-збірка всіх тулів, включно з typecheck NN Lab. |
-| `npm run test:browser -w @courses-tools/neural-network-lab` | 28 browser/HTTP-сценаріїв (reporter: 33 із п'ятьма harness): production та окремий fixture; потребує свіжої production-збірки та Chrome/Chromium. |
+| `npm run test:browser -w @courses-tools/neural-network-lab` | Production smoke, UI-регресії та окремі fixtures, включно з scheduler E2.5; потребує свіжої production-збірки та Chrome/Chromium. |
 
 Browser smoke запускає наявний `createToolServer` на випадковому loopback-порті й закриває сервер/браузер також при помилці. Типовий executable — `/opt/google/chrome/chrome`; інший шлях задається через `NNLAB_CHROMIUM`. Необов'язковий `NNLAB_ARTIFACTS` з абсолютним шляхом зберігає screenshots макета, фокуса, граничних розмірів і помилки:
 
@@ -53,9 +54,24 @@ NNLAB_CHROMIUM=/path/to/chromium NNLAB_ARTIFACTS=/tmp/nnlab-e2.2 npm run test:br
 Структура: `src/app/App.tsx` — оболонка та повідомлення відмови; `src/ui/panels/` — панелі, геометрія та розділювачі; `src/workers/` — протокол, клієнт і Worker. `src/main.tsx` створює один store поза React-рендером, `src/styles.css` задає базовий макет, `src/styles/tokens.css` — кольори двох тем. `src/ui/ThemeControl.tsx` і `theme.ts` керують окремим налаштуванням теми. DOM і WebWorker типізуються окремо через `tsconfig*.json`.
 
 Загальні інструкції та розміщення на Heroku — у [README репозиторію](../../README.md).
+## Інтерактивний Worker E2.5
+
+**Реалізовано, очікує зовнішнього review; база review `4580b585f279d1af0ae8edb5a9bb318b02c2ca0e`, гілка `plan/neural-network-lab`.** Підтверджене користувачем review E2.4 для цього SHA зафіксоване нижче й у плані. [API scheduler/Worker](src/workers/README.md) виконує API E2.4 у справжньому browser module Worker: одна active й одна замінювана latest pending, контрольовані завершення всіх promises, точна перевірка epoch/revisions/requestId/session, атомарний immutable snapshot результатів і локальних діагностик.
+
+Cancel і watchdog головного потоку викликають `terminate()`. Після обмеженої automatic спроби передається лише актуальний повний snapshot; constructor/postMessage/error/messageerror, startup timeout і malformed response мають контрольовану відмову та явний шлях retry. Dispose прибирає timers/listeners/Worker/підписки й блокує пізню публікацію. [Ліміти, статуси, відповідальність власника й recovery](src/workers/README.md) описані біля API. Readiness/error/кнопка retry оболонки та серверний контракт збережені; SharedArrayBuffer/COOP/COEP не потрібні.
+
+**Фактична перевірка, 14.10.2026**, Linux x64, **Node 24.22.0 / npm 11.19.1 / Chrome 155.0.8059.79**, headless:
+
+- `npm test` — **4 серверні + 96 unit/integration**, без пропусків. [20 перевірок E2.5](test/unit/scheduler.test.ts) охоплюють протокол, бюджети, snapshots, promises, pending replacement, усі версії, stale callbacks/duplicates, constructor/postMessage/error/messageerror, startup/watchdog/recovery, dispose та reentrant observers. Математичні APIs E2.3/E2.4 пройшли наявні незалежні тести; винесення констант лімітів не змінило їхніх exports або значень.
+- `npm run build` — strict typecheck UI/Workers/tools, включно з новими fixtures, та production build успішні. Без нових залежностей або зміни lockfile/server. Попередження про великий MathLive chunk збережене: **1050,86 kB** до gzip.
+- `NNLAB_ARTIFACTS=/tmp/nnlab-e2.5 node --test tools/neural-network-lab/test/browser/scheduler.check.mjs tools/neural-network-lab/test/browser/production.check.mjs` — **11 сценаріїв E2.5 + 3 production smoke**, reporter **16 passed** із двома harness. Окремий Vite production fixture у `/tmp` імпортує той самий продуктовий scheduler і default module Worker. Доведено незалежні `a=2; f(t)=t²+a; f(3)=11`, після `a=5` — **14**, локальну domain-помилку поряд із коректним рядком і recovery після зовнішньої calculator-діагностики. Burst 100 запитів передає лише active й останню pending; 99 проміжних promises завершені, delayed/duplicate відповіді та старий epoch не публікують 11 після 14. Cancel active/pending, manual restart і callbacks попередньої сесії перевірені окремо.
+- Навмисний нескінченний синхронний цикл у test Worker припинено watchdog/terminate; головний потік виконує click та rAF під час зависання, новий Worker повертає актуальне **14**. Повторне зависання вичерпує automatic budget без третього самовільного запуску; явний restart/submit відновлює роботу. Перевірені реальні error, startup timeout, malformed response й відмова HTTP-завантаження Worker, dispose під час hang/pending та **10 повторних lifecycle**. Після cleanup native browser targets фактично закриті, слухачів і незавершених promises немає. Звіт: `/tmp/nnlab-e2.5/scheduler-browser.json`.
+- Production smoke зберігає реальний readiness ping/pong, видиму відмову/ручний retry та 404, зокрема для нового fixture. `git diff --check`, локальні посилання зміненої документації та staged diff перевірені перед комітом. Сторонній початковий порожній рядок у кореневому README збережено поза комітом. Node 24 встановлено лише в `/tmp` з офіційного `nodejs.org`, SHA-256 перевірений.
+
+**Межі доказів:** обчислення ще не підключені до редактора; штатний App продовжує запускати лише readiness Worker, а окремий production fixture доводить API E2.5. UI списку E2.11, активації E2.6, графіки, мережа та analysis lane не додані. Решта UI/browser suites і повний E0 не повторювалися; фізичні пристрої, інші браузери, P1–P5, точний wall-clock deadline й повна пам'ять не вимірювалися. Запобіжники й коротка перевірка чутливості не є гарантією продуктивності, повним виконанням U-08/PERF/A-08 або закриттям O-04. Початкові надто короткі очікування native target cleanup/startup у browser harness виправлено; фактичний cleanup тепер перевіряється з очікуванням закриття target. E2.6 автоматично не розпочинається.
 ## Визначення й залежності E2.4
 
-**Реалізовано, очікує зовнішнього review; база `146012160843038e31cee00e3dd32a0b500f76b2`.** [Типізований API](src/calculator/README.md) приймає рядки зі стабільними ID/source, збирає види всіх визначень, класифікує використання й будує залежності. Користувацькі функції мають локальні параметри; forward references та переставлення зберігають результат. Duplicate, kind-conflict, unknown, cycle і помилки залежних рядків локальні. Новий snapshot після зміни/виправлення source не містить застарілих чисел.
+**Зовнішнє review підтверджене користувачем для `4580b585f279d1af0ae8edb5a9bb318b02c2ca0e`; база реалізації `146012160843038e31cee00e3dd32a0b500f76b2`.** [Типізований API](src/calculator/README.md) приймає рядки зі стабільними ID/source, збирає види всіх визначень, класифікує використання й будує залежності. Користувацькі функції мають локальні параметри; forward references та переставлення зберігають результат. Duplicate, kind-conflict, unknown, cycle і помилки залежних рядків локальні. Новий snapshot після зміни/виправлення source не містить застарілих чисел.
 
 Scalar-визначення й аргументи розгортаються зі збереженням початкового AST та exact exponent provenance. Числа обчислює E2.3; внутрішній `WithArguments` перевіряє також unused arguments. Підстановка не стирає початкові знаменники/корені; `f(t)=t/t; f(0)` лишається undefined, `a=1/3; (-8)^a=-2`. Бюджети E2.3 збережені; додані запобіжники документа, викликів і розгортання. [Семантика, діагностики й ліміти](src/calculator/README.md).
 

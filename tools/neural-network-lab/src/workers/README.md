@@ -1,0 +1,103 @@
+# Інтерактивні обчислення E2.5
+
+[scheduler.ts](scheduler.ts) керує одним browser module [compute.worker.ts](compute.worker.ts), який виконує [API E2.4](../calculator/README.md). Парсинг, граф залежностей і математика працюють у Worker. У головному потоці — обмежена перевірка/копіювання повідомлень, черга, таймери та публікація snapshot. API незалежний від React і ще не підключений до редактора; readiness/error/retry оболонки E1.1 збережено окремо.
+## API й відповідальність власника
+
+```ts
+import { createComputationScheduler } from './scheduler.ts';
+
+const scheduler = createComputationScheduler();
+const unsubscribe = scheduler.subscribe(() => {
+  const state = scheduler.getSnapshot(); // stable immutable reference до наступного переходу
+  // state.phase === 'current': одна атомарна publication з усіма числами й діагностиками.
+});
+const versions = { documentEpoch: 1, mathRevision: 0, inputRevision: 0, viewportRevision: 0 };
+const ticket = scheduler.submit({ rows: [
+  { id: 'a', source: 'a=2' },
+  { id: 'f', source: 'f(t)=t^2+a' },
+  { id: 'call', source: 'f(3)' },
+] }, versions);
+const outcome = await ticket.completion;
+// outcome.status === 'current': publication.result.value.rows[2].result.value.value === 11
+// У реальному клієнті спершу перевірити discriminants status / ok / kind.
+
+unsubscribe();
+scheduler.dispose();
+```
+
+`submit({ rows, budget? }, versions)` синхронно повертає `{ requestId, completion }`. Source/ID і бюджети — E2.4; scheduler копіює вхід, не зберігає посилання на mutable дані власника. `requestId` генерується scheduler; усі чотири версії — невід'ємні safe integers. Немає parsing/evaluate у UI, patches, математичного кешу чи тривалого analysis Worker. Константи бюджетів E2.4 винесені в [limits.ts](../calculator/limits.ts) зі збереженням старих exports; protocol/scheduler не імпортують Compute Engine в головний потік.
+
+Власник передає актуальні версії з document store при кожній зміні математичних залежностей. При заміні документа він передає новий `documentEpoch` разом із повним snapshot або одразу викликає `cancel()`. Scheduler знає останній переданий запит, а не читає store самостійно. У E2.5 усі revisions перевіряються консервативно, включно з input/viewport; тема не потребує submit. Майбутня UI-інтеграція відповідає за coalescing до rAF, debounce/flush тексту й позначення попереднього frame згідно з [§W](../../IMPLEMENTATION_PLAN.md#workers).
+## Черга, публікація та завершення
+
+Максимум одна active і одна pending задача, включно зі startup. Новий запит негайно завершує promises попередніх active/pending як `superseded`, замінює pending й стає єдиною ціллю публікації. Уже надісланий синхронний виклик може працювати до відповіді або watchdog; наступна задача не надсилається, поки active slot не звільнений. Проміжні snapshots не накопичуються.
+
+`getSnapshot()` має явні стани:
+
+| `phase` | Дані та значення |
+| --- | --- |
+| `idle` | Новий scheduler або явний `restart()`; Worker створюється ліниво під час submit |
+| `waiting` | Metadata найновішого запиту; необов'язкові `previous` і `recovery` |
+| `current` | Одна `publication = { metadata, sessionId, result }` |
+| `cancelled` | Скасована робота; необов'язковий `previous` явно лишається попереднім |
+| `error` | `failure`, необов'язкові metadata й `previous`; старе число не є новим результатом |
+| `disposed` | Термінальний стан без Worker, підписок, snapshot чи майбутніх публікацій |
+
+`previous` зберігається лише як явно попередня publication; новий epoch прибирає його. `result` — **цілий** `CalculatorResult<CalculatorDocument>` E2.4: рядки, числа, AST, символи й локальні діагностики заморожуються та публікуються разом. `current` означає актуальну відповідь обчислювача, включно із зовнішньою математичною відмовою на кшталт `duplicate-row-id`; потрібно перевірити `result.ok`. Domain-помилка одного рядка не стає аварією Worker і не прибирає незалежні коректні рядки. Transport/lifecycle failure має окремі `phase: 'error'` і `failure.code`.
+
+Кожна `completion` виконується рівно один раз, без reject: `current`, `superseded`, `cancelled`, `restarted`, `disposed` або `error`. `current` містить publication, інші статуси — metadata; `error` також містить failure. Це результат конкретного запиту в момент завершення; для поточного відображення потрібні `getSnapshot()`/підписка, бо завершена promise не змінюється після нового запиту. Відписка прибирає callback; винятки підписників ізольовані від lifecycle.
+## Протокол і stale rejection
+
+[protocol.ts](protocol.ts) задає типи й runtime guards для обох напрямків:
+
+```text
+init:     { type: 'init', protocol: 1, sessionId }
+ready:    { type: 'ready', protocol: 1, sessionId }
+evaluate: { type: 'evaluate', sessionId, requestId,
+            documentEpoch, mathRevision, inputRevision, viewportRevision,
+            snapshot: { rows: [{ id, source }], budget? } }
+result:   { type: 'result', sessionId, requestId,
+            documentEpoch, mathRevision, inputRevision, viewportRevision, result }
+fault:    { type: 'fault', sessionId, code: 'protocol-error' }
+taskFault:{ type: 'fault', sessionId, requestId,
+            documentEpoch, mathRevision, inputRevision, viewportRevision, code: 'runtime-error' }
+```
+
+Protocol fault означає пошкоджену сесію; runtime fault несе всі metadata задачі й перевіряється так само, як результат. Застаріла відмова не замінює новішу успішну publication. `ready` підтверджує завантаження та створення runtime. До нього жодний evaluate не надсилається. Повторний ready не скидає watchdog active задачі.
+
+Спочатку callback перевіряє, що належить чинному Worker. Потім перевіряються форма payload і session, усі metadata active запиту, його тотожність актуальній цілі та ID/source рядків відповіді. Valid stale/duplicate/wrong-version відповіді не звільняють active slot і не скидають таймер. Відповіді старої сесії, включно з callback, уже поставленим у чергу до terminate, не публікуються. Malformed payload спричиняє контрольовану відмову/recovery.
+
+Wire gate відхиляє accessors, cycles, сторонні prototypes, sparse arrays, функції, nonfinite числа, невідомі поля повідомлень, невалідні типи діагностик/AST/значень та неправильні бюджети. Допустиме повторне посилання на дані без циклу. Повідомлення має максимум **400 000 відвіданих значень**, **2 000 000 UTF-16 units рядків і назв полів**, глибину **160**. Додатково діють `maxRows=1000` і сумарний source **200 000 units** E2.4. Перевищення не обрізає математичний результат: вхід дає `invalid-request`, надмірна/некоректна відповідь runtime — контрольовану runtime-відмову задачі. Public uncloneable/proxy input теж дає контрольований `invalid-request`; валідний наступний submit може виправити такий вхід. При невалідних metadata outcome використовує нульові версії з власним requestId, а не публікує їх як результат.
+## Cancel, watchdog, recovery і dispose
+
+`cancel()` негайно завершує ще актуальні promises як `cancelled`, очищає slots/timer/listeners і викликає **`terminate()`**. Cancel-повідомлення не використовується як спосіб перервати синхронний API E2.4. Наступний submit створює новий Worker і передає повний snapshot.
+
+Початкові запобіжники `SchedulerOptions`:
+
+| Параметр | Типово | Допустимий діапазон |
+| --- | --- | --- |
+| `startupTimeoutMs` | 5000 мс | Ціле 1–60 000 мс, від конструктора до ready |
+| `watchdogMs` | 2000 мс | Ціле 1–60 000 мс, від dispatch до валідної відповіді active |
+| `maxAutomaticRestarts` | 1 | Ціле 0–2, на весь строк життя scheduler |
+
+`createWorker` дозволяє підставити фабрику для integration-тестів; типова фабрика використовує статичний Vite URL і `{ type: 'module' }`. Некоректні options дають `RangeError` до створення scheduler/запитів.
+
+Watchdog живе в головному потоці й завершує завислий Worker через terminate. Після constructor/postMessage/error/messageerror, startup timeout, watchdog, malformed response чи runtime fault допускається обмежений automatic restart. Він переносить **лише останній ще актуальний повний snapshot**, зберігаючи його requestId/promise до успіху або остаточної відмови. Нові запити можуть замінити його під час recovery. Старі active/pending не відтворюються. Ліміт не скидається через ready, успішний результат чи ручний restart; нескінченного automatic recovery немає.
+
+Після вичерпання спроб актуальна promise завершується `error`, Worker прибирається, нові submit дають `recovery-required`. Явний `restart()` завершує незавершену роботу як `restarted`, прибирає сесію/попередній snapshot і знімає цей error latch. Потім власник викликає submit із поточними source/versions. Ручний restart/cancel не витрачає додаткової automatic спроби, але й не поновлює вичерпаний бюджет. `dispose()` ідемпотентний, завершує promises як `disposed`, прибирає timers/listeners/Worker/підписки й блокує також queued recovery та пізні callbacks. Submit після dispose завершується `disposed` без створення Worker.
+
+Браузерні timers залежать від доступності головного потоку й throttling; 2000 мс не є обіцянкою точного wall-clock дедлайну. Копіювання й валідація повідомлень теж мають вартість. Запобіжники не доводять бюджети PERF чи закриття O-04. Серверний контракт не змінений; немає залежності від SharedArrayBuffer, COOP/COEP чи обчислень на сервері. Нова UI-інтеграція, графіки й окрема analysis lane належать наступним ID.
+
+Семантика module Worker/terminate перевірена 14.10.2026 за [HTML Standard](https://html.spec.whatwg.org/multipage/workers.html#dom-worker-terminate); clone-передача й event loop — [Worker.postMessage](https://developer.mozilla.org/en-US/docs/Web/API/Worker/postMessage), статичний URL та `{ type: 'module' }` — [Vite Workers](https://vite.dev/guide/features.html#web-workers).
+## Перевірки
+
+- [scheduler.test.ts](../../test/unit/scheduler.test.ts): typed guards, bounds, незалежні числа, переходи, повне завершення promises, усі metadata, повторні ready/response, injected constructor/postMessage/error/messageerror, startup/watchdog, обмежений replay, recovery, reentrant observers і cleanup. Fake timers перевіряють, що stale ready/response не вимикають watchdog і dispose не запускає queued restart.
+- [scheduler.check.mjs](../../test/browser/scheduler.check.mjs): production Vite build окремого [fixture](../../test/browser/scheduler-fixture/index.html) у `/tmp`, через спільний `createToolServer`. Default factory запускає справжній module Worker з продуктовим API E2.4 без DOM. Adversarial fixture змінює доставку **справжніх** результатів, навмисно зависає в синхронному нескінченному циклі або дає startup/error/malformed failure. Старі callbacks відтворюються з реально отриманих browser events; математичні числа не підміняються.
+- Перевіряються burst 100 запитів/один pending, `11 → 14`, epoch, delayed/duplicate, cancel, bounded restart, main-thread click/rAF під час hang, local domain/outer diagnostics, retry після справжньої HTTP-відмови, dispose та 10 повторних lifecycle. Після cleanup перевіряються і listener/terminate облік, і фактичне закриття native browser targets. Це перевірка lifecycle, не вимір усієї пам'яті чи P1–P5.
+
+```sh
+node --test tools/neural-network-lab/test/unit/scheduler.test.ts
+NNLAB_ARTIFACTS=/tmp/nnlab-e2.5 node --test tools/neural-network-lab/test/browser/scheduler.check.mjs
+```
+
+Фактичні результати, середовище й review status — у [README тулу](../../README.md#інтерактивний-worker-e25). Fixture/test hooks не входять у штатний `dist` і не видаються продуктовим сервером.

@@ -1,9 +1,13 @@
 import { createEngineAdapter, validateRealAst } from '../math/engine-adapter.ts';
 import { createRealRuntime } from '../math/runtime.ts';
-import { checkTime, guarded, MathFailure, REAL_CONSTANTS, REAL_LIMITS, REAL_OPERATORS, resolveLimits } from '../math/contract.ts';
+import { checkTime, guarded, MathFailure, REAL_CONSTANTS, REAL_OPERATORS, resolveLimits } from '../math/contract.ts';
 import type { Diagnostic, DiagnosticCode, Limits, RealAst, RealNumberLiteral, RealOperator, Result } from '../math/contract.ts';
 import { normalizeSymbol } from '../math/symbols.ts';
 import { prepareRealSource } from './syntax/real-source.ts';
+import { DOCUMENT_LIMITS } from './limits.ts';
+import type { DocumentBudget } from './limits.ts';
+export { DOCUMENT_LIMITS } from './limits.ts';
+export type { DocumentLimits, DocumentBudget } from './limits.ts';
 
 export interface CalculatorRow { readonly id: string; readonly source: string }
 export type CalculatorAst = number | string | RealNumberLiteral
@@ -33,23 +37,6 @@ export interface CalculatorDocument {
   readonly rows: readonly EvaluatedRow[];
   readonly symbols: readonly { readonly symbol: string; readonly kind: 'variable' | 'function' | 'conflict'; readonly rowIds: readonly string[] }[];
 }
-export interface DocumentLimits {
-  readonly maxRows: number;
-  readonly maxTotalSourceLength: number;
-  readonly maxTotalNodes: number;
-  readonly maxDependencies: number;
-  readonly maxExpansionNodes: number;
-  readonly maxFunctionCalls: number;
-  readonly maxParameters: number;
-  readonly maxDocumentTimeMs: number;
-}
-export const DOCUMENT_LIMITS: DocumentLimits = Object.freeze({
-  maxRows: 1000, maxTotalSourceLength: 200_000, maxTotalNodes: 100_000,
-  maxDependencies: 10_000, maxExpansionNodes: REAL_LIMITS.maxNodes, maxFunctionCalls: 1000,
-  maxParameters: 32, maxDocumentTimeMs: 5000,
-});
-export type DocumentBudget = Partial<Limits & typeof DOCUMENT_LIMITS>;
-
 class CalculatorFailure extends Error {
   readonly diagnostic: CalculatorDiagnostic;
   constructor(diagnostic: CalculatorDiagnostic) { super(diagnostic.message); this.diagnostic = diagnostic; }

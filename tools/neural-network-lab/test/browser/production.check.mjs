@@ -110,7 +110,7 @@ test('production React і module Worker через createToolServer', { timeout:
   });
 
   await t.test('відсутні ресурси та E0 не підміняються продуктовим HTML', async () => {
-    for (const path of ['/missing.js', '/assets/missing.worker.js', '/missing-page', '/experiments/e0/index.html', '/test/browser/fixture/index.html']) {
+    for (const path of ['/missing.js', '/assets/missing.worker.js', '/missing-page', '/experiments/e0/index.html', '/test/browser/fixture/index.html', '/test/browser/scheduler-fixture/index.html']) {
       const response = await fetch(origin + path);
       assert.equal(response.status, 404, path);
       assert.match(response.headers.get('content-type'), /^text\/plain/);

@@ -4,6 +4,6 @@
     "lib": ["ES2022", "WebWorker"],
     "types": []
   },
-  "include": ["src/workers/*.worker.ts", "src/workers/protocol.ts", "src/math/*.ts", "src/calculator/dependencies.ts", "src/calculator/syntax/*.ts"],
+  "include": ["src/workers/*.worker.ts", "src/workers/protocol.ts", "src/math/*.ts", "src/calculator/dependencies.ts", "src/calculator/syntax/*.ts", "test/browser/scheduler-fixture/*.worker.ts"],
   "exclude": []
 }

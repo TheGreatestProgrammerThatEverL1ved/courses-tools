@@ -24,7 +24,9 @@ export const REAL_OPERATORS = Object.freeze({
 } as const);
 export type RealOperator = keyof typeof REAL_OPERATORS;
 export interface RealNumberLiteral { readonly num: string }
-export type RealAst = number | RealNumberLiteral | string | readonly [RealOperator | 'Delimiter', ...RealAst[]];
+// WithArguments is an internal composition node: check every argument, then
+// return the body. It has no source syntax and is never sent to CE.
+export type RealAst = number | RealNumberLiteral | string | readonly [RealOperator | 'Delimiter' | 'WithArguments', ...RealAst[]];
 
 /** Plain immutable data: can cross a Worker boundary with structuredClone. */
 export interface RealExpression {

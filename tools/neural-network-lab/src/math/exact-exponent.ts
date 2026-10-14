@@ -114,6 +114,8 @@ export function createExponentProof(limits: Limits, deadline: number) {
     if (typeof node === 'string') return Object.hasOwn(REAL_CONSTANTS, node) ? undefined : decimal(String(scope.get(node)!));
     if (!Array.isArray(node)) return decimal((node as { num: string }).num);
     const [operator, ...args] = node;
+    // Numeric traversal already checked all arguments; provenance is the body.
+    if (operator === 'WithArguments') return walk(args[args.length - 1], scope);
     // The numeric walk already checked both original operands and divisors.
     if ((operator === 'Subtract' || operator === 'Divide') && same(args[0], args[1])) {
       return fraction(operator === 'Subtract' ? 0n : 1n, 1n);

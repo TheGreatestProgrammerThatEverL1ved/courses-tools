@@ -54,6 +54,7 @@ export function createRealRuntime() {
         const [operator, ...args] = node;
         const values = args.map((arg, i) => walk(arg, [...path, i + 1]));
         if (operator === 'Delimiter') return values[0];
+        if (operator === 'WithArguments') return values[values.length - 1];
         const [a, b] = values;
         const domain = (reason: string, message: string) => fail('domain-error', message, { path, operator, reason });
         if (operator === 'Divide' && b === 0) domain('divide-by-zero', 'Ділення на нуль.');

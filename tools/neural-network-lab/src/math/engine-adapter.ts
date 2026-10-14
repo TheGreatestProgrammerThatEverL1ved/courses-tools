@@ -101,7 +101,8 @@ export function validateRealAst(raw: unknown, limits: Limits, deadline: number):
     }
     // InvisibleOperator is raw CE's scalar juxtaposition, not a user function.
     const operator = original === 'InvisibleOperator' ? 'Multiply' : original;
-    const arity = operator === 'Delimiter' ? [1, 1] : Object.hasOwn(REAL_OPERATORS, operator)
+    const arity = operator === 'WithArguments' ? [1, limits.maxNodes]
+      : operator === 'Delimiter' ? [1, 1] : Object.hasOwn(REAL_OPERATORS, operator)
       ? REAL_OPERATORS[operator as RealOperator] : undefined;
     if (!arity) fail('unsupported-node', 'Цей вузол не підтримується E2.3.', { path, operator: original });
     if (node.length - 1 < arity[0] || node.length - 1 > arity[1]) {
@@ -131,6 +132,31 @@ export function createEngineAdapter() {
   const engine = new ComputeEngine({ precision: 'machine', tolerance: 0 });
   engine.iterationLimit = 1024;
   engine.recursionLimit = 128;
+
+  /** Internal row parser. It returns inert raw data for E2.4's own whitelist;
+   * neither declarations nor input callbacks are installed in the CE scope.
+   * The host supplies data-only scalar identities; other allowed heads retain
+   * call syntax, so the document classifier can diagnose unknown applications.
+   */
+  function parseRow(source: string, scalarSymbols: ReadonlySet<string>, budget: Partial<Limits> = {}) {
+    return guarded(() => {
+      const limits = resolveLimits(budget);
+      const deadline = performance.now() + limits.maxTimeMs;
+      const latex = prepareRealSource(source, limits, deadline);
+      const raw = engine.withTimeLimit({ ms: limits.maxTimeMs, label: 'nnlab:row-parse' }, () =>
+        engine.parse(latex, { form: 'raw', preserveLatex: true,
+          resolveSymbol: name => {
+            const symbol = normalizeSymbol(name);
+            return symbol ? { type: scalarSymbols.has(symbol) ? 'real' : 'function' } : undefined;
+          },
+        }));
+      checkTime(deadline);
+      if (!raw) fail('syntax-error', 'Порожній вираз.');
+      const rawAst = fromEngineRaw(raw, limits, deadline);
+      checkTime(deadline);
+      return { source, rawAst };
+    });
+  }
 
   function parse(source: string, budget: Partial<Limits> = {}): Result<RealExpression> {
     return guarded(() => {
@@ -181,5 +207,5 @@ export function createEngineAdapter() {
     if (!Number.isFinite(result.re)) fail('nonfinite-result', 'Результат не є скінченним числом.', { operator });
     return result.re;
   }
-  return Object.freeze({ parse, operation });
+  return Object.freeze({ parse, parseRow, operation });
 }

@@ -62,15 +62,24 @@ test('E2.7b: 1/x та зміщений off-grid полюс не отримуют
 });
 
 test('E2.7b: sqrt domain і дірки скорочуваних дробів збережені off-grid', async () => {
-  const root = await sample('\\sqrt{x}');
-  assert.ok(root.segments.every(s => s.every(([x]) => x >= 0)));
-  error(root, view, Math.sqrt); valid(root, view);
+  for (const v of views) {
+    const root = await sample('\\sqrt{x}', v);
+    assert.ok(root.segments.every(s => s.every(([x]) => x >= 0)));
+    error(root, v, Math.sqrt); valid(root, v);
+  }
   const invalid = await sample('\\sqrt{-1}');
   assert.deepEqual(invalid.segments, []);
   assert.ok(invalid.diagnostics.some(d => d.code === 'domain-error' && d.reason === 'sqrt-negative'));
-  for (const c of [0, 0.123456789]) for (const source of [`(x-${c})/(x-${c})`, `(x^2-${c}^2)/(x-${c})`, `0/(x-${c})`, `1/(x-${c})^2`]) {
-    const g = await sample(source);
-    noBridge(g, c); valid(g, view);
+  for (const v of views) for (const c of [0, 0.123456789]) {
+    const cases: [string, (x: number) => number][] = [
+      [`(x-${c})/(x-${c})`, () => 1], [`(x^2-${c}^2)/(x-${c})`, x => x + c],
+      [`0/(x-${c})`, () => 0], [`1/(x-${c})^2`, x => 1 / ((x - c) * (x - c))],
+    ];
+    for (const [source, expected] of cases) {
+      const g = await sample(source, v);
+      noBridge(g, c); valid(g, v);
+      if (g.segments.length) error(g, v, expected);
+    }
   }
 });
 

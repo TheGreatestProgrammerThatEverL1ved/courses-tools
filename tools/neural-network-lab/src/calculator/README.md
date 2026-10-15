@@ -63,7 +63,7 @@ Calculator AST отримав лише три унарні heads `identity`/`sig
 <a id="explicit-curve-e27a"></a>
 ## Підготовка явної кривої E2.7a
 
-**Реалізовано, очікує review.** Той самий `createCalculatorRuntime()` надає два додаткові методи:
+**E2.7a пройшов зовнішнє review за повідомленням користувача для `ad80ec8`.** Той самий `createCalculatorRuntime()` надає два додаткові методи:
 
 ```ts
 const prepared = calculator.prepareExplicitCurve(
@@ -105,7 +105,7 @@ E2.7a не розв’язує рівняння алгебраїчно: `x=2`, `
 
 Підготовка використовує `DocumentBudget` E2.4, включно з source/token, AST/depth, графом, розгортанням і викликами функцій; parsing/resolution/expansion ділять часовий бюджет рядка. Point evaluation має свіжий бюджет real runtime із захопленими `limits`; додатковий `Partial<Limits>` може лише зменшити ефективні ліміти. Більший за захоплений, але допустимий глобально override не підвищує бюджет. Ліміти prep та однієї точки не є сумарним бюджетом майбутнього sampler; загальні бюджети геометрії/порцій належать E2.7b. Часові gates кооперативні, без окремого watchdog.
 
-[Тести](../../test/unit/explicit-curve.test.ts) використовують незалежні числові/domain очікування з допуском `1e-10 * (1 + abs(expected))`, прямі перевірки ID/source/графа й усіх вкладених frozen даних. Перевірено переставлення, lexical shadowing, зміни/видалення/виправлення, exact provenance, вузький sigmoid, бюджети, відсутність повторного parser та витоку bindings. [Node Worker fixture](../../test/unit/fixtures/explicit-curve.worker.mjs) приймає підготовлені дані, обчислює кілька x без DOM і перевіряє domain/recovery. Це доказ переносності, а не новий продуктовий Worker-протокол. Sampler, renderer, UI та viewport не входять до E2.7a. [Фактичні результати](../../README.md#явні-криві-e27a).
+[Тести](../../test/unit/explicit-curve.test.ts) використовують незалежні числові/domain очікування з допуском `1e-10 * (1 + abs(expected))`, прямі перевірки ID/source/графа й усіх вкладених frozen даних. Перевірено переставлення, lexical shadowing, зміни/видалення/виправлення, exact provenance, вузький sigmoid, бюджети, відсутність повторного parser та витоку bindings. [Node Worker fixture](../../test/unit/fixtures/explicit-curve.worker.mjs) приймає підготовлені дані, обчислює кілька x без DOM і перевіряє domain/recovery. Це доказ переносності, а не новий продуктовий Worker-протокол. Sampler і Worker-геометрія додані окремо в [E2.7b](../plot/sampling/README.md). Renderer, UI та viewport controls не входять до E2.7a/b. [Фактичні результати](../../README.md#явні-криві-e27a).
 ## Діагностики
 
 | Код | Значення та контекст |

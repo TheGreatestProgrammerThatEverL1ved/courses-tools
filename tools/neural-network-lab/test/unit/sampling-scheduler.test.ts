@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createComputationScheduler } from '../../src/workers/scheduler.ts';
+import { createSnapshotEvaluator } from '../../src/workers/evaluate.ts';
+import type { ComputeInput, ComputeRequest, ComputeSnapshot } from '../../src/workers/protocol.ts';
+
+const versions = { documentEpoch: 1, mathRevision: 0, inputRevision: 0, viewportRevision: 0 };
+const snapshot: ComputeSnapshot = { rows: [], plot: { curves: [{ id: 'c', source: 'x^2' }],
+  viewport: { xMin: -1, xMax: 1, yMin: -1, yMax: 2, width: 100, height: 100 } } };
+class WorkerStub extends EventTarget {
+  messages: ComputeInput[] = [];
+  terminations = 0;
+  postMessage(value: ComputeInput) { this.messages.push(structuredClone(value)); }
+  terminate() { this.terminations++; }
+  reply(value: unknown) { this.dispatchEvent(new MessageEvent('message', { data: structuredClone(value) })); }
+  ready() { this.reply({ ...this.messages[0], type: 'ready' }); }
+  get requests() { return this.messages.filter((m): m is ComputeRequest => m.type === 'evaluate'); }
+}
+async function response(request: ComputeRequest) {
+  const { snapshot, type: _type, ...metadata } = request;
+  return { type: 'result', ...metadata, ...await createSnapshotEvaluator()(snapshot, () => false) };
+}
+
+test('E2.7b scheduler: matching geometry + scalar publication immutable та атомарна; stale session/revisions відхилені', async t => {
+  const worker = new WorkerStub();
+  const scheduler = createComputationScheduler({ createWorker: () => worker }); t.after(() => scheduler.dispose());
+  const ticket = scheduler.submit(snapshot, versions); worker.ready();
+  const result = await response(worker.requests[0]);
+  for (const patch of [{ sessionId: 'old' }, { requestId: 'old' }, { documentEpoch: 2 }, { mathRevision: 2 }, { inputRevision: 2 }, { viewportRevision: 2 }]) {
+    worker.reply({ ...result, ...patch }); assert.equal(scheduler.getSnapshot().phase, 'waiting');
+  }
+  worker.reply(result);
+  const done = await ticket.completion;
+  assert.equal(done.status, 'current');
+  if (done.status !== 'current') return;
+  assert.ok(done.publication.geometry);
+  const points = done.publication.geometry.curves[0].result;
+  assert.ok(points.ok); assert.ok(Object.isFrozen(points.value.segments[0][0]));
+  const first = structuredClone(done.publication);
+  const second = scheduler.submit({ ...snapshot, plot: { ...snapshot.plot!, curves: [{ id: 'c', source: '2x+1' }] } }, { ...versions, mathRevision: 1 });
+  worker.reply(await response(worker.requests[1])); await second.completion;
+  assert.deepEqual(done.publication, first);
+});
+
+test('E2.7b scheduler: missing/mismatched geometry й бюджет не стають current', async () => {
+  for (const mutate of [
+    (r: any) => { delete r.geometry; },
+    (r: any) => { r.geometry.curves[0].source = 'x+1'; },
+    (r: any) => { r.geometry.limits.maxVertices--; },
+    (r: any) => { r.geometry.curves[0].result.value.stats.vertices++; },
+  ]) {
+    const worker = new WorkerStub();
+    const scheduler = createComputationScheduler({ createWorker: () => worker, maxAutomaticRestarts: 0 });
+    try {
+      const ticket = scheduler.submit(snapshot, versions); worker.ready();
+      const result = await response(worker.requests[0]); mutate(result); worker.reply(result);
+      const done = await ticket.completion;
+      assert.equal(done.status, 'error');
+      if (done.status === 'error') assert.equal(done.failure.code, 'malformed-response');
+      assert.equal(scheduler.getSnapshot().phase, 'error');
+    } finally { scheduler.dispose(); }
+  }
+});
+
+test('E2.7b scheduler: лише один cooperative cancel; ack звільняє slot, current ack відхилено', async t => {
+  const worker = new WorkerStub();
+  const scheduler = createComputationScheduler({ createWorker: () => worker, maxAutomaticRestarts: 0 }); t.after(() => scheduler.dispose());
+  const old = scheduler.submit(snapshot, versions); worker.ready();
+  const next = Array.from({ length: 20 }, (_, i) => scheduler.submit(snapshot, { ...versions, mathRevision: i + 1 }));
+  assert.equal(worker.messages.filter(m => m.type === 'cancel').length, 1);
+  assert.equal((await old.completion).status, 'superseded');
+  const { snapshot: _snapshot, type: _type, ...metadata } = worker.requests[0];
+  worker.reply({ type: 'cancelled', ...metadata });
+  assert.equal(worker.requests.length, 2);
+  for (const ticket of next.slice(0, -1)) assert.equal((await ticket.completion).status, 'superseded');
+  const { snapshot: _next, type: _kind, ...current } = worker.requests[1];
+  worker.reply({ type: 'cancelled', ...current });
+  const done = await next.at(-1)!.completion;
+  assert.equal(done.status, 'error');
+  if (done.status === 'error') assert.equal(done.failure.code, 'malformed-response');
+});

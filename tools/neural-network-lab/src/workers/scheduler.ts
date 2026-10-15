@@ -2,9 +2,11 @@ import {
   COMPUTE_PROTOCOL_VERSION, freezeWire, isComputeResponse, isComputeSnapshot,
   isDocumentVersions, isWireData, sameComputation,
 } from './protocol.ts';
-import type { ComputationMetadata, ComputeRequest, ComputeSnapshot, DocumentVersions } from './protocol.ts';
+import type { ComputationMetadata, ComputeRequest, ComputeSnapshot, DocumentVersions, PlotGeometry } from './protocol.ts';
 import type { CalculatorDocument, CalculatorResult } from '../calculator/dependencies.ts';
 import type { ProbeWorker } from './readiness.ts';
+import { samplingLimits } from '../plot/sampling/contract.ts';
+import type { PlotViewport, SamplingLimits } from '../plot/sampling/contract.ts';
 
 export type SchedulerFailureCode = 'invalid-request' | 'constructor' | 'post-message' | 'worker-error'
   | 'message-error' | 'startup-timeout' | 'watchdog' | 'malformed-response' | 'runtime-error' | 'recovery-required';
@@ -13,6 +15,7 @@ export interface ComputationPublication {
   readonly metadata: ComputationMetadata;
   readonly sessionId: string;
   readonly result: CalculatorResult<CalculatorDocument>;
+  readonly geometry?: PlotGeometry;
 }
 export type Completion = Readonly<{ status: 'current'; publication: ComputationPublication }>
   | Readonly<{ status: 'superseded' | 'cancelled' | 'restarted' | 'disposed'; metadata: ComputationMetadata }>
@@ -34,6 +37,7 @@ interface Job {
   metadata: ComputationMetadata;
   snapshot?: ComputeSnapshot;
   settled: boolean;
+  cancelRequested?: boolean;
   resolve: (completion: Completion) => void;
 }
 interface Session { id: string; worker: ProbeWorker; ready: boolean; cleanup: () => void }
@@ -151,15 +155,26 @@ export function createComputationScheduler(options: SchedulerOptions = {}) {
         }
         // Check identity BEFORE touching the slot/watchdog, including duplicate/out-of-order replies.
         if (!current.ready || !active || !sameComputation(active.metadata, data)) return;
+        if (data.type === 'cancelled') {
+          if (active === target && !active.settled) { fail('malformed-response'); return; }
+          clearTimeout(timer); timer = undefined; active = undefined; dispatch(); return;
+        }
         if (data.result.ok && (data.result.value.rows.length !== active.snapshot!.rows.length
           || data.result.value.rows.some((row, index) => row.id !== active!.snapshot!.rows[index].id
             || row.source !== active!.snapshot!.rows[index].source))) { fail('malformed-response'); return; }
+        const plot = active.snapshot!.plot;
+        if (plot ? !data.geometry || (Object.keys(plot.viewport) as (keyof PlotViewport)[]).some(key => data.geometry!.viewport[key] !== plot.viewport[key])
+          || (Object.keys(data.geometry.limits) as (keyof SamplingLimits)[]).some(key => data.geometry!.limits[key] !== samplingLimits(plot.budget)[key])
+          || data.geometry.curves.length !== plot.curves.length || data.geometry.curves.some((curve, index) =>
+            curve.id !== plot.curves[index].id || curve.source !== plot.curves[index].source)
+          : data.geometry !== undefined) { fail('malformed-response'); return; }
         clearTimeout(timer);
         timer = undefined;
         const done = active;
         active = undefined;
         if (done === target && !done.settled) {
-          const publication = freezeWire({ metadata: done.metadata, sessionId: id, result: data.result });
+          const publication = freezeWire({ metadata: done.metadata, sessionId: id, result: data.result,
+            ...(data.geometry ? { geometry: data.geometry } : {}) });
           previous = publication;
           target = undefined;
           settle(done, { status: 'current', publication });
@@ -214,6 +229,13 @@ export function createComputationScheduler(options: SchedulerOptions = {}) {
       target = pending = job;
       if (previous?.metadata.documentEpoch !== metadata.documentEpoch) previous = undefined;
       publish({ phase: 'waiting', metadata, previous });
+      // Cooperative supersession frees a yielding sampler without restarting
+      // its Worker. Explicit cancel still uses terminate for hard interruption.
+      if (active?.snapshot?.plot && session?.ready && !active.cancelRequested) {
+        active.cancelRequested = true;
+        try { session.worker.postMessage({ type: 'cancel', sessionId: session.id, ...active.metadata }); }
+        catch { fail('post-message'); }
+      }
       dispatch();
       start();
     }

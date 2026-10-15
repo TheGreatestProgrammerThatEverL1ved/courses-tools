@@ -1,4 +1,4 @@
-# Інтерактивні обчислення E2.5
+# Інтерактивні обчислення та геометрія
 
 [scheduler.ts](scheduler.ts) керує одним browser module [compute.worker.ts](compute.worker.ts), який виконує [API E2.4](../calculator/README.md). Парсинг, граф залежностей і математика працюють у Worker. У головному потоці — обмежена перевірка/копіювання повідомлень, черга, таймери та публікація snapshot. API незалежний від React і ще не підключений до редактора; readiness/error/retry оболонки E1.1 збережено окремо.
 
@@ -72,6 +72,38 @@ Protocol fault означає пошкоджену сесію; runtime fault н�
 Wire gate відхиляє accessors, cycles, сторонні prototypes, sparse arrays, функції, nonfinite числа, невідомі поля повідомлень, невалідні типи діагностик/AST/значень та неправильні бюджети. Допустиме повторне посилання на дані без циклу. Повідомлення має максимум **400 000 відвіданих значень**, **2 000 000 UTF-16 units рядків і назв полів**, глибину **160**. Додатково діють `maxRows=1000` і сумарний source **200 000 units** E2.4. Перевищення не обрізає математичний результат: вхід дає `invalid-request`, надмірна/некоректна відповідь runtime — контрольовану runtime-відмову задачі. Public uncloneable/proxy input теж дає контрольований `invalid-request`; валідний наступний submit може виправити такий вхід. При невалідних metadata outcome використовує нульові версії з власним requestId, а не публікує їх як результат.
 
 E2.6 додає до calculator AST лише унарні `identity`/`sigmoid`/`relu`; [реєстр і числові межі](../math/README.md#activations-e26). Обидва guards результату перевіряють ці heads та їхню точну арність; решта whitelist і wire-ліміти збережені. Формат повідомлень і protocol version 1 не змінені. [Браузерний сценарій E2.6](../../test/browser/activations.check.mjs) передає source після MathLive keyboard/copy/paste/remount у той самий default compute Worker, отримує числа/локальні діагностики й перевіряє відновлення після помилки. Scheduler, readiness/retry та серверний контракт не змінені.
+<a id="sampling-e27b"></a>
+## Геометрія E2.7b
+
+**Реалізовано, очікує review.** `ComputeSnapshot` додатково приймає необов’язкове `plot: { curves: [{id,source}], viewport, budget? }`. `rows` зберігає формат E2.4 й надає контекст визначень. Від 1 до 8 кривих мають різні ID; сумарний source рядків і кривих обмежений 200 000 units. [Viewport, алгоритм і бюджети sampler](../plot/sampling/README.md) — основний контракт геометрії. Без `plot` scalar API працює як раніше.
+
+```ts
+const ticket = scheduler.submit({
+  rows: [{ id: 'a', source: 'a=2' }],
+  plot: {
+    curves: [{ id: 'curve', source: 'y=a*x^2' }],
+    viewport: { xMin: -2, xMax: 2, yMin: -2, yMax: 5, width: 800, height: 600 },
+    budget: { maxEvaluations: 10000 },
+  },
+}, versions);
+```
+
+[Worker evaluator](evaluate.ts) обробляє authoritative snapshot: scalar document, не більше однієї підготовки E2.7a на кожну криву, потім її sampler. Підготовка не повторюється для кожного x. Один meter охоплює всі криві та час calculator/preparation; локальна відмова однієї кривої не вилучає незалежних. Після завершення всього запиту `result`-повідомлення й publication мають необов’язкову `geometry: { viewport, limits, curves: [{id,source,result}] }`. Числа, геометрія, gaps, статистика, локальні діагностики й metadata публікуються атомарно. Проміжних frame/progress publication немає. Фінальний budget-exhausted результат явно позначений і не є повністю уточненою кривою.
+
+Protocol version 1 розширено додатковими полями та control-повідомленнями:
+
+```text
+cancel:    { type: 'cancel', sessionId, requestId, documentEpoch,
+             mathRevision, inputRevision, viewportRevision }
+cancelled: { type: 'cancelled', ті самі metadata }
+result:    { попередні поля, geometry? }
+```
+
+При supersession sampler scheduler надсилає не більше одного `cancel` на active задачу, залишаючи лише latest pending. Worker обробляє його між timer tasks, завершує стару роботу відповіддю `cancelled` без геометрії, і тоді scheduler звільняє active slot та передає latest snapshot. Ack перевіряється за session/requestId/усіма revisions до зміни slot/watchdog; ack для ще актуального запиту є protocol failure. Public `cancel()` зберігає hard terminate, як описано нижче; watchdog/recovery/dispose також не залежать від cooperative ack. Синхронний scalar API не намагається обробляти cancel усередині монолітного виклику.
+
+Guards перевіряють plain структуру, status, діагностики, finite coordinates, x-межі viewport, strict ordering, повне покриття viewport сегментами/gaps без перетинів, точний vertices count і сумарні evaluations/vertices budgets. Scheduler додатково звіряє viewport, captured limits, кількість кривих і їхні ID/source із active request. Відсутня/підмінена геометрія не стає current. Wire-обмеження E2.5 доповнено консервативним обліком вузлів/рядків і **8 000 000 логічних JSON UTF-16 bytes** на повідомлення (`2 * JSON.stringify(message).length`); геометрія має окремий cap 2 000 000 bytes. Oversize/malformed input дає `invalid-request`, неприпустимий runtime payload — контрольовану runtime failure, без мовчазної передачі префікса.
+
+Координати є звичайними числовими масивами. Structured clone створює власну копію для отримувача; main thread глибоко заморожує publication. Typed arrays, ArrayBuffer і transfer lists у цьому розширенні не допускаються, тому повторна передача не detach чинний frame. Readiness/retry E1.1 та standalone scalar requests не змінені; renderer/plot UI ще немає. [Перевірки й обмеження E2.7b](../../README.md#семплювання-й-геометрія-e27b).
 ## Cancel, watchdog, recovery і dispose
 
 `cancel()` негайно завершує ще актуальні promises як `cancelled`, очищає slots/timer/listeners і викликає **`terminate()`**. Cancel-повідомлення не використовується як спосіб перервати синхронний API E2.4. Наступний submit створює новий Worker і передає повний snapshot.
@@ -90,7 +122,7 @@ Watchdog живе в головному потоці й завершує зав�
 
 Після вичерпання спроб актуальна promise завершується `error`, Worker прибирається, нові submit дають `recovery-required`. Явний `restart()` завершує незавершену роботу як `restarted`, прибирає сесію/попередній snapshot і знімає цей error latch. Потім власник викликає submit із поточними source/versions. Ручний restart/cancel не витрачає додаткової automatic спроби, але й не поновлює вичерпаний бюджет. `dispose()` ідемпотентний, завершує promises як `disposed`, прибирає timers/listeners/Worker/підписки й блокує також queued recovery та пізні callbacks. Submit після dispose завершується `disposed` без створення Worker.
 
-Браузерні timers залежать від доступності головного потоку й throttling; 2000 мс не є обіцянкою точного wall-clock дедлайну. Копіювання й валідація повідомлень теж мають вартість. Запобіжники не доводять бюджети PERF чи закриття O-04. Серверний контракт не змінений; немає залежності від SharedArrayBuffer, COOP/COEP чи обчислень на сервері. Нова UI-інтеграція, графіки й окрема analysis lane належать наступним ID.
+Браузерні timers залежать від доступності головного потоку й throttling; 2000 мс не є обіцянкою точного wall-clock дедлайну. Копіювання й валідація повідомлень теж мають вартість. Запобіжники не доводять бюджети PERF чи закриття O-04. Серверний контракт не змінений; немає залежності від SharedArrayBuffer, COOP/COEP чи обчислень на сервері. Семплювання числової геометрії додано в E2.7b вище; renderer, нова UI-інтеграція й окрема analysis lane належать наступним ID.
 
 Семантика module Worker/terminate перевірена 14.10.2026 за [HTML Standard](https://html.spec.whatwg.org/multipage/workers.html#dom-worker-terminate); clone-передача й event loop — [Worker.postMessage](https://developer.mozilla.org/en-US/docs/Web/API/Worker/postMessage), статичний URL та `{ type: 'module' }` — [Vite Workers](https://vite.dev/guide/features.html#web-workers).
 ## Перевірки

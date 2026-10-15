@@ -3,6 +3,8 @@ import { DOCUMENT_LIMITS } from '../calculator/limits.ts';
 import type { DocumentBudget } from '../calculator/limits.ts';
 import { REAL_LIMITS, REAL_OPERATORS } from '../math/contract.ts';
 import { ACTIVATIONS, isActivationName } from '../math/activations.ts';
+import { isViewport, PLOT_LIMITS, SAMPLING_LIMITS, SAMPLING_POLICY, samplingLimits } from '../plot/sampling/contract.ts';
+import type { PlotViewport, SampledCurve, SamplingBudget, SamplingLimits } from '../plot/sampling/contract.ts';
 
 // У E2.5 усі чотири версії перевіряються консервативно; часткових кешів немає.
 export type DocumentVersions = Readonly<{
@@ -25,17 +27,25 @@ export function isReadinessResponse(value: unknown, token: string): value is Rea
 }
 
 export const COMPUTE_PROTOCOL_VERSION = 1;
-export const WIRE_LIMITS = Object.freeze({ maxNodes: 400_000, maxStringUnits: 2_000_000, maxDepth: 160 });
-export interface ComputeSnapshot { readonly rows: readonly CalculatorRow[]; readonly budget?: DocumentBudget }
+export const WIRE_LIMITS = Object.freeze({ maxNodes: 400_000, maxStringUnits: 2_000_000, maxDepth: 160, maxBytes: 8_000_000 });
+export interface PlotSnapshot { readonly curves: readonly CalculatorRow[]; readonly viewport: PlotViewport; readonly budget?: SamplingBudget }
+export interface PlotGeometry {
+  readonly viewport: PlotViewport;
+  readonly limits: SamplingLimits;
+  readonly curves: readonly (CalculatorRow & { readonly result: CalculatorResult<SampledCurve> })[];
+}
+export interface ComputeSnapshot { readonly rows: readonly CalculatorRow[]; readonly budget?: DocumentBudget; readonly plot?: PlotSnapshot }
 export type ComputeInit = Readonly<{ type: 'init'; protocol: 1; sessionId: string }>;
 export type ComputeRequest = ComputationMetadata & Readonly<{
   type: 'evaluate'; sessionId: string; snapshot: ComputeSnapshot;
 }>;
-export type ComputeInput = ComputeInit | ComputeRequest;
+export type ComputeCancel = ComputationMetadata & Readonly<{ type: 'cancel'; sessionId: string }>;
+export type ComputeInput = ComputeInit | ComputeRequest | ComputeCancel;
 export type ComputeResponse = Readonly<{ type: 'ready'; protocol: 1; sessionId: string }>
   | (ComputationMetadata & Readonly<{
-    type: 'result'; sessionId: string; result: CalculatorResult<CalculatorDocument>;
+    type: 'result'; sessionId: string; result: CalculatorResult<CalculatorDocument>; geometry?: PlotGeometry;
   }>)
+  | (ComputationMetadata & Readonly<{ type: 'cancelled'; sessionId: string }>)
   | Readonly<{ type: 'fault'; sessionId: string; code: 'protocol-error' }>
   | (ComputationMetadata & Readonly<{ type: 'fault'; sessionId: string; code: 'runtime-error' }>);
 
@@ -58,13 +68,15 @@ export function isWireData(value: unknown): boolean {
 function checkWireData(value: unknown): boolean {
   const stack: { value: unknown; depth: number; exit?: boolean }[] = [{ value, depth: 0 }];
   const seen = new Set<object>();
-  let nodes = 0, units = 0;
+  let nodes = 0, units = 0, bytes = 0;
   while (stack.length) {
     const item = stack.pop()!;
     if (item.exit) { seen.delete(item.value as object); continue; }
     if (++nodes > WIRE_LIMITS.maxNodes || item.depth > WIRE_LIMITS.maxDepth) return false;
+    bytes += 64; // Conservative JSON/clone envelope, including finite Float64 spelling.
     if (typeof item.value === 'string') {
       units += item.value.length;
+      bytes += item.value.length * 2;
       if (units > WIRE_LIMITS.maxStringUnits) return false;
     } else if (typeof item.value === 'number') {
       if (!Number.isFinite(item.value)) return false;
@@ -85,12 +97,14 @@ function checkWireData(value: unknown): boolean {
         const descriptor = Object.getOwnPropertyDescriptor(item.value, name)!;
         if (!('value' in descriptor) || !descriptor.enumerable) return false;
         units += name.length;
+        bytes += name.length * 2;
         if (units > WIRE_LIMITS.maxStringUnits) return false;
         stack.push({ value: descriptor.value, depth: item.depth + 1 });
       }
     } else if (item.value !== null && item.value !== undefined && typeof item.value !== 'boolean') return false;
+    if (bytes > WIRE_LIMITS.maxBytes) return false;
   }
-  return true;
+  return (JSON.stringify(value)?.length ?? 0) * 2 <= WIRE_LIMITS.maxBytes;
 }
 
 export function isDocumentVersions(value: unknown): value is DocumentVersions {
@@ -107,7 +121,7 @@ export function sameComputation(left: ComputationMetadata, right: ComputationMet
 const metadataKeys = ['documentEpoch', 'mathRevision', 'inputRevision', 'viewportRevision', 'requestId'];
 
 export function isComputeSnapshot(value: unknown): value is ComputeSnapshot {
-  if (!isWireData(value) || !record(value) || !keys(value, ['rows'], ['budget'])
+  if (!isWireData(value) || !record(value) || !keys(value, ['rows'], ['budget', 'plot'])
     || !Array.isArray(value.rows) || value.rows.length > DOCUMENT_LIMITS.maxRows) return false;
   let length = 0;
   for (const row of value.rows) {
@@ -121,12 +135,24 @@ export function isComputeSnapshot(value: unknown): value is ComputeSnapshot {
     if (!Object.entries(value.budget).every(([key, limit]) => Object.hasOwn(limits, key)
       && counter(limit) && limit > 0 && limit <= limits[key])) return false;
   }
+  if (value.plot !== undefined) {
+    if (!record(value.plot) || !keys(value.plot, ['curves', 'viewport'], ['budget']) || !isViewport(value.plot.viewport)
+      || !Array.isArray(value.plot.curves) || value.plot.curves.length < 1 || value.plot.curves.length > PLOT_LIMITS.maxCurves) return false;
+    const ids = new Set<string>();
+    for (const curve of value.plot.curves) {
+      if (!record(curve) || !keys(curve, ['id', 'source']) || !token(curve.id) || !text(curve.source) || ids.has(curve.id)) return false;
+      ids.add(curve.id); length += curve.source.length;
+    }
+    if (length > DOCUMENT_LIMITS.maxTotalSourceLength) return false;
+    try { samplingLimits(value.plot.budget as SamplingBudget); } catch { return false; }
+  }
   return true;
 }
 
 export function isComputeInput(value: unknown): value is ComputeInput {
   if (!isWireData(value) || !record(value) || !token(value.sessionId)) return false;
   if (value.type === 'init') return keys(value, ['type', 'protocol', 'sessionId']) && value.protocol === COMPUTE_PROTOCOL_VERSION;
+  if (value.type === 'cancel') return keys(value, ['type', 'sessionId', ...metadataKeys]) && isComputationMetadata(value);
   return value.type === 'evaluate' && keys(value, ['type', 'sessionId', 'snapshot', ...metadataKeys])
     && isComputeSnapshot(value.snapshot) && isComputationMetadata(value);
 }
@@ -177,14 +203,70 @@ function calculatorDocument(value: unknown): boolean {
       && ['variable', 'function', 'conflict'].includes(symbol.kind as string) && strings(symbol.rowIds));
 }
 
+export function isPlotGeometry(value: unknown): value is PlotGeometry {
+  if (!isWireData(value) || !record(value) || !keys(value, ['viewport', 'limits', 'curves']) || !isViewport(value.viewport)
+    || !record(value.limits) || Object.keys(value.limits).length !== Object.keys(SAMPLING_LIMITS).length
+    || !Array.isArray(value.curves) || value.curves.length < 1 || value.curves.length > PLOT_LIMITS.maxCurves) return false;
+  let limits: SamplingLimits;
+  try { limits = samplingLimits(value.limits); } catch { return false; }
+  const viewport = value.viewport;
+  let totalEvaluations = 0, totalVertices = 0;
+  const sampled = (sample: unknown): boolean => {
+    if (!record(sample) || !keys(sample, ['status', 'segments', 'gaps', 'diagnostics', 'stats', 'tolerancePx'])
+      || !['sampled', 'unresolved', 'budget-exhausted'].includes(sample.status as string)
+      || sample.tolerancePx !== SAMPLING_POLICY.tolerancePx || !record(sample.stats)
+      || !keys(sample.stats, ['evaluations', 'vertices', 'depth', 'yields', 'elapsedMs'])
+      || !['evaluations', 'vertices', 'depth', 'yields'].every(key => counter((sample.stats as Record<string, unknown>)[key]))
+      || typeof sample.stats.elapsedMs !== 'number' || !Number.isFinite(sample.stats.elapsedMs) || sample.stats.elapsedMs < 0
+      || (sample.stats.depth as number) > limits.maxDepth
+      || !Array.isArray(sample.segments) || !Array.isArray(sample.gaps) || sample.gaps.length > limits.maxIntervals + 1
+      || !Array.isArray(sample.diagnostics) || sample.diagnostics.length > 8 || !sample.diagnostics.every(diagnostic)) return false;
+    let vertices = 0, lastX = -Infinity;
+    const edges: [number, number][] = [];
+    for (const segment of sample.segments) {
+      if (!Array.isArray(segment) || segment.length < 2) return false;
+      let x = -Infinity;
+      for (const point of segment) {
+        if (!Array.isArray(point) || point.length !== 2 || !point.every(v => typeof v === 'number' && Number.isFinite(v))
+          || point[0] < viewport.xMin || point[0] > viewport.xMax || point[0] <= x) return false;
+        x = point[0]; vertices++;
+      }
+      if (segment[0][0] < lastX) return false;
+      lastX = x; edges.push([segment[0][0], x]);
+    }
+    let gapX = viewport.xMin;
+    for (const gap of sample.gaps) {
+      if (!record(gap) || !keys(gap, ['xMin', 'xMax', 'reason']) || typeof gap.xMin !== 'number' || typeof gap.xMax !== 'number'
+        || gap.xMin < gapX || gap.xMax <= gap.xMin || gap.xMax > viewport.xMax
+        || !['domain', 'offscreen', 'unresolved', 'depth', 'evaluations', 'vertices', 'time', 'intervals', 'message'].includes(gap.reason as string)) return false;
+      gapX = gap.xMax;
+    }
+    const coverage = [...edges, ...sample.gaps.map(g => [g.xMin as number, g.xMax as number])].sort((a, b) => a[0] - b[0]);
+    let cursor = viewport.xMin;
+    for (const [a, b] of coverage) { if (a !== cursor) return false; cursor = b; }
+    if (cursor !== viewport.xMax) return false;
+    if (sample.status === 'sampled' && sample.gaps.some(gap => gap.reason !== 'domain' && gap.reason !== 'offscreen')) return false;
+    if (sample.status !== 'sampled' && sample.gaps.length === 0) return false;
+    totalEvaluations += sample.stats.evaluations as number; totalVertices += vertices;
+    return vertices === sample.stats.vertices && totalEvaluations <= limits.maxEvaluations && totalVertices <= limits.maxVertices;
+  };
+  if (!value.curves.every(curve => record(curve) && keys(curve, ['id', 'source', 'result']) && token(curve.id) && text(curve.source)
+    && result(curve.result, sampled))) return false;
+  if (new Set(value.curves.map(curve => curve.id)).size !== value.curves.length
+    || value.curves.reduce((n, curve) => n + curve.source.length, 0) > DOCUMENT_LIMITS.maxTotalSourceLength) return false;
+  return JSON.stringify(value).length * 2 <= PLOT_LIMITS.maxGeometryBytes;
+}
+
 export function isComputeResponse(value: unknown): value is ComputeResponse {
   if (!isWireData(value) || !record(value) || !token(value.sessionId)) return false;
   if (value.type === 'ready') return keys(value, ['type', 'protocol', 'sessionId']) && value.protocol === COMPUTE_PROTOCOL_VERSION;
+  if (value.type === 'cancelled') return keys(value, ['type', 'sessionId', ...metadataKeys]) && isComputationMetadata(value);
   if (value.type === 'fault') return value.code === 'protocol-error'
     ? keys(value, ['type', 'sessionId', 'code'])
     : value.code === 'runtime-error' && keys(value, ['type', 'sessionId', 'code', ...metadataKeys]) && isComputationMetadata(value);
-  return value.type === 'result' && keys(value, ['type', 'sessionId', 'result', ...metadataKeys])
-    && result(value.result, calculatorDocument) && isComputationMetadata(value);
+  return value.type === 'result' && keys(value, ['type', 'sessionId', 'result', ...metadataKeys], ['geometry'])
+    && result(value.result, calculatorDocument)
+    && (value.geometry === undefined || isPlotGeometry(value.geometry)) && isComputationMetadata(value);
 }
 
 /** structuredClone removes freeze; restore immutable atomic publications on the main thread. */

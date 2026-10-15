@@ -1,12 +1,13 @@
-import { createCalculatorRuntime } from '../calculator/dependencies.ts';
-import { COMPUTE_PROTOCOL_VERSION, isComputeInput, isComputeResponse } from './protocol.ts';
-import type { ComputeResponse } from './protocol.ts';
+import { createSnapshotEvaluator } from './evaluate.ts';
+import { COMPUTE_PROTOCOL_VERSION, isComputeInput, isComputeResponse, sameComputation } from './protocol.ts';
+import type { ComputeRequest, ComputeResponse } from './protocol.ts';
 
 const scope = self as DedicatedWorkerGlobalScope;
-const calculator = createCalculatorRuntime();
+const evaluate = createSnapshotEvaluator();
 let sessionId: string | undefined;
+let active: { request: ComputeRequest; cancelled: boolean } | undefined;
 
-scope.addEventListener('message', (event: MessageEvent<unknown>) => {
+scope.addEventListener('message', async (event: MessageEvent<unknown>) => {
   if (!isComputeInput(event.data)) {
     scope.postMessage({ type: 'fault', sessionId: sessionId ?? 'uninitialized', code: 'protocol-error' } satisfies ComputeResponse);
     return;
@@ -25,11 +26,24 @@ scope.addEventListener('message', (event: MessageEvent<unknown>) => {
     scope.postMessage({ type: 'fault', sessionId: sessionId ?? 'uninitialized', code: 'protocol-error' } satisfies ComputeResponse);
     return;
   }
+  if (message.type === 'cancel') {
+    if (active && sameComputation(active.request, message)) active.cancelled = true;
+    return;
+  }
+  if (active) {
+    scope.postMessage({ type: 'fault', sessionId, code: 'protocol-error' } satisfies ComputeResponse);
+    return;
+  }
+  const work = { request: message, cancelled: false };
+  active = work;
   try {
     const { requestId, documentEpoch, mathRevision, inputRevision, viewportRevision, snapshot } = message;
-    const response: ComputeResponse = {
+    const outcome = await evaluate(snapshot, () => work.cancelled);
+    const response: ComputeResponse = work.cancelled || !outcome ? {
+      type: 'cancelled', sessionId, requestId, documentEpoch, mathRevision, inputRevision, viewportRevision,
+    } : {
       type: 'result', sessionId, requestId, documentEpoch, mathRevision, inputRevision, viewportRevision,
-      result: calculator.evaluate(snapshot.rows, snapshot.budget),
+      ...outcome,
     };
     // Не передавати надмірний чи некоректний payload навіть у разі дефекту runtime.
     if (!isComputeResponse(response)) throw new Error('invalid-runtime-response');
@@ -39,5 +53,5 @@ scope.addEventListener('message', (event: MessageEvent<unknown>) => {
     const { requestId, documentEpoch, mathRevision, inputRevision, viewportRevision } = message;
     scope.postMessage({ type: 'fault', sessionId, requestId, documentEpoch, mathRevision, inputRevision,
       viewportRevision, code: 'runtime-error' } satisfies ComputeResponse);
-  }
+  } finally { active = undefined; }
 });

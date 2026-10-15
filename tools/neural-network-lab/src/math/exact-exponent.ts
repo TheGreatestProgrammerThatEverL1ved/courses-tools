@@ -116,6 +116,14 @@ export function createExponentProof(limits: Limits, deadline: number) {
     const [operator, ...args] = node;
     // Numeric traversal already checked all arguments; provenance is the body.
     if (operator === 'WithArguments') return walk(args[args.length - 1], scope);
+    // Preserve authored exact provenance; never infer a rational from a rounded
+    // sigmoid (e.g. sigmoid(1000) numerically equals 1). ReLU is exact max.
+    if (operator === 'sigmoid') return undefined;
+    if (operator === 'identity') return walk(args[0], scope);
+    if (operator === 'relu') {
+      const value = walk(args[0], scope);
+      return value && (value.numerator < 0n ? fraction(0n, 1n) : value);
+    }
     // The numeric walk already checked both original operands and divisors.
     if ((operator === 'Subtract' || operator === 'Divide') && same(args[0], args[1])) {
       return fraction(operator === 'Subtract' ? 0n : 1n, 1n);

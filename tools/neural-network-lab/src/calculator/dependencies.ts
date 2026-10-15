@@ -6,12 +6,14 @@ import { normalizeSymbol } from '../math/symbols.ts';
 import { prepareRealSource } from './syntax/real-source.ts';
 import { DOCUMENT_LIMITS } from './limits.ts';
 import type { DocumentBudget } from './limits.ts';
+import { ACTIVATIONS, isActivationName } from '../math/activations.ts';
+import type { ActivationName } from '../math/activations.ts';
 export { DOCUMENT_LIMITS } from './limits.ts';
 export type { DocumentLimits, DocumentBudget } from './limits.ts';
 
 export interface CalculatorRow { readonly id: string; readonly source: string }
 export type CalculatorAst = number | string | RealNumberLiteral
-  | readonly [RealOperator | 'Delimiter', ...CalculatorAst[]]
+  | readonly [RealOperator | ActivationName | 'Delimiter', ...CalculatorAst[]]
   | readonly ['Call', string, ...CalculatorAst[]];
 export type CalculatorDiagnosticCode = DiagnosticCode | 'duplicate-row-id' | 'invalid-definition'
   | 'duplicate-definition' | 'symbol-kind-conflict' | 'ambiguous-call-or-product'
@@ -59,6 +61,7 @@ const sorted = (values: Iterable<string>) => [...new Set(values)].sort();
 const constants = new Set([...Object.keys(REAL_CONSTANTS), 'ImaginaryUnit']);
 const reserved = new Set([...constants, 'x', 'y']);
 function definitionSymbol(raw: unknown): string {
+  if (isActivationName(raw)) reject('invalid-definition', 'Вбудовану функцію не можна перевизначати.', { symbol: raw });
   const symbol = typeof raw === 'string' ? normalizeSymbol(raw) : undefined;
   if (!symbol || reserved.has(symbol)) reject('invalid-definition', 'Недопустимий символ визначення.', { symbol: typeof raw === 'string' ? raw : undefined });
   return symbol;
@@ -183,7 +186,7 @@ export function createCalculatorRuntime() {
             if (parameters.length > documentLimits.maxParameters) reject('operation-budget', 'Забагато параметрів функції.');
             row.parameters = parameters.map(parameter => {
               const name = typeof parameter === 'string' ? normalizeSymbol(parameter) : undefined;
-              if (!name || constants.has(name)) reject('invalid-definition', 'Параметр має бути дозволеним локальним символом.');
+              if (!name || constants.has(name) || isActivationName(parameter)) reject('invalid-definition', 'Параметр має бути дозволеним локальним символом.');
               return name;
             });
             if (new Set(row.parameters).size !== row.parameters.length) reject('invalid-definition', 'Локальні параметри мають бути різними.');
@@ -245,7 +248,13 @@ export function createCalculatorRuntime() {
             }
             const [original, ...args] = node;
             const operator = original === 'InvisibleOperator' ? 'Multiply' : original;
-            const arity = operator === 'Delimiter' ? [1, 1] : Object.hasOwn(REAL_OPERATORS, operator)
+            // A parenthesized tuple is a value-type error, not the scalar
+            // Delimiter arity. Match the real runtime's argument type gate.
+            if (operator === 'Delimiter' && Array.isArray(args[0]) && args[0][0] === 'Sequence') {
+              reject('invalid-type', 'Потрібний дійсний scalar-аргумент.', { operator });
+            }
+            const arity = isActivationName(operator) ? [ACTIVATIONS[operator].arity, ACTIVATIONS[operator].arity]
+              : operator === 'Delimiter' ? [1, 1] : Object.hasOwn(REAL_OPERATORS, operator)
               ? REAL_OPERATORS[operator as RealOperator] : undefined;
             if (arity) {
               if (args.length < arity[0] || args.length > arity[1]) reject('invalid-arity', 'Неправильна кількість аргументів.', { operator });

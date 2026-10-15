@@ -2,6 +2,7 @@ import type { CalculatorDocument, CalculatorResult, CalculatorRow, CalculatorDia
 import { DOCUMENT_LIMITS } from '../calculator/limits.ts';
 import type { DocumentBudget } from '../calculator/limits.ts';
 import { REAL_LIMITS, REAL_OPERATORS } from '../math/contract.ts';
+import { ACTIVATIONS, isActivationName } from '../math/activations.ts';
 
 // У E2.5 усі чотири версії перевіряються консервативно; часткових кешів немає.
 export type DocumentVersions = Readonly<{
@@ -152,6 +153,7 @@ function ast(value: unknown): boolean {
   if (record(value)) return keys(value, ['num']) && text(value.num);
   if (!Array.isArray(value) || !value.length) return false;
   if (value[0] === 'Call') return value.length >= 2 && token(value[1]) && value.slice(2).every(ast);
+  if (isActivationName(value[0])) return value.length === ACTIVATIONS[value[0]].arity + 1 && value.slice(1).every(ast);
   return text(value[0]) && (value[0] === 'Delimiter' || Object.hasOwn(REAL_OPERATORS, value[0])) && value.slice(1).every(ast);
 }
 function calculatorValue(value: unknown): boolean {

@@ -1,8 +1,10 @@
+import { ACTIVATION_NAMES } from '../../math/activations.ts';
+
 export type PasteResult = { ok: true; latex: string } | { ok: false; message: string };
 const incomplete = 'Незавершений або непідтримуваний вираз у буфері. Вставлення скасовано.';
 const ambiguous = 'Буфер містить кілька виразів або неоднозначні межі. Вставлення скасовано.';
-const namedFunctions = ['sigmoid', 'identity', 'relu', 'sqrt', 'sin', 'cos', 'tan', 'log', 'exp', 'ln'];
-const operators = new Set(['sigmoid', 'identity', 'relu']);
+const namedFunctions = [...ACTIVATION_NAMES, 'sqrt', 'sin', 'cos', 'tan', 'log', 'exp', 'ln'];
+const operators: ReadonlySet<string> = new Set(ACTIVATION_NAMES);
 const constants = new Set(['pi', 'theta', 'alpha', 'beta', 'gamma']);
 
 class SyntaxErrorInClipboard extends Error {}

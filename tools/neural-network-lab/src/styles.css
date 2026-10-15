@@ -35,6 +35,16 @@ h2 { margin: 0; font-size: 15px; line-height: 1.4; font-weight: 650; }
 .keypad-toggle:focus-visible { outline: 3px solid var(--color-focus); }
 .expression-help { margin: 0; color: var(--color-text-muted); font-size: 12px; line-height: 1.4; }
 .expression-message { margin: 0; color: var(--color-error-text); font-size: 13px; line-height: 1.4; }
+.activation-help { margin-top: 20px; border-top: 1px solid var(--color-control-border); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.activation-help summary { cursor: pointer; padding: 12px 4px; min-height: 44px; }
+.activation-help summary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; border-radius: 4px; }
+.activation-help-content { padding: 0 4px 4px; }
+.activation-help-content p { margin: 0 0 12px; }
+.activation-help dl { margin: 16px 0; }
+.activation-help dl > div + div { margin-top: 16px; }
+.activation-help dt { font-weight: 700; }
+.activation-help dd { margin: 6px 0 0; }
+.activation-help .activation-formula { font-family: ui-monospace, monospace; }
 .panel-graphs .panel-content { flex: 1; display: grid; place-items: center; text-align: center; }
 .right-panels { min-width: 0; min-height: 0; display: grid; grid-template-rows: var(--network-height) 12px minmax(160px, 1fr); }
 .splitter { position: relative; touch-action: none; user-select: none; border-radius: 3px; }

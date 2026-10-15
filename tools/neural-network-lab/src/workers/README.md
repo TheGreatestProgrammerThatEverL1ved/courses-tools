@@ -1,6 +1,8 @@
 # Інтерактивні обчислення E2.5
 
 [scheduler.ts](scheduler.ts) керує одним browser module [compute.worker.ts](compute.worker.ts), який виконує [API E2.4](../calculator/README.md). Парсинг, граф залежностей і математика працюють у Worker. У головному потоці — обмежена перевірка/копіювання повідомлень, черга, таймери та публікація snapshot. API незалежний від React і ще не підключений до редактора; readiness/error/retry оболонки E1.1 збережено окремо.
+
+**E2.5 пройшов зовнішнє review за повідомленням користувача для `130bfb673779257ddb253727e200ef83b30117ff`.**
 ## API й відповідальність власника
 
 ```ts
@@ -68,6 +70,8 @@ Protocol fault означає пошкоджену сесію; runtime fault н�
 Спочатку callback перевіряє, що належить чинному Worker. Потім перевіряються форма payload і session, усі metadata active запиту, його тотожність актуальній цілі та ID/source рядків відповіді. Valid stale/duplicate/wrong-version відповіді не звільняють active slot і не скидають таймер. Відповіді старої сесії, включно з callback, уже поставленим у чергу до terminate, не публікуються. Malformed payload спричиняє контрольовану відмову/recovery.
 
 Wire gate відхиляє accessors, cycles, сторонні prototypes, sparse arrays, функції, nonfinite числа, невідомі поля повідомлень, невалідні типи діагностик/AST/значень та неправильні бюджети. Допустиме повторне посилання на дані без циклу. Повідомлення має максимум **400 000 відвіданих значень**, **2 000 000 UTF-16 units рядків і назв полів**, глибину **160**. Додатково діють `maxRows=1000` і сумарний source **200 000 units** E2.4. Перевищення не обрізає математичний результат: вхід дає `invalid-request`, надмірна/некоректна відповідь runtime — контрольовану runtime-відмову задачі. Public uncloneable/proxy input теж дає контрольований `invalid-request`; валідний наступний submit може виправити такий вхід. При невалідних metadata outcome використовує нульові версії з власним requestId, а не публікує їх як результат.
+
+E2.6 додає до calculator AST лише унарні `identity`/`sigmoid`/`relu`; [реєстр і числові межі](../math/README.md#activations-e26). Обидва guards результату перевіряють ці heads та їхню точну арність; решта whitelist і wire-ліміти збережені. Формат повідомлень і protocol version 1 не змінені. [Браузерний сценарій E2.6](../../test/browser/activations.check.mjs) передає source після MathLive keyboard/copy/paste/remount у той самий default compute Worker, отримує числа/локальні діагностики й перевіряє відновлення після помилки. Scheduler, readiness/retry та серверний контракт не змінені.
 ## Cancel, watchdog, recovery і dispose
 
 `cancel()` негайно завершує ще актуальні promises як `cancelled`, очищає slots/timer/listeners і викликає **`terminate()`**. Cancel-повідомлення не використовується як спосіб перервати синхронний API E2.4. Наступний submit створює новий Worker і передає повний snapshot.

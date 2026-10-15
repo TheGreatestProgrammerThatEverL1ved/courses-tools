@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { MathfieldElement } from 'mathlive';
 import type { DocumentStore } from '../../state/index.ts';
 import { prepareSingleExpressionPaste } from './clipboard.ts';
+import { ACTIVATION_NAMES } from '../../math/activations.ts';
 
 MathfieldElement.fontsDirectory = '/fonts';
 MathfieldElement.soundsDirectory = null;
 
-const focusable = 'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled]), math-field, [tabindex]:not([tabindex="-1"])';
+const focusable = 'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled]), math-field, summary, [tabindex]:not([tabindex="-1"])';
 
 function nextFocus(field: HTMLElement, backwards: boolean): HTMLElement | null {
   const items = [...document.querySelectorAll<HTMLElement>(focusable)].filter(element => {
@@ -37,9 +38,7 @@ export function ExpressionEditor({ store, source }: { store: DocumentStore; sour
     host.current!.append(field);
     field.inlineShortcuts = {
       ...field.inlineShortcuts,
-      sigmoid: '\\operatorname{sigmoid}',
-      relu: '\\operatorname{relu}',
-      identity: '\\operatorname{identity}',
+      ...Object.fromEntries(ACTIVATION_NAMES.map(name => [name, `\\operatorname{${name}}`])),
     };
     field.inlineShortcutTimeout = 0;
     field.value = store.getSnapshot().document.expressionSource;

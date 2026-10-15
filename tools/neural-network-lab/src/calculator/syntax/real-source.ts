@@ -1,6 +1,7 @@
 import { checkTime, fail, GREEK_NAMES } from '../../math/contract.ts';
 import type { Limits } from '../../math/contract.ts';
 import { GREEK_GLYPHS } from '../../math/symbols.ts';
+import { isActivationName } from '../../math/activations.ts';
 
 const commands = new Set([
   'frac', 'dfrac', 'tfrac', 'sqrt', 'left', 'right', 'cdot', 'times', 'mathbin',
@@ -62,6 +63,10 @@ export function prepareRealSource(source: string, limits: Limits, deadline: numb
   }
   if (groups.length) fail('syntax-error', 'Незакриті дужки.');
   return source.replace(/\\mathbin\{\\(cdot|times)\}/g, (_match, operator: string) => `\\${operator} `)
+    // Reserved bare names are tokens too, never a product of letters. Keep
+    // explicit operator styles and simple subscripts intact; source is retained.
+    .replace(/\\(?:operatorname|mathrm)\s*\{\s*(?:\\mathrm\s*\{\s*)?[A-Za-z]+\s*\}\s*\}?|_\s*\{[A-Za-z0-9\u0370-\u03ff]+\}|_[A-Za-z0-9\u0370-\u03ff]|[A-Za-z]+/gu,
+      token => isActivationName(token) ? `\\operatorname{${token}}` : token)
     // Keep the Greek identifier variant; pinned CE otherwise reads GoldenRatio.
     .replace(/\\varphi(?![A-Za-z])/g, 'φ')
     // Unicode letters in simple subscripts otherwise become quoted CE strings.

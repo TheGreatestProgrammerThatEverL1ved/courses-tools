@@ -1,6 +1,6 @@
 # Real runtime E2.3
 
-[runtime.ts](runtime.ts) — продуктовий API для базових скінченних дійсних виразів. Він не підключений до UI. Єдиний імпорт і приватний екземпляр явно зафіксованого **Compute Engine 0.131.3** міститься в [engine-adapter.ts](engine-adapter.ts); пакет перенесено до `dependencies` зі збереженням версії та оновленням спільного lockfile. Внутрішній engine MathLive не використовується. Лексичний gate [real-source.ts](../calculator/syntax/real-source.ts) передує CE parser; він не замінює clipboard-граматику E2.2 чи майбутню класифікацію рядків E2.4.
+[runtime.ts](runtime.ts) — продуктовий API для базових скінченних дійсних виразів. Він не підключений до UI. Єдиний імпорт і приватний екземпляр явно зафіксованого **Compute Engine 0.131.3** міститься в [engine-adapter.ts](engine-adapter.ts); пакет перенесено до `dependencies` зі збереженням версії та оновленням спільного lockfile. Внутрішній engine MathLive не використовується. Лексичний gate [real-source.ts](../calculator/syntax/real-source.ts) передує CE parser; він не замінює clipboard-граматику E2.2 чи класифікацію рядків E2.4.
 ## API
 
 ```ts
@@ -36,7 +36,7 @@ Bindings — власні числові властивості `Record<string, 
 
 Базовий синтаксичний обсяг та виключення опубліковано в [SYNTAX.md](../../docs/SYNTAX.md#real-e23). Whitelist числових операторів: `Add`, `Subtract`, `Multiply`, `Divide`, `Negate`, `Power`, `Sqrt`, `Root`; унарний `Delimiter` зберігає групування. Raw `InvisibleOperator` адаптується в scalar `Multiply`, числовий MathJSON-об’єкт `{ num: "…" }` зберігає точний десятковий токен, який під час числового обходу переводиться у скінченний Float64. Це не canonical/simplify. Вузли мають перевірену кількість аргументів; інші MathJSON-об’єкти й оператори не передаються CE.
 
-Увесь raw AST перевіряється **до canonical/box/N**. Потім runtime обходить початкове дерево знизу вгору й обчислює кожну числову операцію через CE лише зі скінченними аргументами. Кожний підвираз проходить domain/type/finite gate, навіть якщо його результат множиться на 0 або підноситься до 0. Canonical-обробка всередині CE дозволена лише для однієї вже перевіреної числової операції. `simplify`, компіляція формул у JavaScript, `eval`, `Function`, довільні CE-визначення й callbacks із вводу не використовуються.
+Увесь raw AST перевіряється **до canonical/box/N**. Потім runtime обходить початкове дерево знизу вгору й обчислює базові числові операції через CE лише зі скінченними аргументами; активації E2.6 використовують спільний реєстр нижче. Кожний підвираз проходить domain/type/finite gate, навіть якщо його результат множиться на 0 або підноситься до 0. Canonical-обробка всередині CE дозволена лише для однієї вже перевіреної числової операції. `simplify`, компіляція формул у JavaScript, `eval`, `Function`, довільні CE-визначення й callbacks із вводу не використовуються.
 
 [Композиція E2.4](../calculator/README.md#область-і-точне-походження) додає один внутрішній вузол `WithArguments` до допустимого prepared AST: він перевіряє всі аргументи, потім повертає значення тіла. Він не має source-синтаксису й не передається CE. Валідація arity/AST, domain/finite gates, бюджети та точне походження показника діють також для цього вузла; точна перевірка бере показник із тіла після числової перевірки аргументів. Звичайний source/API E2.3 збережено.
 
@@ -64,6 +64,30 @@ CE parser працює з `form: 'raw', preserveLatex: true`. Адаптер ч�
 - Повна символьна алгебра не виконується: якщо раціональність не доведено цими правилами (наприклад, показник `sqrt(2)` або `pi`), повертається `domain-error / unproven-real-power`. Перевищення бюджету точної перевірки повертає `operation-budget`, без підміни на наближений дріб.
 
 Точний дріб — внутрішня інформація для області, знака та показника модуля від’ємної основи. Загальна арифметика підвиразів, обчислення модуля й кінцевий результат залишаються Float64; це не API довільної точності.
+<a id="activations-e26"></a>
+## Спільний реєстр активацій E2.6
+
+**Реалізовано, очікує review.** [activations.ts](activations.ts) експортує заморожені `ACTIVATIONS`, `ACTIVATION_NAMES`, тип `ActivationName` та guard `isActivationName`. Стабільні імена — `identity`, `sigmoid`, `relu`. Кожний entry містить `name`, `label`, `arity: 1`, `formula`, `argument`, `result` і чисту числову `evaluate(x: number): number`. Передумова прямого низькорівневого виклику — один скінченний scalar Float64; runtime перевіряє тип, арність і скінченність до нього. Реєстр незалежний від DOM/React/MathLive/CE та придатний для майбутнього forward pass. Сам forward pass ще не реалізовано.
+
+[Каталог калькулятора](../calculator/catalog.ts) експортує `ACTIVATION_CATALOG` з посиланнями на ті самі entries; редакторні shortcuts і clipboard беруть назви з того самого реєстру. Окремого математичного runtime немає: E2.3 обходить аргументи, рахує бюджети, викликає довірену числову реалізацію та перевіряє finite-результат. AST whitelist розширений лише трьома однойменними унарними операторами; довільні callback/MathJSON-вузли не дозволені.
+
+```ts
+import { ACTIVATIONS } from './activations.ts';
+ACTIVATIONS.identity.evaluate(-3); // -3
+ACTIVATIONS.relu.evaluate(3);      // 3
+runtime.evaluateSource('\\operatorname{sigmoid}(0)'); // { ok: true, value: 0.5 }
+runtime.evaluateSource('\\mathrm{relu}(2a-1)', { a: 3 }); // { ok: true, value: 5 }
+```
+
+Математичні означення задані в [ACT-01–03](../../REQUIREMENTS.md#функції-активації). Числова реалізація sigmoid обчислює `tail = exp(-abs(x))`: для `x ≥ 0` повертає `1/(1+tail)`, інакше `tail/(1+tail)`. Експонента ніколи не має додатного аргументу. `sigmoid(-1000)=0`, `sigmoid(0)=0.5`, `sigmoid(1000)=1` у Float64; крайні 0/1 — дозволене округлення/underflow. Identity зберігає число, включно зі знаком нуля; ReLU обчислює `max(0,x)`. Загального clamp до `[0,1]` чи `[-1,1]` немає.
+
+[Source-форми й reserved names](../../docs/SYNTAX.md#функції-та-виклики) однакові для scalar API, calculator API та compute Worker. Перевіряються **всі початкові аргументи**, тому `relu(1/0)`, `sigmoid(10^{1000})` чи `identity(sqrt(-1))` лишаються помилками. Активація не приховує переповнення, complex, неправильний тип або перевищення бюджету.
+
+Точне походження показника проходить через Identity та ReLU, якщо аргумент має доведений точний дріб: `(-8)^{identity(1/3)} = -2`, так само через ReLU і користувацьку функцію. Для sigmoid раціональність **не виводиться** з Float64-результату, навіть коли він округлився до 1; `(-8)^{sigmoid(1000)}` дає `domain-error / unproven-real-power`. Це свідома межа bounded exact proof; правило діє також при `sigmoid(0)`. Початкова область та всі аргументи перевіряються до proof.
+
+Raw parsing та `resolveSymbol` перевірено 15.10.2026 за [офіційною документацією CE](https://mathlive.io/compute-engine/guides/latex-syntax/) і виконанням pinned 0.131.3; декларації користувача в CE не встановлюються.
+
+[Unit-перевірки](../../test/unit/activations.test.ts) містять незалежні еталони з допуском `1e-14 * max(1, abs(expected))`, пробу проміжних аргументів `exp`, nested calls/scopes, конфлікти, помилки й resource/clone/protocol gates. [Браузерна перевірка](../../test/browser/activations.check.mjs) передає фактичний source редактора в default module Worker та перевіряє штатну довідку. [Фактичні результати й межі](../../README.md#активації-e26).
 ## Ліміти та діагностики
 
 Ліміти одного виклику містяться в `REAL_LIMITS`. Через `budget` можна лише зменшувати додатні цілі значення; невідомий, нульовий, нескінченний або більший ліміт дає `invalid-budget`. Це запобіжники E2.3, а не затвердження O-04 чи гарантія продуктивності.
@@ -82,9 +106,9 @@ CE parser працює з `form: 'raw', preserveLatex: true`. Адаптер ч�
 
 `evaluateSource` має спільний часовий бюджет розбору й обчислення. Перед CE boxing перевіряються показник і прогноз переповнення степеня, оскільки engine може почати обчислення величезного точного цілого ще до `N()`. CE також отримує `iterationLimit: 1024`, `recursionLimit: 128` і синхронний `withTimeLimit`. Whitelist виключає цикли, рекурсію та довільні довгі алгоритми.
 
-Часові перевірки кооперативні: перевірка перед/після parser та між AST-вузлами не може жорстко перервати монолітний синхронний виклик. Твердий watchdog із `terminate()` належить E2.5; E2.3 його не оголошує реалізованим. Межі source/токенів/дерева/степенів діють окремо від часу. Модулі не мають DOM/React/MathLive-залежностей і проходять typecheck з `WebWorker` замість `DOM`.
+Часові перевірки кооперативні: перевірка перед/після parser та між AST-вузлами не може жорстко перервати монолітний синхронний виклик. Твердий watchdog із `terminate()` реалізований окремо в [E2.5](../workers/README.md); прямий синхронний API E2.3 не має власного watchdog. Межі source/токенів/дерева/степенів діють окремо від часу. Модулі не мають DOM/React/MathLive-залежностей і проходять typecheck з `WebWorker` замість `DOM`.
 
-Інші коди: `symbol-alias-conflict`, `syntax-error`, `unsupported-command`, `unsupported-node`, `invalid-arity`, `invalid-symbol`, `unknown-symbol`, `invalid-type`, `nonfinite-number` (source/AST/binding), `nonfinite-result` (обчислення), `domain-error` з конкретним `reason`, `invalid-input`, `engine-error` (контрольований неочікуваний збій). Тексти CE/stack traces не стають продуктовими повідомленнями.
+Інші коди: `symbol-alias-conflict`, `syntax-error`, `unsupported-command`, `unsupported-node`, `invalid-arity`, `invalid-symbol`, `unknown-symbol`, `function-requires-call` (активація без дужок), `invalid-type`, `nonfinite-number` (source/AST/binding), `nonfinite-result` (обчислення), `domain-error` з конкретним `reason`, `invalid-input`, `engine-error` (контрольований неочікуваний збій). Тексти CE/stack traces не стають продуктовими повідомленнями.
 ## Перевірка
 
 [math-runtime.test.ts](../../test/unit/math-runtime.test.ts) перевіряє саме production API з реальним pinned engine, незалежними числовими очікуваннями та похибкою `1e-10 * (1 + abs(expected))`. Перевірено raw domain, source/AST, Float64-арифметику, пріоритети, дроби, степені, корені, scientific notation, bindings, clipboard → runtime, усі категорії типів/whitelist і бюджети. Після кожної відмови на тому самому runtime перевіряється коректний наступний вираз. Справжні Node Worker-сценарії використовують ті самі модулі й cloneable дані без DOM: перевірено також точні/недопустимі показники, грецькі aliases, колізії, константи й recovery. Вони не є продуктовим scheduler.
@@ -97,4 +121,4 @@ node --test --test-isolation=none tools/neural-network-lab/test/unit/math-runtim
 
 Актуальні фактичні результати команд — у [README тулу](../../README.md#real-runtime-e23).
 
-Офіційні [LaTeX parsing/metadata](https://mathlive.io/compute-engine/guides/latex-syntax/), [CE expressions](https://mathlive.io/compute-engine/guides/expressions/) та [numeric evaluation](https://mathlive.io/compute-engine/guides/numeric-evaluation/) перевірено 14.10.2026. Конкретний API `form: 'raw'`, `preserveLatex`, metadata числових листків, `withTimeLimit`, `precision` і limits додатково перевірено в типах та виконанням встановленої версії 0.131.3. Прототип E0/R1 не копіювався: його lazy piecewise, comparisons, колекції, активації, shared scope й часткові domain-gates не є контрактом цього runtime.
+Офіційні [LaTeX parsing/metadata](https://mathlive.io/compute-engine/guides/latex-syntax/), [CE expressions](https://mathlive.io/compute-engine/guides/expressions/) та [numeric evaluation](https://mathlive.io/compute-engine/guides/numeric-evaluation/) перевірено 14.10.2026. Конкретний API `form: 'raw'`, `preserveLatex`, metadata числових листків, `withTimeLimit`, `precision` і limits додатково перевірено в типах та виконанням встановленої версії 0.131.3. Прототип E0/R1 не копіювався: його lazy piecewise, comparisons, колекції, shared scope й часткові domain-gates не є контрактом цього runtime.

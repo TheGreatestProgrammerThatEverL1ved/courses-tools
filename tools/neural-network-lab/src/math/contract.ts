@@ -1,11 +1,12 @@
 export { GREEK_NAMES } from './symbols.ts';
+import type { ActivationName } from './activations.ts';
 
 export type DiagnosticCode =
   | 'invalid-input' | 'invalid-budget' | 'syntax-error' | 'unsupported-command'
   | 'unsupported-node' | 'invalid-type' | 'invalid-arity' | 'invalid-symbol'
   | 'unknown-symbol' | 'symbol-alias-conflict' | 'domain-error' | 'nonfinite-number' | 'nonfinite-result'
   | 'source-budget' | 'syntax-budget' | 'node-budget' | 'depth-budget'
-  | 'operation-budget' | 'time-budget' | 'engine-error';
+  | 'operation-budget' | 'time-budget' | 'engine-error' | 'function-requires-call';
 
 export interface Diagnostic {
   readonly code: DiagnosticCode;
@@ -26,7 +27,7 @@ export type RealOperator = keyof typeof REAL_OPERATORS;
 export interface RealNumberLiteral { readonly num: string }
 // WithArguments is an internal composition node: check every argument, then
 // return the body. It has no source syntax and is never sent to CE.
-export type RealAst = number | RealNumberLiteral | string | readonly [RealOperator | 'Delimiter' | 'WithArguments', ...RealAst[]];
+export type RealAst = number | RealNumberLiteral | string | readonly [RealOperator | ActivationName | 'Delimiter' | 'WithArguments', ...RealAst[]];
 
 /** Plain immutable data: can cross a Worker boundary with structuredClone. */
 export interface RealExpression {

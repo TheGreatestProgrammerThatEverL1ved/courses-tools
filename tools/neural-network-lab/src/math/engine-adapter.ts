@@ -6,6 +6,7 @@ import {
 import type { Limits, RealAst, RealExpression, RealOperator, Result } from './contract.ts';
 import { prepareRealSource } from '../calculator/syntax/real-source.ts';
 import { normalizeSymbol } from './symbols.ts';
+import { ACTIVATIONS, isActivationName } from './activations.ts';
 
 export const COMPUTE_ENGINE_VERSION = '0.131.3';
 const numericLiteral = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
@@ -75,6 +76,7 @@ export function validateRealAst(raw: unknown, limits: Limits, deadline: number):
       return node;
     }
     if (typeof node === 'string') {
+      if (isActivationName(node)) fail('function-requires-call', 'Функцію потрібно викликати з аргументом.', { symbol: node });
       if (nonfiniteSymbols.has(node)) fail('nonfinite-number', 'Число не є скінченним.', { path });
       if (typeSymbols.has(node)) fail('invalid-type', 'Потрібне дійсне число.', { path });
       const symbol = normalizeSymbol(node);
@@ -101,7 +103,8 @@ export function validateRealAst(raw: unknown, limits: Limits, deadline: number):
     }
     // InvisibleOperator is raw CE's scalar juxtaposition, not a user function.
     const operator = original === 'InvisibleOperator' ? 'Multiply' : original;
-    const arity = operator === 'WithArguments' ? [1, limits.maxNodes]
+    const arity = isActivationName(operator) ? [ACTIVATIONS[operator].arity, ACTIVATIONS[operator].arity]
+      : operator === 'WithArguments' ? [1, limits.maxNodes]
       : operator === 'Delimiter' ? [1, 1] : Object.hasOwn(REAL_OPERATORS, operator)
       ? REAL_OPERATORS[operator as RealOperator] : undefined;
     if (!arity) fail('unsupported-node', 'Цей вузол не підтримується E2.3.', { path, operator: original });
@@ -146,6 +149,7 @@ export function createEngineAdapter() {
       const raw = engine.withTimeLimit({ ms: limits.maxTimeMs, label: 'nnlab:row-parse' }, () =>
         engine.parse(latex, { form: 'raw', preserveLatex: true,
           resolveSymbol: name => {
+            if (isActivationName(name)) return { type: 'function' };
             const symbol = normalizeSymbol(name);
             return symbol ? { type: scalarSymbols.has(symbol) ? 'real' : 'function' } : undefined;
           },
@@ -164,7 +168,9 @@ export function createEngineAdapter() {
       const deadline = performance.now() + limits.maxTimeMs;
       const latex = prepareRealSource(source, limits, deadline);
       const raw = engine.withTimeLimit({ ms: limits.maxTimeMs, label: 'nnlab:parse' }, () =>
-        engine.parse(latex, { form: 'raw', preserveLatex: true }));
+        engine.parse(latex, { form: 'raw', preserveLatex: true,
+          resolveSymbol: name => isActivationName(name) ? { type: 'function' } : undefined,
+        }));
       checkTime(deadline);
       if (!raw) fail('syntax-error', 'Порожній вираз.');
       const rawAst = validateRealAst(fromEngineRaw(raw, limits, deadline), limits, deadline);

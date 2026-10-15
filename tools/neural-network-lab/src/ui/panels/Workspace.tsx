@@ -5,6 +5,7 @@ import { projectLayout } from './layout.ts';
 import { Splitter } from './Splitter.tsx';
 import { Inspector } from '../Inspector.tsx';
 import { ExpressionEditor } from '../../calculator/editor/ExpressionEditor.tsx';
+import { ActivationHelp } from '../../calculator/ActivationHelp.tsx';
 
 function Panel({ id, title, children, panelRef }: {
   id: string; title: string; children: ReactNode; panelRef?: RefObject<HTMLElement | null>;
@@ -47,7 +48,7 @@ export function Workspace({ store }: { store: DocumentStore }) {
       Перетягніть межу або скористайтеся стрілками. Крок 10 пікселів, із Shift — 40.
       Home та End — граничні розміри. Escape скасовує перетягування.
     </p>
-    <Panel id="functions" title="Функції"><ExpressionEditor store={store} source={document.expressionSource} /></Panel>
+    <Panel id="functions" title="Функції"><ExpressionEditor store={store} source={document.expressionSource} /><ActivationHelp /></Panel>
     <Splitter {...splitter} split="functions" />
     <Panel id="graphs" title="Графіки"><p className="empty-state">Тут відображатимуться графіки функцій.</p></Panel>
     <Splitter {...splitter} split="graphs" />

@@ -3,6 +3,7 @@ import { checkTime, fail, guarded, REAL_CONSTANTS, resolveLimits } from './contr
 import type { Limits, RealAst, RealExpression, RealOperator, Result } from './contract.ts';
 import { normalizeSymbol } from './symbols.ts';
 import { createExponentProof } from './exact-exponent.ts';
+import { ACTIVATIONS, isActivationName } from './activations.ts';
 export type { Diagnostic, DiagnosticCode, Limits, RealExpression, Result } from './contract.ts';
 export { REAL_LIMITS } from './contract.ts';
 
@@ -53,6 +54,11 @@ export function createRealRuntime() {
         if (!Array.isArray(node)) return Number((node as { num: string }).num);
         const [operator, ...args] = node;
         const values = args.map((arg, i) => walk(arg, [...path, i + 1]));
+        if (isActivationName(operator)) {
+          const value = ACTIVATIONS[operator].evaluate(values[0]);
+          if (!Number.isFinite(value)) fail('nonfinite-result', 'Результат активації не є скінченним.', { path, operator });
+          return value;
+        }
         if (operator === 'Delimiter') return values[0];
         if (operator === 'WithArguments') return values[values.length - 1];
         const [a, b] = values;

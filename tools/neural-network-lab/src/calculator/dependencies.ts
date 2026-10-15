@@ -1,7 +1,7 @@
-import { createEngineAdapter, validateRealAst } from '../math/engine-adapter.ts';
+import { createEngineAdapter, symbolsIn, validateRealAst } from '../math/engine-adapter.ts';
 import { createRealRuntime } from '../math/runtime.ts';
 import { checkTime, guarded, MathFailure, REAL_CONSTANTS, REAL_OPERATORS, resolveLimits } from '../math/contract.ts';
-import type { Diagnostic, DiagnosticCode, Limits, RealAst, RealNumberLiteral, RealOperator, Result } from '../math/contract.ts';
+import type { Diagnostic, DiagnosticCode, Limits, RealAst, RealExpression, RealNumberLiteral, RealOperator, Result } from '../math/contract.ts';
 import { normalizeSymbol } from '../math/symbols.ts';
 import { prepareRealSource } from './syntax/real-source.ts';
 import { DOCUMENT_LIMITS } from './limits.ts';
@@ -39,6 +39,16 @@ export interface CalculatorDocument {
   readonly rows: readonly EvaluatedRow[];
   readonly symbols: readonly { readonly symbol: string; readonly kind: 'variable' | 'function' | 'conflict'; readonly rowIds: readonly string[] }[];
 }
+/** Derived snapshot for point evaluation; authoritative sources stay intact.
+ * No engine objects, bindings, callbacks or mutable caches cross this boundary.
+ */
+export interface PreparedExplicitCurve extends CalculatorRow, RealExpression {
+  readonly kind: 'explicit-curve';
+  readonly parameter: 'x';
+  readonly dependencies: readonly string[];
+  readonly definitions: readonly CalculatorRow[];
+  readonly limits: Limits;
+}
 class CalculatorFailure extends Error {
   readonly diagnostic: CalculatorDiagnostic;
   constructor(diagnostic: CalculatorDiagnostic) { super(diagnostic.message); this.diagnostic = diagnostic; }
@@ -75,6 +85,7 @@ function freeze<T>(value: T): T {
 }
 interface WorkingRow {
   input: CalculatorRow;
+  explicit: boolean;
   kind: EvaluatedRow['kind'];
   symbol?: string;
   parameters: string[];
@@ -88,14 +99,17 @@ interface WorkingRow {
 }
 interface Definition { symbol: string; kind: 'variable' | 'function' | 'conflict'; rows: WorkingRow[] }
 
-/** Rebuild from authoritative sources on every call. No retained document,
- * numeric bindings, CE definitions, executable closures, or stale-value cache.
+/** evaluate/prepareExplicitCurve rebuild from authoritative sources. Point
+ * evaluation consumes that immutable snapshot. No retained document, numeric
+ * bindings, CE definitions, executable closures, or stale-value cache.
  */
 export function createCalculatorRuntime() {
   const parser = createEngineAdapter();
   const runtime = createRealRuntime();
 
-  function evaluate(input: readonly CalculatorRow[], budget: DocumentBudget = {}): CalculatorResult<CalculatorDocument> {
+  function resolve(input: readonly CalculatorRow[], budget: DocumentBudget, preparingCurve = false): CalculatorResult<{
+    document: CalculatorDocument; curve?: CalculatorResult<PreparedExplicitCurve>;
+  }> {
     return attempt(() => {
       if (!budget || typeof budget !== 'object' || Array.isArray(budget)) reject('invalid-budget', 'Потрібний об’єкт лімітів.');
       const documentLimits = { ...DOCUMENT_LIMITS };
@@ -136,7 +150,8 @@ export function createCalculatorRuntime() {
         if (byId.has(id.value)) reject('duplicate-row-id', 'ID рядка має бути унікальним.', { rowIds: [id.value] });
         totalSource += source.value.length;
         if (totalSource > documentLimits.maxTotalSourceLength) reject('document-budget', 'Перевищено сумарну довжину source.');
-        const row: WorkingRow = { input: { id: id.value, source: source.value }, kind: 'expression', parameters: [],
+        const row: WorkingRow = { input: { id: id.value, source: source.value }, explicit: preparingCurve && index === 0,
+          kind: 'expression', parameters: [],
           body: source.value, dependencies: new Set(), remainingTimeMs: limits.maxTimeMs };
         rows.push(row); byId.set(id.value, row);
       }
@@ -170,17 +185,21 @@ export function createCalculatorRuntime() {
           const equal = row.input.source.indexOf('=');
           if (equal < 0) return;
           const head = unwrap(parser.parseRow(row.input.source.slice(0, equal), new Set(), remainingBudget(deadline))).rawAst;
-          if (typeof head === 'string') {
+          if (row.explicit) {
+            if (head !== 'y') reject('unsupported-node', 'Потрібна явна крива y=E(x) або E(x).');
+          } else if (typeof head === 'string') {
             row.symbol = definitionSymbol(head); row.kind = 'variable';
           } else if (Array.isArray(head)) {
             row.symbol = definitionSymbol(head[0]); row.kind = 'function';
           } else reject('invalid-definition', 'Ліва частина має бути символом або заголовком функції.');
           row.body = row.input.source.slice(equal + 1);
-          const previous = definitions.get(row.symbol!);
-          if (previous) {
-            previous.rows.push(row);
-            if (previous.kind !== row.kind) previous.kind = 'conflict';
-          } else definitions.set(row.symbol!, { symbol: row.symbol!, kind: row.kind as 'variable' | 'function', rows: [row] });
+          if (!row.explicit) {
+            const previous = definitions.get(row.symbol!);
+            if (previous) {
+              previous.rows.push(row);
+              if (previous.kind !== row.kind) previous.kind = 'conflict';
+            } else definitions.set(row.symbol!, { symbol: row.symbol!, kind: row.kind as 'variable' | 'function', rows: [row] });
+          }
           if (row.kind === 'function') {
             const parameters = (head as unknown[]).slice(1);
             if (parameters.length > documentLimits.maxParameters) reject('operation-budget', 'Забагато параметрів функції.');
@@ -219,7 +238,8 @@ export function createCalculatorRuntime() {
         if (row.diagnostic) continue;
         const parsed = rowWork(row, deadline => {
           const locals = new Set(row.parameters);
-          const scalars = new Set([...constants, ...row.parameters]);
+          if (row.explicit) locals.add('x');
+          const scalars = new Set([...constants, ...locals]);
           for (const definition of definitions.values()) if (definition.kind === 'variable') scalars.add(definition.symbol);
           const raw = unwrap(parser.parseRow(row.body, scalars, remainingBudget(deadline))).rawAst;
           let nodes = row.kind === 'function' ? row.parameters.length + 2 : row.kind === 'variable' ? 2 : 0;
@@ -321,7 +341,7 @@ export function createCalculatorRuntime() {
       }
       for (const row of rows) if (row.diagnostic) row.result = { ok: false, diagnostic: row.diagnostic };
 
-      function expanded(row: WorkingRow, deadline: number): Result<number> {
+      function expanded(row: WorkingRow, deadline: number): RealAst {
         let nodes = 0, calls = 0;
         function count(depth: number): void {
           checkTime(deadline); checkDocument();
@@ -352,10 +372,11 @@ export function createCalculatorRuntime() {
           // parameter. The same raw arguments supply exact exponent provenance.
           return ['WithArguments', ...args, body];
         }
-        const rawAst = expand(row.ast!, new Map(), 0);
+        const rawAst = expand(row.ast!, row.explicit ? new Map([['x', 'x']]) : new Map(), 0);
         checkTime(deadline);
-        return runtime.evaluate({ source: row.input.source, rawAst, symbols: [] }, {}, remainingBudget(deadline));
+        return rawAst;
       }
+      let curve: CalculatorResult<PreparedExplicitCurve> | undefined;
       // The finishing order evaluates dependencies before their users. Cycles
       // already have results, so only their dependents receive dependency-error.
       for (const id of order) {
@@ -371,17 +392,73 @@ export function createCalculatorRuntime() {
             }) } };
         } else if (row.kind === 'function') {
           row.result = { ok: true, value: { kind: 'function', symbol: row.symbol!, parameters: row.parameters } };
+        } else if (row.explicit) {
+          curve = rowWork(row, deadline => {
+            const rawAst = validateRealAst(expanded(row, deadline), limits, deadline);
+            return { ...row.input, kind: 'explicit-curve' as const, parameter: 'x' as const,
+              rawAst, symbols: symbolsIn(rawAst), dependencies: sorted(row.dependencies),
+              definitions: rows.slice(1).map(item => item.input), limits };
+          });
+          if (!curve.ok && curve.diagnostic.code === 'document-budget') throw new CalculatorFailure(curve.diagnostic);
+          // A prepared curve is not a scalar value in the document API.
+          continue;
         } else {
-          const value = rowWork(row, deadline => unwrap(expanded(row, deadline)));
+          const value = rowWork(row, deadline => unwrap(runtime.evaluate(
+            { source: row.input.source, rawAst: expanded(row, deadline), symbols: [] }, {}, remainingBudget(deadline))));
           if (!value.ok && value.diagnostic.code === 'document-budget') throw new CalculatorFailure(value.diagnostic);
           row.result = value.ok ? { ok: true, value: { kind: 'scalar', value: value.value } } : value;
         }
       }
-      return freeze({ rows: rows.map(row => ({ ...row.input, kind: row.kind, symbol: row.symbol,
+      if (preparingCurve && !curve) {
+        const result = rows[0].result!;
+        if (result.ok) reject('invalid-input', 'Криву не підготовлено.');
+        curve = result;
+      }
+      return freeze({ curve, document: { rows: rows.filter(row => !row.explicit).map(row => ({ ...row.input, kind: row.kind, symbol: row.symbol,
         parameters: row.parameters, dependencies: sorted(row.dependencies), ast: row.ast, result: row.result! })),
       symbols: [...definitions.values()].sort((a, b) => a.symbol < b.symbol ? -1 : a.symbol > b.symbol ? 1 : 0)
-        .map(definition => ({ symbol: definition.symbol, kind: definition.kind, rowIds: sorted(definition.rows.map(row => row.input.id)) })) });
+        .map(definition => ({ symbol: definition.symbol, kind: definition.kind, rowIds: sorted(definition.rows.map(row => row.input.id)) })) } });
     });
   }
-  return Object.freeze({ evaluate });
+
+  function evaluate(input: readonly CalculatorRow[], budget: DocumentBudget = {}): CalculatorResult<CalculatorDocument> {
+    const result = resolve(input, budget);
+    return result.ok ? { ok: true, value: result.value.document } : result;
+  }
+
+  function prepareExplicitCurve(input: CalculatorRow, definitions: readonly CalculatorRow[] = [], budget: DocumentBudget = {}): CalculatorResult<PreparedExplicitCurve> {
+    return attempt(() => {
+      if (!Array.isArray(definitions)) reject('invalid-input', 'Потрібний набір визначень.');
+      if (definitions.length >= DOCUMENT_LIMITS.maxRows) reject('document-budget', 'Перевищено кількість рядків разом із кривою.');
+      const rows = [input];
+      for (let i = 0; i < definitions.length; i++) {
+        const item = Object.getOwnPropertyDescriptor(definitions, String(i));
+        if (!item || !('value' in item)) reject('invalid-input', 'Рядки визначень не можуть містити accessors або пропуски.');
+        rows.push(item.value as CalculatorRow);
+      }
+      const result = resolve(rows, budget, true);
+      if (!result.ok) throw new CalculatorFailure(result.diagnostic);
+      const curve = result.value.curve!;
+      if (!curve.ok) throw new CalculatorFailure(curve.diagnostic);
+      return curve.value;
+    });
+  }
+
+  function evaluateExplicitCurve(curve: PreparedExplicitCurve, x: number, budget: Partial<Limits> = {}): Result<number> {
+    const result = guarded(() => {
+      if (!curve || curve.kind !== 'explicit-curve' || curve.parameter !== 'x'
+        || typeof curve.id !== 'string' || !curve.id || curve.id.length > 128) {
+        throw new MathFailure('invalid-input', 'Потрібна підготовлена явна крива.');
+      }
+      // A clone is revalidated by the real runtime. Overrides cannot raise
+      // the limits captured at preparation, even after a Worker transfer.
+      const captured = resolveLimits(curve.limits);
+      const requested = resolveLimits(budget);
+      const limits = { ...captured };
+      for (const key of Object.keys(limits) as (keyof Limits)[]) limits[key] = Math.min(captured[key], requested[key]);
+      return runtime.evaluate(curve, { x }, limits);
+    });
+    return result.ok ? result.value : result;
+  }
+  return Object.freeze({ evaluate, prepareExplicitCurve, evaluateExplicitCurve });
 }

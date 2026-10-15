@@ -40,6 +40,8 @@ Bindings — власні числові властивості `Record<string, 
 
 [Композиція E2.4](../calculator/README.md#область-і-точне-походження) додає один внутрішній вузол `WithArguments` до допустимого prepared AST: він перевіряє всі аргументи, потім повертає значення тіла. Він не має source-синтаксису й не передається CE. Валідація arity/AST, domain/finite gates, бюджети та точне походження показника діють також для цього вузла; точна перевірка бере показник із тіла після числової перевірки аргументів. Звичайний source/API E2.3 збережено.
 
+[Підготовка кривої E2.7a](../calculator/README.md#explicit-curve-e27a) використовує ту саму композицію та point evaluation з локальним `x`, без повторного parser або окремого інтерпретатора. Підготовлені source/ID, raw AST і захоплені real-ліміти — незмінні cloneable дані; графічного sampler/renderer ще немає.
+
 - Ділення на `+0` або `-0` — `divide-by-zero`.
 - `Sqrt` потребує невід’ємного аргументу. `Root` потребує ненульового цілого індексу; від’ємний аргумент дозволений лише для непарного індексу; від’ємний індекс при нульовому аргументі заборонений.
 - `0^0` та від’ємний степінь нуля невизначені. Для від’ємної основи `Power` має точну перевірку показника, описану нижче; complex/nonfinite значення й типи відхиляються до та після числової апроксимації.
@@ -67,7 +69,7 @@ CE parser працює з `form: 'raw', preserveLatex: true`. Адаптер ч�
 <a id="activations-e26"></a>
 ## Спільний реєстр активацій E2.6
 
-**Реалізовано, очікує review.** [activations.ts](activations.ts) експортує заморожені `ACTIVATIONS`, `ACTIVATION_NAMES`, тип `ActivationName` та guard `isActivationName`. Стабільні імена — `identity`, `sigmoid`, `relu`. Кожний entry містить `name`, `label`, `arity: 1`, `formula`, `argument`, `result` і чисту числову `evaluate(x: number): number`. Передумова прямого низькорівневого виклику — один скінченний scalar Float64; runtime перевіряє тип, арність і скінченність до нього. Реєстр незалежний від DOM/React/MathLive/CE та придатний для майбутнього forward pass. Сам forward pass ще не реалізовано.
+**Зовнішнє review E2.6 підтверджене користувачем для бази `8304844`.** [activations.ts](activations.ts) експортує заморожені `ACTIVATIONS`, `ACTIVATION_NAMES`, тип `ActivationName` та guard `isActivationName`. Стабільні імена — `identity`, `sigmoid`, `relu`. Кожний entry містить `name`, `label`, `arity: 1`, `formula`, `argument`, `result` і чисту числову `evaluate(x: number): number`. Передумова прямого низькорівневого виклику — один скінченний scalar Float64; runtime перевіряє тип, арність і скінченність до нього. Реєстр незалежний від DOM/React/MathLive/CE та придатний для майбутнього forward pass. Сам forward pass ще не реалізовано.
 
 [Каталог калькулятора](../calculator/catalog.ts) експортує `ACTIVATION_CATALOG` з посиланнями на ті самі entries; редакторні shortcuts і clipboard беруть назви з того самого реєстру. Окремого математичного runtime немає: E2.3 обходить аргументи, рахує бюджети, викликає довірену числову реалізацію та перевіряє finite-результат. AST whitelist розширений лише трьома однойменними унарними операторами; довільні callback/MathJSON-вузли не дозволені.
 

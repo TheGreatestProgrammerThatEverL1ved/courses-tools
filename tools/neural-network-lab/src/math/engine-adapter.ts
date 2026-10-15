@@ -118,7 +118,7 @@ export function validateRealAst(raw: unknown, limits: Limits, deadline: number):
   return walk(raw, 0, []);
 }
 
-function symbolsIn(ast: RealAst): readonly string[] {
+export function symbolsIn(ast: RealAst): readonly string[] {
   const symbols = new Set<string>();
   function walk(node: RealAst): void {
     if (typeof node === 'string' && !Object.hasOwn(REAL_CONSTANTS, node) && !['i', 'ImaginaryUnit'].includes(node)) symbols.add(node);

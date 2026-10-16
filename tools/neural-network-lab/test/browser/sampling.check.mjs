@@ -8,6 +8,7 @@ import { chromium } from 'playwright';
 import { build } from 'vite';
 import config from '../../vite.config.ts';
 import { createToolServer } from '../../../../server.mjs';
+import { peakCases, peakError } from '../fixtures/sampling-peaks.ts';
 
 const viewport = { xMin: -2, xMax: 2, yMin: -2, yMax: 5, width: 800, height: 600 };
 const versions = (mathRevision = 0, documentEpoch = 1, viewportRevision = 0) => ({ documentEpoch, mathRevision, inputRevision: 0, viewportRevision });
@@ -70,6 +71,21 @@ test('E2.7b: справжній browser module Worker, геометрія та l
     await page.goto(origin); await page.evaluate(({ mode, options }) => window.__compute.create(mode, options), { mode, options });
     return page;
   }
+
+  for (const kind of ['sigmoid', 'relu']) await t.test(`refinement: ${kind} peak у production module Worker`, async t => {
+    const page = await open(t);
+    let revision = 0;
+    for (const fixture of peakCases.filter(f => f.name.startsWith(kind))) {
+      const done = await completion(page, await submit(page, snapshot(fixture.source, fixture.viewport), versions(++revision)));
+      const g = geometry(done, fixture.source);
+      const maxErrorPx = peakError(g, fixture);
+      assert.equal(g.status, 'sampled'); assert.deepEqual(g.gaps, []);
+      assert.deepEqual(done.publication.geometry.viewport, fixture.viewport);
+      evidence.scenarios.push({ name: fixture.name, maxErrorPx, stats: g.stats });
+    }
+    assert.equal(page.workers().length, 1);
+    assert.equal(await page.workers()[0].evaluate(() => self instanceof DedicatedWorkerGlobalScope), true);
+  });
 
   await t.test('числа, metadata, raw domain, immutable publication і наступне clone-повідомлення', async t => {
     const page = await open(t);

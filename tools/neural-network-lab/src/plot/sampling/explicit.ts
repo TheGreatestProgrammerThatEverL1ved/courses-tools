@@ -3,7 +3,7 @@ import type { PreparedExplicitCurve } from '../../calculator/dependencies.ts';
 import type { Diagnostic, Result } from '../../math/contract.ts';
 import { createDomainCheck } from './domain.ts';
 import { isViewport, samplingLimits, SAMPLING_POLICY } from './contract.ts';
-import type { GapReason, NumericalCurve, PlotViewport, Point, SampledCurve, SamplingBudget, SamplingControl, SamplingGap } from './contract.ts';
+import type { GapReason, NumericalCurve, PlotViewport, Point, SampledCurve, SamplingBudget, SamplingControl, SamplingGap, SamplingRange } from './contract.ts';
 
 class SamplingStop extends Error {
   readonly reason: GapReason;
@@ -16,6 +16,23 @@ export function createSamplingMeter(budget: SamplingBudget = {}) {
 }
 export type SamplingMeter = ReturnType<typeof createSamplingMeter>;
 const yieldTask = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+
+/** Endpoint cones for f minus the candidate chord. For every interior t,
+ * max(e0+L*t, e1-U*(h-t)) <= error(t) <= min(e0+U*t, e1-L*(h-t)).
+ * Their extrema occur at endpoints or at the intersection of the two lines.
+ * Secant bounds also cover continuous corners without requiring a derivative
+ * at the corner itself. Unknown bounds cannot certify an edge. */
+function slopeErrorBound(e0: number, e1: number, h: number, slope: SamplingRange, chordSlope: number) {
+  const lo = slope[0] - chordSlope, hi = slope[1] - chordSlope;
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return Infinity;
+  const endpoints = Math.max(Math.abs(e0), Math.abs(e1));
+  if (lo >= 0 || hi <= 0) return endpoints;
+  const clamp = (t: number) => Math.max(0, Math.min(h, t));
+  const upperAt = clamp((e1 - e0 - lo * h) / (hi - lo));
+  const lowerAt = clamp((e0 - e1 + hi * h) / (hi - lo));
+  return Math.max(endpoints, Math.min(e0 + hi * upperAt, e1 - lo * (h - upperAt)),
+    -Math.max(e0 + lo * lowerAt, e1 - hi * (h - lowerAt)));
+}
 
 /** Internal numeric kernel. All plotted values come from the supplied trusted
  * evaluator. It is never created from user text or passed over the protocol.
@@ -62,7 +79,7 @@ export async function sampleNumericalCurve(curve: NumericalCurve, viewport: Plot
       check();
       const interval = stack.pop()!, { a, b } = interval;
       cursor = a; depth = Math.max(depth, interval.depth);
-      const domain = curve.domain(a, b);
+      const { domain } = curve.enclose(a, b);
       check();
       if (domain === 'invalid') {
         // Obtain the local typed cause from the same runtime, even when the
@@ -79,7 +96,28 @@ export async function sampleNumericalCurve(curve: NumericalCurve, viewport: Plot
         const error = Math.max(...ys.slice(1, 4).map((y, i) => Math.abs(y - (ys[0] * (1 - (i + 1) / 4) + ys[4] * (i + 1) / 4)) * pixelHeight));
         const jump = Math.max(...ys.slice(1).map((y, i) => Math.abs(y - ys[i]) * pixelHeight));
         const width = (b - a) / (viewport.xMax - viewport.xMin) * viewport.width;
-        if (domain === 'valid' && finite && error <= SAMPLING_POLICY.tolerancePx * 0.75 && width <= SAMPLING_POLICY.maxSpanPx && jump <= viewport.height * 2) {
+        const candidate = domain === 'valid' && finite && error <= SAMPLING_POLICY.tolerancePx * 0.75
+          && width <= SAMPLING_POLICY.maxSpanPx && jump <= viewport.height * 2;
+        // Probe agreement alone cannot exclude a peak between probes. Bound
+        // every quarter against the candidate chord using the same raw AST.
+        // Secant-slope endpoint cones bound deviation from the full chord;
+        // range bounds provide an independent fallback.
+        const bounded = candidate && xs.slice(0, -1).every((left, i) => {
+          check();
+          const right = xs[i + 1], enclosed = curve.enclose(left, right);
+          check();
+          if (enclosed.domain !== 'valid' && enclosed.domain !== 'outside') return false;
+          const chordLeft = ys[0] * (1 - i / 4) + ys[4] * i / 4;
+          const chordRight = ys[0] * (1 - (i + 1) / 4) + ys[4] * (i + 1) / 4;
+          const rangeError = Math.max(Math.abs(enclosed.range[0] - Math.max(chordLeft, chordRight)),
+            Math.abs(enclosed.range[1] - Math.min(chordLeft, chordRight)));
+          const slopeError = slopeErrorBound(ys[i] - chordLeft, ys[i + 1] - chordRight,
+            right - left, enclosed.slope, (ys[4] - ys[0]) / (b - a));
+          const rounding = Number.EPSILON * 64 * Math.max(Math.abs(ys[i]), Math.abs(ys[i + 1]),
+            Math.abs(enclosed.range[0]), Math.abs(enclosed.range[1]));
+          return (Math.min(rangeError, slopeError) + rounding) * pixelHeight <= SAMPLING_POLICY.tolerancePx * 0.75;
+        });
+        if (bounded) {
           // Leave y unclamped. Viewport sets sampling error, never f(x).
           const last = segments.at(-1);
           const joins = last?.at(-1)?.[0] === a;
@@ -124,6 +162,6 @@ export async function sampleExplicitCurve(prepared: PreparedExplicitCurve, viewp
   };
   return sampleNumericalCurve({
     evaluate: (x, remainingMs) => runtime.evaluateExplicitCurve(prepared, x, { maxTimeMs: Math.min(prepared.limits.maxTimeMs, remainingMs) }),
-    domain: createDomainCheck(prepared.rawAst, check, viewport, prepared.limits),
+    enclose: createDomainCheck(prepared.rawAst, check, viewport, prepared.limits),
   }, viewport, meter, control);
 }

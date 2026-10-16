@@ -6,6 +6,8 @@ import { createSamplingMeter, sampleExplicitCurve, sampleNumericalCurve } from '
 import type { PlotViewport, SampledCurve, SamplingBudget } from '../../src/plot/sampling/contract.ts';
 import { isPlotGeometry, isComputeResponse, isComputeSnapshot, isWireData, WIRE_LIMITS } from '../../src/workers/protocol.ts';
 import { createSnapshotEvaluator } from '../../src/workers/evaluate.ts';
+import { peakCases, peakError } from '../fixtures/sampling-peaks.ts';
+import { createDomainCheck } from '../../src/plot/sampling/domain.ts';
 
 const calculator = createCalculatorRuntime();
 const view: PlotViewport = { xMin: -2, xMax: 2, yMin: -2, yMax: 5, width: 800, height: 600 };
@@ -96,8 +98,13 @@ test('E2.7b: test-only tan проходить справжній sampler, із o
   const v = { ...view, xMin: -5, xMax: 5, yMin: -8, yMax: 8 };
   let calls = 0;
   const g = await sampleNumericalCurve({ evaluate(x) { calls++; return { ok: true, value: Math.tan(x) }; },
-    domain(a, b) { return Math.ceil((a - Math.PI / 2) / Math.PI) <= Math.floor((b - Math.PI / 2) / Math.PI) ? 'uncertain'
-      : Math.tan(a) > v.yMax || Math.tan(b) < v.yMin ? 'outside' : 'valid'; },
+    enclose(a, b) {
+      const pole = Math.ceil((a - Math.PI / 2) / Math.PI) <= Math.floor((b - Math.PI / 2) / Math.PI);
+      const lo = Math.tan(a), hi = Math.tan(b);
+      return { domain: pole ? 'uncertain' : lo > v.yMax || hi < v.yMin ? 'outside' : 'valid',
+        range: pole ? [-Infinity, Infinity] : [lo, hi],
+        slope: pole ? [-Infinity, Infinity] : [lo <= 0 && hi >= 0 ? 1 : 1 + Math.min(lo * lo, hi * hi), 1 + Math.max(lo * lo, hi * hi)] };
+    },
   }, v, createSamplingMeter());
   assert.ok(calls > 100); assert.equal(calls, g.stats.evaluations);
   for (const pole of [-3 * Math.PI / 2, -Math.PI / 2, Math.PI / 2, 3 * Math.PI / 2]) noBridge(g, pole);
@@ -175,4 +182,67 @@ test('E2.7b: viewport/curve count/source/budget та фактичний JSON wir
   // actual JSON UTF-16 byte envelope. The wire guard must count both.
   assert.equal(isWireData({ x: '\0'.repeat(Math.floor(WIRE_LIMITS.maxBytes / 12) + 1) }), false);
   assert.ok(isComputeSnapshot(input));
+});
+
+for (const fixture of peakCases) test(`E2.7b refinement: ${fixture.name}, незалежні точки всередині піку`, async () => {
+  const p = prepared(fixture.source);
+  for (const x of fixture.probes) {
+    const point = calculator.evaluateExplicitCurve(p, x);
+    assert.ok(point.ok);
+    assert.ok(Math.abs(point.value - fixture.expected(x)) < 1e-10);
+  }
+  assert.equal(fixture.expected(fixture.center), 1);
+  const g = await sampleExplicitCurve(p, fixture.viewport);
+  peakError(g, fixture);
+  assert.equal(g.status, 'sampled'); assert.deepEqual(g.gaps, []);
+  error(g, fixture.viewport, fixture.expected); valid(g, fixture.viewport);
+});
+
+test('E2.7b refinement: невирішений пік має gap при вичерпанні depth/evaluations', async () => {
+  for (const fixture of peakCases.slice(0, 2)) for (const budget of [{ maxDepth: 5 }, { maxEvaluations: 70 }]) {
+    const g = await sample(fixture.source, fixture.viewport, budget);
+    assert.equal(g.status, 'budget-exhausted');
+    noBridge(g, fixture.center); valid(g, fixture.viewport, budget);
+    assert.ok(g.gaps.some(gap => gap.reason === (budget.maxDepth ? 'depth' : 'evaluations')));
+  }
+  const unknown = await sampleNumericalCurve({
+    evaluate: () => ({ ok: true, value: 0 }),
+    enclose: () => ({ domain: 'valid', range: [-1, 1], slope: [-Infinity, Infinity] }),
+  }, view, createSamplingMeter({ maxDepth: 3 }));
+  assert.equal(unknown.status, 'budget-exhausted'); assert.deepEqual(unknown.segments, []);
+  assert.ok(unknown.gaps.every(gap => gap.reason === 'depth'));
+});
+
+test('E2.7b refinement: пік поверх похилої прямої й композиція визначень', async () => {
+  const fixture = peakCases[0];
+  const p = calculator.prepareExplicitCurve({ id: 'c', source: '5x+f(x)' }, [
+    { id: 'f', source: `f(t)=${fixture.source.replaceAll('x', 't')}` },
+  ]);
+  assert.ok(p.ok);
+  const v = { ...fixture.viewport, yMin: -12, yMax: 12 };
+  const g = await sampleExplicitCurve(p.value, v);
+  const expected = (x: number) => 5 * x + fixture.expected(x);
+  peakError(g, { ...fixture, expected, viewport: v });
+  assert.equal(g.status, 'sampled'); error(g, v, expected);
+});
+
+test('E2.7b refinement: AST bounds містять незалежні значення й secant slopes', () => {
+  const cases: [string, number, number, (x: number) => number][] = [
+    ['2x+1', -2, 2, x => 2 * x + 1], ['x^2', -2, 2, x => x * x],
+    ['x*x*x', -2, 1, x => x ** 3], ['1/(x-0.11)', 0.12, 0.3, x => 1 / (x - 0.11)],
+    ['\\sqrt{x}', 0, 3, Math.sqrt], ['\\sqrt[3]{x}', -3, -0.1, Math.cbrt],
+    ['x^{2/3}', -3, -0.1, x => Math.cbrt(x) ** 2], ['2^x', -2, 2, x => 2 ** x],
+    ['x^x', 0.1, 2, x => x ** x], ['relu(1-10000(x-0.11)^2)', 0.09, 0.13, x => Math.max(0, 1 - 10000 * (x - 0.11) ** 2)],
+    ['sigmoid(10x)', -0.5, 0.7, x => (1 + Math.tanh(5 * x)) / 2],
+  ];
+  for (const [source, a, b, expected] of cases) {
+    const p = prepared(source), enclosure = createDomainCheck(p.rawAst, () => {}, { ...view, yMin: -1000, yMax: 1000 }, p.limits)(a, b);
+    assert.equal(enclosure.domain, 'valid', source);
+    for (let i = 0; i < 40; i++) {
+      const x = a + (b - a) * i / 40, next = a + (b - a) * (i + 1) / 40;
+      const y = expected(x), slope = (expected(next) - y) / (next - x);
+      assert.ok(enclosure.range[0] <= y + 1e-12 && y - 1e-12 <= enclosure.range[1], source);
+      assert.ok(enclosure.slope[0] <= slope + 1e-10 && slope - 1e-10 <= enclosure.slope[1], source);
+    }
+  }
 });

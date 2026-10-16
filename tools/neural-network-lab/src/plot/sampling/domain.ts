@@ -2,11 +2,11 @@ import { REAL_CONSTANTS } from '../../math/contract.ts';
 import type { Limits, RealAst } from '../../math/contract.ts';
 import { createExponentProof } from '../../math/exact-exponent.ts';
 import { symbolsIn } from '../../math/engine-adapter.ts';
-import type { NumericalCurve, PlotViewport } from './contract.ts';
+import type { CurveEnclosure, NumericalCurve, PlotViewport, SamplingRange } from './contract.ts';
 import { ACTIVATIONS } from '../../math/activations.ts';
 
-type Range = readonly [number, number];
-interface Enclosure { range: Range; domain: 'valid' | 'invalid' | 'uncertain' }
+type Range = SamplingRange;
+type Enclosure = CurveEnclosure;
 const unknown: Range = [-Infinity, Infinity];
 const containsZero = ([lo, hi]: Range) => lo <= 0 && hi >= 0;
 // Bounds are used only to exclude unsafe intervals, never to calculate f(x).
@@ -17,12 +17,32 @@ const product = (a: Range, b: Range): Range => {
   const values = [a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1]];
   return values.some(Number.isNaN) ? unknown : widen(Math.min(...values), Math.max(...values));
 };
+const add = (a: Range, b: Range): Range => widen(a[0] + b[0], a[1] + b[1]);
+const negate = (a: Range): Range => [-a[1], -a[0]];
+const reciprocal = (a: Range): Range => containsZero(a) ? unknown : widen(1 / a[1], 1 / a[0]);
+
+// For a fixed real power on an already checked domain, derivative extrema
+// occur at endpoints or zero. Singular derivatives retain unknown bounds.
+function powerSlope(a: Range, n: number, power: (x: number) => number): Range {
+  if (n === 0) return [0, 0];
+  // Float64 n may round to 1 while the exact exponent still selects the
+  // positive |x| branch on negative x; retain the proven power's sign.
+  if (n === 1) {
+    const negative = a[0] < 0 ? -power(-1) : 1;
+    return a[1] <= 0 ? [negative, negative] : [Math.min(negative, 1), 1];
+  }
+  if (n < 1 && containsZero(a)) return unknown;
+  const derivative = (x: number) => x === 0 ? 0 : n * power(x) / x;
+  const ends = [derivative(a[0]), derivative(a[1])];
+  if (containsZero(a)) ends.push(0);
+  return widen(Math.min(...ends), Math.max(...ends));
+}
 
 /** Conservative raw-AST domain enclosure, not an alternate scalar evaluator.
  * Every authored child participates, including WithArguments and cancelled
  * factors. Unsupported bounds stay uncertain and cannot certify a bridge.
  */
-export function createDomainCheck(ast: RealAst, check: () => void, viewport: PlotViewport, limits: Limits): NumericalCurve['domain'] {
+export function createDomainCheck(ast: RealAst, check: () => void, viewport: PlotViewport, limits: Limits): NumericalCurve['enclose'] {
   const exponents = new Map<RealAst, { value: number; oddDenominator: boolean; oddNumerator: boolean } | undefined>();
   const constantExponent = (node: RealAst) => {
     if (exponents.has(node)) return exponents.get(node);
@@ -40,33 +60,55 @@ export function createDomainCheck(ast: RealAst, check: () => void, viewport: Plo
   return (xMin, xMax) => {
     function walk(node: RealAst): Enclosure {
       check();
-      if (typeof node === 'number') return { range: [node, node], domain: 'valid' };
-      if (typeof node === 'string') return node === 'x' ? { range: [xMin, xMax], domain: 'valid' }
-        : Object.hasOwn(REAL_CONSTANTS, node) ? { range: [REAL_CONSTANTS[node], REAL_CONSTANTS[node]], domain: 'valid' }
-        : { range: unknown, domain: 'uncertain' };
-      if (!Array.isArray(node)) { const n = Number((node as { num: string }).num); return { range: [n, n], domain: 'valid' }; }
+      if (typeof node === 'number') return { range: [node, node], slope: [0, 0], domain: 'valid' };
+      if (typeof node === 'string') return node === 'x' ? { range: [xMin, xMax], slope: [1, 1], domain: 'valid' }
+        : Object.hasOwn(REAL_CONSTANTS, node) ? { range: [REAL_CONSTANTS[node], REAL_CONSTANTS[node]], slope: [0, 0], domain: 'valid' }
+        : { range: unknown, slope: unknown, domain: 'uncertain' };
+      if (!Array.isArray(node)) { const n = Number((node as { num: string }).num); return { range: [n, n], slope: [0, 0], domain: 'valid' }; }
       const [op, ...args] = node;
       const children = args.map(walk);
       let domain: Enclosure['domain'] = children.some(c => c.domain === 'invalid') ? 'invalid'
         : children.some(c => c.domain === 'uncertain') ? 'uncertain' : 'valid';
       const ranges = children.map(c => c.range), [a, b] = ranges;
-      let range: Range = unknown;
-      if (op === 'Delimiter' || op === 'identity') range = a;
-      else if (op === 'WithArguments') range = ranges.at(-1)!;
-      else if (op === 'relu') range = [Math.max(0, a[0]), Math.max(0, a[1])];
-      else if (op === 'sigmoid') range = widen(ACTIVATIONS.sigmoid.evaluate(a[0]), ACTIVATIONS.sigmoid.evaluate(a[1]));
-      else if (op === 'Negate') range = [-a[1], -a[0]];
+      const slopes = children.map(c => c.slope), [da, db] = slopes;
+      let range: Range = unknown, slope: Range = unknown;
+      if (op === 'Delimiter' || op === 'identity') { range = a; slope = da; }
+      else if (op === 'WithArguments') { range = ranges.at(-1)!; slope = slopes.at(-1)!; }
+      else if (op === 'relu') {
+        range = [Math.max(0, a[0]), Math.max(0, a[1])];
+        slope = a[1] <= 0 ? [0, 0] : a[0] >= 0 ? da : product([0, 1], da);
+      } else if (op === 'sigmoid') {
+        range = widen(ACTIVATIONS.sigmoid.evaluate(a[0]), ACTIVATIONS.sigmoid.evaluate(a[1]));
+        // Use the stable tail even when sigmoid itself rounds to exactly 1.
+        const derivative = (x: number) => { const e = Math.exp(-Math.abs(x)); return e / (1 + e) ** 2; };
+        const ends = [derivative(a[0]), derivative(a[1])];
+        slope = product(widen(Math.min(...ends), containsZero(a) ? 0.25 : Math.max(...ends)), da);
+      } else if (op === 'Negate') { range = negate(a); slope = negate(da); }
       else if (op === 'Add' || op === 'Subtract') {
         range = ranges.slice(1).reduce<Range>((sum, r) => op === 'Add'
           ? widen(sum[0] + r[0], sum[1] + r[1]) : widen(sum[0] - r[1], sum[1] - r[0]), a);
-      } else if (op === 'Multiply') range = ranges.reduce(product);
+        slope = slopes.slice(1).reduce<Range>((sum, r) => add(sum, op === 'Add' ? r : negate(r)), da);
+      } else if (op === 'Multiply') {
+        range = a; slope = da;
+        for (let i = 1; i < ranges.length; i++) {
+          slope = add(product(slope, ranges[i]), product(range, slopes[i]));
+          range = product(range, ranges[i]);
+        }
+      }
       else if (op === 'Divide') {
         if (containsZero(b)) domain = b[0] === 0 && b[1] === 0 ? 'invalid' : domain === 'invalid' ? domain : 'uncertain';
-        else range = product(a, [1 / b[1], 1 / b[0]]);
+        else {
+          const inverse = reciprocal(b);
+          range = product(a, inverse);
+          slope = product(add(da, negate(product(range, db))), inverse);
+        }
       } else if (op === 'Sqrt') {
         if (a[1] < 0) domain = 'invalid';
         else if (a[0] < 0) domain = domain === 'invalid' ? domain : 'uncertain';
-        else range = widen(Math.sqrt(a[0]), Math.sqrt(a[1]));
+        else {
+          range = widen(Math.sqrt(a[0]), Math.sqrt(a[1]));
+          slope = product(powerSlope(a, 0.5, Math.sqrt), da);
+        }
       } else if (op === 'Root' && b[0] === b[1] && Number.isInteger(b[0]) && b[0] !== 0) {
         const n = b[0];
         if ((n % 2 === 0 && a[1] < 0) || (n < 0 && a[0] === 0 && a[1] === 0)) domain = 'invalid';
@@ -74,6 +116,7 @@ export function createDomainCheck(ast: RealAst, check: () => void, viewport: Plo
         else {
           const root = (v: number) => Math.sign(v) * Math.pow(Math.abs(v), 1 / n);
           range = widen(Math.min(root(a[0]), root(a[1])), Math.max(root(a[0]), root(a[1])));
+          slope = product(powerSlope(a, 1 / n, root), da);
         }
       } else if (op === 'Power') {
         const exact = constantExponent(args[1]);
@@ -85,19 +128,21 @@ export function createDomainCheck(ast: RealAst, check: () => void, viewport: Plo
             const ends = [power(a[0]), power(a[1])];
             if (n > 0 && containsZero(a)) ends.push(0);
             range = widen(Math.min(...ends), Math.max(...ends));
+            slope = product(powerSlope(a, n, power), da);
           }
         } else if (exact && !exact.oddDenominator && a[1] < 0) domain = 'invalid';
         else if (exact && !exact.oddDenominator && a[0] < 0) domain = domain === 'invalid' ? domain : 'uncertain';
         else if (a[0] > 0) {
           const ends = [Math.pow(a[0], b[0]), Math.pow(a[0], b[1]), Math.pow(a[1], b[0]), Math.pow(a[1], b[1])];
           range = widen(Math.min(...ends), Math.max(...ends));
+          slope = product(range, add(product(db, widen(Math.log(a[0]), Math.log(a[1]))), product(b, product(da, reciprocal(a)))));
         } else domain = domain === 'invalid' ? domain : 'uncertain';
       } else domain = domain === 'invalid' ? domain : 'uncertain';
       if (domain === 'valid' && !range.every(Number.isFinite)) domain = 'uncertain';
-      return { range, domain };
+      return { range, slope, domain };
     }
     const enclosed = walk(ast);
-    return enclosed.domain === 'valid' && (enclosed.range[1] < viewport.yMin || enclosed.range[0] > viewport.yMax)
-      ? 'outside' : enclosed.domain;
+    return { ...enclosed, domain: enclosed.domain === 'valid' && (enclosed.range[1] < viewport.yMin || enclosed.range[0] > viewport.yMax)
+      ? 'outside' : enclosed.domain };
   };
 }

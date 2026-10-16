@@ -25,12 +25,20 @@ export interface SampledCurve {
   readonly tolerancePx: number;
 }
 export interface SamplingControl { readonly cancelled?: () => boolean }
+export type SamplingRange = readonly [number, number];
+export interface CurveEnclosure {
+  readonly domain: 'valid' | 'invalid' | 'uncertain' | 'outside';
+  readonly range: SamplingRange;
+  /** Bounds on all secant slopes, including continuous corners such as ReLU.
+   * Unknown/unbounded slopes must use [-Infinity, Infinity]. */
+  readonly slope: SamplingRange;
+}
 /** Межа довіреного numerical kernel. Source ніколи не стає callback.
  * Використовується wrapper E2.7a та ізольованим test-only tan fixture.
  */
 export interface NumericalCurve {
   evaluate(x: number, remainingMs: number): Result<number>;
-  domain(xMin: number, xMax: number): 'valid' | 'invalid' | 'uncertain' | 'outside';
+  enclose(xMin: number, xMax: number): CurveEnclosure;
 }
 export function isViewport(value: unknown): value is PlotViewport {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;

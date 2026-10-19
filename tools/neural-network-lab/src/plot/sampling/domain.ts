@@ -1,6 +1,7 @@
 import { REAL_CONSTANTS } from '../../math/contract.ts';
 import type { Limits, RealAst } from '../../math/contract.ts';
 import { createExponentProof } from '../../math/exact-exponent.ts';
+import { createRealRuntime } from '../../math/runtime.ts';
 import { symbolsIn } from '../../math/engine-adapter.ts';
 import type { CurveEnclosure, NumericalCurve, PlotViewport, SamplingRange } from './contract.ts';
 import { ACTIVATIONS } from '../../math/activations.ts';
@@ -43,6 +44,24 @@ function powerSlope(a: Range, n: number, power: (x: number) => number): Range {
  * factors. Unsupported bounds stay uncertain and cannot certify a bridge.
  */
 export function createDomainCheck(ast: RealAst, check: () => void, viewport: PlotViewport, limits: Limits): NumericalCurve['enclose'] {
+  let runtime: ReturnType<typeof createRealRuntime> | undefined;
+  const numericExponents = new Map<RealAst, Enclosure | undefined>();
+  // A constant exponent must use the same operation order/rounding and raw
+  // domain gates as point evaluation. Cache E2.3's result, never the exact p/q
+  // or a second arithmetic implementation. WithArguments is evaluated too.
+  const numericExponent = (node: RealAst): Enclosure | undefined => {
+    if (numericExponents.has(node)) return numericExponents.get(node);
+    let enclosed: Enclosure | undefined;
+    if (symbolsIn(node).length === 0) {
+      check();
+      runtime ??= createRealRuntime();
+      const result = runtime.evaluate({ source: '', rawAst: node, symbols: [] }, {}, limits);
+      check();
+      enclosed = result.ok ? { range: [result.value, result.value], slope: [0, 0], domain: 'valid' }
+        : { range: unknown, slope: unknown, domain: result.diagnostic.code === 'domain-error' ? 'invalid' : 'uncertain' };
+    }
+    numericExponents.set(node, enclosed); return enclosed;
+  };
   const exponents = new Map<RealAst, { value: number; oddDenominator: boolean; oddNumerator: boolean } | undefined>();
   const constantExponent = (node: RealAst) => {
     if (exponents.has(node)) return exponents.get(node);
@@ -51,7 +70,8 @@ export function createDomainCheck(ast: RealAst, check: () => void, viewport: Plo
       try {
         const proof = createExponentProof(limits, performance.now() + limits.maxTimeMs);
         const rational = proof.get(node, new Map());
-        if (rational) exponent = { value: proof.toFloat64(rational), oddDenominator: rational.denominator % 2n !== 0n,
+        if (rational && (rational.numerator < 0n ? -rational.numerator : rational.numerator)
+          <= rational.denominator * BigInt(limits.maxAbsExponent)) exponent = { value: proof.toFloat64(rational), oddDenominator: rational.denominator % 2n !== 0n,
           oddNumerator: rational.numerator % 2n !== 0n };
       } catch { /* Unproved/budget-limited bounds stay uncertain; actual points retain typed diagnostics. */ }
     }
@@ -66,7 +86,7 @@ export function createDomainCheck(ast: RealAst, check: () => void, viewport: Plo
         : { range: unknown, slope: unknown, domain: 'uncertain' };
       if (!Array.isArray(node)) { const n = Number((node as { num: string }).num); return { range: [n, n], slope: [0, 0], domain: 'valid' }; }
       const [op, ...args] = node;
-      const children = args.map(walk);
+      const children = args.map((arg, i) => op === 'Power' && i === 1 ? numericExponent(arg) ?? walk(arg) : walk(arg));
       let domain: Enclosure['domain'] = children.some(c => c.domain === 'invalid') ? 'invalid'
         : children.some(c => c.domain === 'uncertain') ? 'uncertain' : 'valid';
       const ranges = children.map(c => c.range), [a, b] = ranges;
@@ -119,24 +139,37 @@ export function createDomainCheck(ast: RealAst, check: () => void, viewport: Plo
           slope = product(powerSlope(a, 1 / n, root), da);
         }
       } else if (op === 'Power') {
-        const exact = constantExponent(args[1]);
-        const n = exact?.value ?? b[0];
-        if (exact && (exact.oddDenominator || a[0] >= 0)) {
-          if (n <= 0 && containsZero(a)) domain = a[0] === 0 && a[1] === 0 ? 'invalid' : domain === 'invalid' ? domain : 'uncertain';
-          else {
-            const power = (x: number) => (x < 0 && exact.oddNumerator ? -1 : 1) * Math.pow(Math.abs(x), n);
-            const ends = [power(a[0]), power(a[1])];
-            if (n > 0 && containsZero(a)) ends.push(0);
-            range = widen(Math.min(...ends), Math.max(...ends));
-            slope = product(powerSlope(a, n, power), da);
-          }
-        } else if (exact && !exact.oddDenominator && a[1] < 0) domain = 'invalid';
-        else if (exact && !exact.oddDenominator && a[0] < 0) domain = domain === 'invalid' ? domain : 'uncertain';
-        else if (a[0] > 0) {
+        const uncertain = () => { if (domain !== 'invalid') domain = 'uncertain'; };
+        const fixedPower = (n: number, power: (x: number) => number) => {
+          const ends = [power(a[0]), power(a[1])];
+          if (n > 0 && containsZero(a)) ends.push(0);
+          range = widen(Math.min(...ends), Math.max(...ends));
+          slope = product(powerSlope(a, n, power), da);
+        };
+        // The numeric exponent limit applies before selecting any Power branch.
+        if (b[0] < -limits.maxAbsExponent || b[1] > limits.maxAbsExponent) uncertain();
+        else if (a[0] === 0 && a[1] === 0) {
+          if (b[1] <= 0) domain = 'invalid';
+          else if (b[0] > 0) { range = [0, 0]; slope = [0, 0]; }
+          else uncertain();
+        } else if (a[0] >= 0 && b[0] === b[1] && db[0] === 0 && db[1] === 0) {
+          const n = b[0];
+          if (a[0] === 0 && n <= 0) uncertain();
+          else fixedPower(n, x => Math.pow(x, n));
+        } else if (a[0] > 0) {
+          // Variable positive-base exponents retain their numeric enclosure.
           const ends = [Math.pow(a[0], b[0]), Math.pow(a[0], b[1]), Math.pow(a[1], b[0]), Math.pow(a[1], b[1])];
           range = widen(Math.min(...ends), Math.max(...ends));
           slope = product(range, add(product(db, widen(Math.log(a[0]), Math.log(a[1]))), product(b, product(da, reciprocal(a)))));
-        } else domain = domain === 'invalid' ? domain : 'uncertain';
+        } else if (a[0] < 0) {
+          const exact = constantExponent(args[1]);
+          if (exact && !exact.oddDenominator && a[1] < 0) domain = 'invalid';
+          else if (!exact || !exact.oddDenominator) uncertain();
+          // Across zero, a common magnitude exponent and a defined zero are
+          // required. Otherwise subdivision separates the runtime branches.
+          else if (a[1] >= 0 && (b[0] !== b[1] || b[0] !== exact.value || b[0] <= 0)) uncertain();
+          else fixedPower(exact.value, x => (x < 0 && exact.oddNumerator ? -1 : 1) * Math.pow(Math.abs(x), exact.value));
+        } else uncertain();
       } else domain = domain === 'invalid' ? domain : 'uncertain';
       if (domain === 'valid' && !range.every(Number.isFinite)) domain = 'uncertain';
       return { range, slope, domain };

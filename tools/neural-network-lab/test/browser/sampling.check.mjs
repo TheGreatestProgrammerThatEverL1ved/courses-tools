@@ -9,6 +9,7 @@ import { build } from 'vite';
 import config from '../../vite.config.ts';
 import { createToolServer } from '../../../../server.mjs';
 import { peakCases, peakError } from '../fixtures/sampling-peaks.ts';
+import { powerCases, powerForms, powerError } from '../fixtures/sampling-power.ts';
 
 const viewport = { xMin: -2, xMax: 2, yMin: -2, yMax: 5, width: 800, height: 600 };
 const versions = (mathRevision = 0, documentEpoch = 1, viewportRevision = 0) => ({ documentEpoch, mathRevision, inputRevision: 0, viewportRevision });
@@ -83,6 +84,27 @@ test('E2.7b: справжній browser module Worker, геометрія та l
       assert.deepEqual(done.publication.geometry.viewport, fixture.viewport);
       evidence.scenarios.push({ name: fixture.name, maxErrorPx, stats: g.stats });
     }
+    assert.equal(page.workers().length, 1);
+    assert.equal(await page.workers()[0].evaluate(() => self instanceof DedicatedWorkerGlobalScope), true);
+  });
+
+  for (const fixture of powerCases) for (const form of powerForms(fixture)) await t.test(`Power: ${fixture.name}, ${form.name}, visible geometry`, async t => {
+    const page = await open(t);
+    const input = { rows: [...form.rows, { id: 'point', source: form.source.replaceAll('x', '3') },
+      { id: 'negative', source: form.source.replaceAll('x', '(-2)') }, { id: 'zero', source: form.source.replaceAll('x', '0') }],
+      plot: { curves: [{ id: 'curve', source: form.source }], viewport: fixture.viewport } };
+    const done = await completion(page, await submit(page, input));
+    assert.equal(done.status, 'current');
+    const point = done.publication.result.value.rows.find(row => row.id === 'point').result;
+    assert.deepEqual(point, { ok: true, value: { kind: 'scalar', value: fixture.atThree } });
+    const negative = done.publication.result.value.rows.find(row => row.id === 'negative').result;
+    assert.deepEqual(negative, { ok: true, value: { kind: 'scalar', value: -2 } });
+    const zero = done.publication.result.value.rows.find(row => row.id === 'zero').result;
+    if (fixture.numeric > 0) assert.deepEqual(zero, { ok: true, value: { kind: 'scalar', value: 0 } });
+    else { assert.equal(zero.ok, false); assert.equal(zero.diagnostic.reason, 'zero-to-zero'); }
+    const g = geometry(done, form.source);
+    const maxErrorPx = powerError(g, fixture);
+    evidence.scenarios.push({ name: `${fixture.name}/${form.name}`, point, negative, zero, maxErrorPx, stats: g.stats });
     assert.equal(page.workers().length, 1);
     assert.equal(await page.workers()[0].evaluate(() => self instanceof DedicatedWorkerGlobalScope), true);
   });

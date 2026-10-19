@@ -8,6 +8,7 @@ import { isPlotGeometry, isComputeResponse, isComputeSnapshot, isWireData, WIRE_
 import { createSnapshotEvaluator } from '../../src/workers/evaluate.ts';
 import { peakCases, peakError } from '../fixtures/sampling-peaks.ts';
 import { createDomainCheck } from '../../src/plot/sampling/domain.ts';
+import { powerCases, powerForms, powerError } from '../fixtures/sampling-power.ts';
 
 const calculator = createCalculatorRuntime();
 const view: PlotViewport = { xMin: -2, xMax: 2, yMin: -2, yMax: 5, width: 800, height: 600 };
@@ -244,5 +245,108 @@ test('E2.7b refinement: AST bounds містять незалежні значе�
       assert.ok(enclosure.range[0] <= y + 1e-12 && y - 1e-12 <= enclosure.range[1], source);
       assert.ok(enclosure.slope[0] <= slope + 1e-10 && slope - 1e-10 <= enclosure.slope[1], source);
     }
+  }
+});
+
+for (const fixture of powerCases) for (const form of powerForms(fixture)) {
+  test(`E2.7b Power: ${fixture.name}, ${form.name}, point/range/slope`, () => {
+    const result = calculator.prepareExplicitCurve({ id: 'c', source: form.source }, form.rows);
+    assert.ok(result.ok);
+    const p = result.value;
+    const enclosure = createDomainCheck(p.rawAst, () => {}, fixture.viewport, p.limits)(2, 3);
+    assert.deepEqual(calculator.evaluateExplicitCurve(p, 3), { ok: true, value: fixture.atThree });
+    for (const x of [2, 2.1, 2.5, 2.9, 3]) {
+      const point = calculator.evaluateExplicitCurve(p, x);
+      assert.ok(point.ok); assert.ok(Math.abs(point.value - fixture.expected(x)) < 1e-12);
+      const slope = fixture.numeric * Math.exp((fixture.numeric - 1) * Math.log(x));
+      assert.ok(enclosure.range[0] <= point.value && point.value <= enclosure.range[1], JSON.stringify(enclosure));
+      assert.ok(enclosure.slope[0] <= slope && slope <= enclosure.slope[1], JSON.stringify(enclosure));
+    }
+    for (const [a, b] of [[2, 2.1], [2.3, 2.7], [2.9, 3]]) {
+      const secant = (fixture.expected(b) - fixture.expected(a)) / (b - a);
+      assert.ok(enclosure.slope[0] <= secant && secant <= enclosure.slope[1], JSON.stringify(enclosure));
+    }
+    assert.equal(enclosure.domain, 'valid');
+  });
+  test(`E2.7b Power: ${fixture.name}, ${form.name}, visible geometry`, async () => {
+    const result = calculator.prepareExplicitCurve({ id: 'c', source: form.source }, form.rows);
+    assert.ok(result.ok);
+    const g = await sampleExplicitCurve(result.value, fixture.viewport);
+    powerError(g, fixture); error(g, fixture.viewport, fixture.expected); valid(g, fixture.viewport);
+  });
+}
+
+test('E2.7b Power: negative exact branch, zero and mixed branches', async () => {
+  for (const fixture of powerCases) for (const form of powerForms(fixture)) {
+    const result = calculator.prepareExplicitCurve({ id: 'c', source: form.source }, form.rows);
+    assert.ok(result.ok);
+    const p = result.value, v = { ...view, yMin: -5, yMax: 5 };
+    const enclose = createDomainCheck(p.rawAst, () => {}, v, p.limits);
+    for (const x of [-3, -2, -1]) assert.deepEqual(calculator.evaluateExplicitCurve(p, x), { ok: true, value: x });
+    const negative = enclose(-3, -1);
+    assert.equal(negative.domain, 'valid');
+    assert.ok(negative.range[0] <= -3 && negative.range[1] >= -1);
+    assert.ok(negative.slope[0] <= 1 && negative.slope[1] >= 1);
+    const zero = calculator.evaluateExplicitCurve(p, 0);
+    assert.equal(zero.ok, fixture.numeric > 0);
+    assert.equal(enclose(0, 0).domain, fixture.numeric > 0 ? 'valid' : 'invalid');
+    assert.equal(enclose(-1, 1).domain, 'uncertain');
+    if (fixture.numeric === 0) {
+      const g = await sampleExplicitCurve(p, v);
+      noBridge(g, 0);
+      assert.ok(g.segments.some(s => s[0][0] > 0));
+      assert.ok(g.segments.some(s => s.at(-1)![0] < 0));
+    }
+  }
+  for (const [source, expected, slope] of [
+    ['x^{1+0.2^{1000}}', 2, -1], ['x^{2/3}', Math.cbrt(4), -2 / (3 * Math.cbrt(2))],
+  ] as const) {
+    const p = prepared(source), e = createDomainCheck(p.rawAst, () => {}, view, p.limits)(-2.1, -1.9);
+    const point = calculator.evaluateExplicitCurve(p, -2); assert.ok(point.ok);
+    assert.ok(Math.abs(point.value - expected) < 1e-12);
+    assert.equal(e.domain, 'valid');
+    assert.ok(e.range[0] <= expected && expected <= e.range[1]);
+    assert.ok(e.slope[0] <= slope && slope <= e.slope[1]);
+  }
+  const even = prepared('x^{1.00000000000000000000001}');
+  assert.equal(createDomainCheck(even.rawAst, () => {}, view, even.limits)(-3, -1).domain, 'invalid');
+  for (const exponent of ['0', '-1', '1', '2', '1/3']) {
+    const p = prepared(`x^{${exponent}}`), e = createDomainCheck(p.rawAst, () => {}, view, p.limits)(0, 0);
+    const point = calculator.evaluateExplicitCurve(p, 0);
+    assert.equal(e.domain, point.ok ? 'valid' : 'invalid');
+    if (point.ok) assert.ok(e.range[0] <= point.value && point.value <= e.range[1]);
+  }
+});
+
+test('E2.7b Power: constant numeric evaluation preserves raw holes, arguments and budgets', async () => {
+  const cases = [
+    { source: 'x^{0*(1/0)+1}', rows: [], reason: 'divide-by-zero' },
+    { source: 'x^{f(1/0)}', rows: [{ id: 'f', source: 'f(t)=1' }], reason: 'divide-by-zero' },
+  ];
+  for (const { source, rows, reason } of cases) {
+    const result = calculator.prepareExplicitCurve({ id: 'c', source }, rows);
+    assert.ok(result.ok);
+    const p = result.value, point = calculator.evaluateExplicitCurve(p, 2);
+    assert.equal(point.ok, false);
+    if (!point.ok) assert.equal(point.diagnostic.reason, reason);
+    const g = await sampleExplicitCurve(p, view);
+    assert.deepEqual(g.segments, []);
+    assert.ok(g.gaps.every(gap => gap.reason === 'domain'));
+  }
+  // Exact proofs must neither consume the positive branch's rational budget
+  // nor silently certify a negative branch that point evaluation rejects.
+  for (const [source, budget] of [
+    ['x^{1+0.2^{1000}}', { maxRationalBits: 32 }],
+    ['x^{9007199254740993-9007199254739968}', { maxAbsExponent: 1024 }],
+  ] as const) {
+    const result = calculator.prepareExplicitCurve({ id: 'c', source }, [], budget);
+    assert.ok(result.ok);
+    const p = result.value;
+    const positive = calculator.evaluateExplicitCurve(p, 1);
+    assert.ok(positive.ok);
+    assert.equal(calculator.evaluateExplicitCurve(p, -1).ok, false);
+    const enclose = createDomainCheck(p.rawAst, () => {}, view, p.limits);
+    assert.equal(enclose(1, 1).domain, 'valid');
+    assert.equal(enclose(-1, -1).domain, 'uncertain');
   }
 });

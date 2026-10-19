@@ -87,5 +87,5 @@ export function compareDocuments(before: LabDocument, after: LabDocument) {
       return old?.id !== entity.id || old.kind !== entity.kind || old.label !== entity.label
         || !Object.is(old.value, entity.value) || old.visible !== entity.visible;
     });
-  return { changed, math: numericChanged('parameter'), input: numericChanged('input'), viewport };
+  return { changed, math: before.expressionSource !== after.expressionSource || numericChanged('parameter'), input: numericChanged('input'), viewport };
 }

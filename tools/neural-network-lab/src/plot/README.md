@@ -1,0 +1,35 @@
+# Числовий renderer E2.7c
+
+**Реалізовано, очікує review.** Панель «Графіки» показує один source наявного MathLive-редактора. [E2.7b](sampling/README.md) пройшов зовнішнє review за повідомленням користувача для `6323fd491ca4970e96a99607ee8b39eef8591cef`. Це реалізація явних кривих, не всього CALC-01/D-05 чи повного калькулятора.
+## Шлях даних і актуальність
+
+`ExpressionEditor` → `DocumentStore.expressionSource` → [session.ts](session.ts) → наявний [scheduler/Worker](../workers/README.md#sampling-e27b) → accepted geometry → [adapter.ts](adapter.ts) → JSXGraph SVG.
+
+Зміна source збільшує `mathRevision`, зберігаючи MathLive undo та числову history. Заміна документа змінює epoch; viewport bounds використовують наявний `viewportRevision`. `ResizeObserver` вимірює **саму площину**, без смуги статусу: ширина/висота округлюються вниз до цілих CSS px і надсилаються sampler. Це тимчасовий screen extent, без запису до документа чи undo. Математичні межі беруться тільки з `document.viewport`.
+
+`createPlotSession(store, scheduler, display, frameClock?)` підписується на store; `resize(width,height)` задає screen extent, `retry()` виконує явний restart і submit актуального snapshot, `dispose()` скасовує rAF, відписується й dispose-ить scheduler. Зміни об'єднуються до одного submit на animation frame. Один редактор має стабільний ID `editor-expression`; authoritative source зберігається в запиті та результаті. У запиті `rows=[]`: список визначень/виразів у цьому ID не додається.
+
+Зміна source, версій або screen extent **негайно** прибирає стару геометрію та показує «Обчислення графіка…». До coalesced submit діє локальний fence за source/версіями/viewport; після submit додатково працюють requestId/session/latest-only gates наявного scheduler. Completion старого target не може повернути попередній кадр. Попередні кадри під час обчислення не залишаються на площині. Session не запускає parsing, point evaluation або іншого математичного runtime в UI.
+
+Порожній source прибирає криву, скасовує роботу й пропонує ввід. Синтаксичні/підготовчі помилки показують локальну українську діагностику; повністю недопустима область має окремий стан. `unresolved`/`budget-exhausted` показують перевірені сегменти з явним повідомленням про **часткову** побудову. Offscreen-порожній результат описується як відсутність кривої у видимій області. Transport/Worker failure прибирає геометрію та надає «Повторити побудову»; обмежене automatic recovery залишається відповідальністю scheduler. Смуга статусу має сталу висоту, щоб зміна тексту не створювала resize/submit-цикл.
+## Межа JSXGraph
+
+`numericSegments(segments)` копіює кожен сегмент в окрему пару `[number[], number[]]`, зберігаючи порядок і всі вершини. Некоректні/нескінченні або неупорядковані дані відхиляються до зміни board. `createNumericRenderer(board, free)` має `render(segments, viewport?)` та ідемпотентний `dispose()`; його API взагалі не приймає source чи AST. Publication не передається JSXGraph за посиланням: заморожені координати копіюються у власні mutable arrays бібліотеки.
+
+Кожна пара створюється лише через `board.create('curve', [xs,ys], attributes)`. Немає functiongraph, рядків формул або callbacks значень. `doAdvancedPlot`, `doAdvancedPlotOld`, `RDPsmoothing` вимкнені; data plot залишається полілінією (`bezierDegree=1`, перевірено в browser). Кожен segment має власний object/path: gaps не з'єднуються. Перед оновленням старі objects видаляються під suspend/unsuspend; dispose видаляє їх і викликає `JXG.JSXGraph.freeBoard`.
+
+[board.ts](board.ts) створює SVG board з осями й числовим bounding box. Власні pointer/keyboard events, pan, zoom/wheel/pinch, navigation controls та вбудований resize observer вимкнені до E2.9. Розміром керує тільки plot ResizeObserver; він не змінює математичних меж. [Офіційні data plots](https://jsxgraph.org/docs/Curve.html), [init/freeBoard](https://jsxgraph.org/docs/JXG.JSXGraph.html) звірено з установленим вихідним кодом **JSXGraph 1.13.3**; поточний онлайн API описує новішу версію.
+
+Осі/підписи використовують CSS token `--color-text-muted`, крива — `--color-focus`. SVG успадковує світлу/темну/system палітру: зміна теми не змінює store, не перебудовує board і не надсилає математичних запитів. Unmount відключає ResizeObserver, store subscription, pending rAF, Worker scheduler і board; React StrictMode/remount перевіряються тим самим продуктовим компонентом.
+## Bundle та CSP
+
+JSXGraph 1.13.3 вже був pinned у lockfile й використовувався в R2; нових залежностей немає. Production тепер містить JSXGraph у main bundle та справжній compute Worker. Vite попереджає про прямий `eval` у `jsxgraph/src/parser/jessiecode.js:670` (компіляція JessieCode), а також великий chunk. Наявність цього коду в bundle є ризиком бібліотеки; renderer не викликає цей шлях і не передає туди source користувача.
+
+Browser-сценарій задає для production сторінки **та Worker assets** CSP зі `script-src 'self' 'unsafe-inline'` **без `unsafe-eval`**: keyboard-ввід, sampling у module Worker та SVG-крива мають пройти без CSP violations/page errors. `unsafe-inline` лишається для наявного head-script вибору теми та стилів MathLive; це вибір перевірки, а не доданий глобальний CSP сервера чи твердження про повний security audit. Підміни `eval`, переписування бібліотеки й увімкнення JessieCode не використовуються. Performance SLA, code splitting і решта CSP-політики не оголошуються виконаними.
+## Перевірки та межі
+
+[Unit/integration](../../test/unit/plot-renderer.test.ts) перевіряють окремі arrays, ізоляцію mutable даних, update/remove/free, негайний source/extent fence до rAF submit, coalescing, metadata, epoch, empty/invalid/recovery та cleanup через наявний scheduler. [Browser suite](../../test/browser/plot.check.mjs) використовує production App і окремий спостережний fixture без продуктових hooks. Він звіряє всі числові вершини renderer з Worker publication, screen coordinates, незалежні значення та внутрішні точки хорд для прямої, x², 1/x, sqrt, вузького sigmoid, sigmoid/ReLU peak та обох Power-регресій. Самплери JSXGraph `plotCurve*`/`updateParametricCurve*` інструментовані: очікується нуль викликів.
+
+Test-only tan використовує той самий numerical kernel E2.7b з `Math.tan` і pole bounds, після чого той самий renderer; для кожного полюса перевіряються окремі paths і діапазони x. Продуктовий trig-каталог не змінений. Stale-тест затримує **справжнє** Worker event, змінює source/epoch і випускає стару відповідь. Окремо перевірено burst, resize, invalid → valid, empty/domain/partial, Worker HTTP failure/retry, відсутність навігації та обчислень на theme switch, remount і дві теми на desktop/narrow.
+
+Це числова й візуальна перевірка конкретних fixtures. Чинні обмеження sampler — широкі bounds, singular slopes, Float64 і явні budget gaps — збережені. Sqrt/полюси можуть мати часткову геометрію з повідомленням. E2.8/стилі/точки, E2.9/навігація, E2.11/список, нейромережа й новий синтаксис у цю задачу не входять. Фактичні команди, середовище, знімки та результати — у [README тулу](../../README.md#числовий-renderer-e27c).

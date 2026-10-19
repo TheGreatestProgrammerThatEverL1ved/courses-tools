@@ -27,7 +27,9 @@ test('source одного виразу переживає числові undo/re
   store.dispatch(setValue(weight.id, 5));
   store.undo();
   const history = store.getSnapshot().history;
+  const beforeSource = store.getSnapshot().versions;
   store.setExpressionSource('f\\left(\\right)');
+  assert.deepEqual(store.getSnapshot().versions, { ...beforeSource, mathRevision: beforeSource.mathRevision + 1 });
   assert.deepEqual(store.getSnapshot().history, history);
   assert.equal(store.getSnapshot().document.expressionSource, 'f\\left(\\right)');
   store.setWorkspaceLayout({ ...store.getSnapshot().workspace, networkRatio: 0.6 });

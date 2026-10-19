@@ -1,6 +1,6 @@
 # Адаптивне семплювання E2.7b
 
-**Реалізовано, очікує review.** [explicit.ts](explicit.ts) готує тільки числові сегменти, gaps і діагностики. Renderer, панель графіка й viewport controls належать наступним задачам. Значення функції завжди обчислює [API E2.7a](../../calculator/README.md#explicit-curve-e27a); окремого числового тлумачення source немає.
+**Зовнішнє review пройдено за повідомленням користувача для `6323fd491ca4970e96a99607ee8b39eef8591cef`.** [explicit.ts](explicit.ts) готує тільки числові сегменти, gaps і діагностики. Renderer і панель графіка додані окремо в [E2.7c](../README.md); viewport controls належать E2.9. Значення функції завжди обчислює [API E2.7a](../../calculator/README.md#explicit-curve-e27a); окремого числового тлумачення source немає.
 ## API
 
 ```ts

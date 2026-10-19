@@ -268,7 +268,7 @@ test('E1.5: modal, переходи між панелями й ізоляція 
       // Відкритий dialog не лишає обробника Escape чи Tab після unmount.
       await page.keyboard.press('Escape'); await page.keyboard.press('Tab');
       await page.evaluate(() => window.__fixture.mount()); await waitForPong(page);
-      assert.equal(await page.evaluate(() => window.__fixture.subscriptions()), 1);
+      assert.equal(await page.evaluate(() => window.__fixture.subscriptions()), 2);
       await nav(page, 'Нейромережа').press('Enter'); await page.keyboard.press('Tab'); await focused(opener(page));
     }
   });

@@ -1,0 +1,33 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import type { DocumentStore } from '../state/index.ts';
+import { createComputationScheduler } from '../workers/scheduler.ts';
+import { mountPlotBoard } from './board.ts';
+import { createPlotSession } from './session.ts';
+import type { PlotDisplay } from './session.ts';
+
+export function PlotPanel({ store }: { store: DocumentStore }) {
+  const host = useRef<HTMLDivElement>(null);
+  const session = useRef<ReturnType<typeof createPlotSession> | null>(null);
+  const [state, setState] = useState<PlotDisplay>({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».' });
+  useLayoutEffect(() => {
+    const renderer = mountPlotBoard(host.current!);
+    const current = createPlotSession(store, createComputationScheduler(), next => {
+      renderer.render(next.curve?.segments ?? [], next.viewport);
+      setState(next);
+    });
+    session.current = current;
+    const observer = new ResizeObserver(entries => {
+      const { width, height } = entries[0].contentRect;
+      current.resize(width, height);
+    });
+    observer.observe(host.current!);
+    return () => { observer.disconnect(); current.dispose(); renderer.dispose(); session.current = null; };
+  }, [store]);
+  return <div className="plot-panel" data-phase={state.phase} aria-busy={state.phase === 'waiting'}>
+    <div className="plot-board" ref={host} role="img" aria-label="Координатна площина явного графіка" />
+    <div className="plot-notice">
+      <p role="status">{state.message}</p>
+      {state.phase === 'error' && <button onClick={() => session.current?.retry()}>Повторити побудову</button>}
+    </div>
+  </div>;
+}

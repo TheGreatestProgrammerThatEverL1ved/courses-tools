@@ -143,7 +143,7 @@ export function createDocumentStore(initialDocument: LabDocument = createEmptyDo
       if (typeof source !== 'string') throw new Error('Source виразу має бути текстом.');
       if (source === snapshot.document.expressionSource) return false;
       const document = copyDocument({ ...snapshot.document, expressionSource: source });
-      publish(document, snapshot.session, history, transaction, snapshot.versions);
+      publish(document, snapshot.session, history, transaction);
       return true;
     },
     // Налаштування UI не займають document history й не переривають чернетку/транзакцію.

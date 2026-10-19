@@ -6,6 +6,7 @@ import { Splitter } from './Splitter.tsx';
 import { Inspector } from '../Inspector.tsx';
 import { ExpressionEditor } from '../../calculator/editor/ExpressionEditor.tsx';
 import { ActivationHelp } from '../../calculator/ActivationHelp.tsx';
+import { PlotPanel } from '../../plot/PlotPanel.tsx';
 
 function Panel({ id, title, children, panelRef }: {
   id: string; title: string; children: ReactNode; panelRef?: RefObject<HTMLElement | null>;
@@ -50,7 +51,7 @@ export function Workspace({ store }: { store: DocumentStore }) {
     </p>
     <Panel id="functions" title="Функції"><ExpressionEditor store={store} source={document.expressionSource} /><ActivationHelp /></Panel>
     <Splitter {...splitter} split="functions" />
-    <Panel id="graphs" title="Графіки"><p className="empty-state">Тут відображатимуться графіки функцій.</p></Panel>
+    <Panel id="graphs" title="Графіки"><PlotPanel store={store} /></Panel>
     <Splitter {...splitter} split="graphs" />
     <div className="right-panels">
       <Panel id="network" title="Нейромережа" panelRef={networkPanel}>

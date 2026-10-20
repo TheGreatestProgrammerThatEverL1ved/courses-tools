@@ -22,6 +22,25 @@ async function finish(page) {
 async function publication(page) {
   return page.evaluate(() => window.__workerTraffic.flatMap(w => w.responses).filter(m => m.type === 'result' && m.geometry).at(-1));
 }
+// setViewportSize can resolve before responsive layout/ResizeObserver/rAF.
+// Read the independent panel extent, not just the board's own old rectangle.
+function pointLayoutReady({ width, height, desktop }) {
+  if (innerWidth !== width || innerHeight !== height || !window.__plot.layoutCurrent()) return false;
+  const workspace = document.querySelector('.workspace'), panel = document.querySelector('.plot-panel');
+  if (getComputedStyle(workspace).display !== (desktop ? 'grid' : 'flex') || panel.dataset.phase !== 'ready') return false;
+  const rect = panel.getBoundingClientRect(), notice = panel.querySelector('.plot-notice').getBoundingClientRect();
+  const stats = window.__plot.stats(), snapshot = window.__plot.store.getSnapshot();
+  const requests = window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate');
+  const request = requests.at(-1);
+  const result = window.__workerTraffic.flatMap(w => w.responses).filter(m => m.type === 'result' && m.geometry).at(-1);
+  const v = result?.geometry.viewport;
+  return stats.width === Math.floor(rect.width) && stats.height === Math.floor(rect.height - notice.height)
+    && v?.width === stats.width && v.height === stats.height
+    && ['xMin', 'xMax', 'yMin', 'yMax'].every(key => v[key] === snapshot.document.viewport[key])
+    && request?.requestId === result.requestId && request.sessionId === result.sessionId
+    && Object.keys(snapshot.versions).every(key => result[key] === snapshot.versions[key])
+    && result.geometry.curves[0]?.source === snapshot.document.expressionSource && stats.points.length === 1;
+}
 function renderedGeometry(stats, g, v) {
   assert.deepEqual(stats.curves.map(c => c.x.map((x, i) => [x, c.y[i]])), g.segments);
   assert.deepEqual(stats.plotting, []);
@@ -158,18 +177,23 @@ test('E2.7c: продуктовий renderer, числові координат�
 
   await t.test('E2.8a: resize, дві теми desktop/narrow та remount зберігають source і координати точки', async t => {
     const page = await open(t); await input(page, '(2,4)'); await finish(page);
-    for (const [name, width, height] of [['desktop', 1366, 768], ['narrow', 390, 844]]) {
+    for (const [name, width, height, desktop] of [['desktop', 1366, 768, true], ['narrow', 390, 844, false], ['desktop-return', 1366, 768, true]]) {
+      const target = { width, height, desktop };
+      if (name !== 'desktop') {
+        // Deterministically exercise the stale ready state before each resize:
+        // it must not satisfy readiness for the next viewport.
+        assert.equal(await page.evaluate(pointLayoutReady, target), false);
+      }
       await page.setViewportSize({ width, height });
-      await page.waitForFunction(() => {
-        const stats = window.__plot.stats(), rect = document.querySelector('.plot-board').getBoundingClientRect();
-        return document.querySelector('.plot-panel').dataset.phase === 'ready' && stats.width === Math.floor(rect.width) && stats.height === Math.floor(rect.height);
-      });
+      await page.waitForFunction(pointLayoutReady, target);
+      const before = await page.evaluate(() => ({
+        source: window.__plot.store.getSnapshot().document.expressionSource,
+        requests: window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length,
+        created: window.__plot.stats().created,
+      }));
+      const resized = await publication(page);
+      renderedPoint(await page.evaluate(() => window.__plot.stats()), resized.geometry, [2, 4]);
       for (const theme of ['light', 'dark']) {
-        const before = await page.evaluate(() => ({
-          source: window.__plot.store.getSnapshot().document.expressionSource,
-          requests: window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length,
-          created: window.__plot.stats().created,
-        }));
         await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
         await page.waitForFunction(() => {
           const e = document.createElement('span'); e.style.color = 'var(--color-focus)'; document.body.append(e);
@@ -182,9 +206,12 @@ test('E2.7c: продуктовий renderer, числові координат�
         assert.equal(stats.created, before.created);
         assert.equal(await page.evaluate(() => window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length), before.requests);
         assert.equal(await page.evaluate(() => window.__plot.store.getSnapshot().document.expressionSource), before.source);
+        assert.equal(await page.locator('math-field').evaluate(f => f.value), before.source);
+        assert.deepEqual(pub, resized);
+        assert.equal(await page.evaluate(pointLayoutReady, target), true);
         await page.locator('#graphs-panel').scrollIntoViewIfNeeded();
         await page.screenshot({ path: join(artifacts, `point-${name}-${theme}.png`), fullPage: true });
-        evidence.scenarios.push({ name: `point-${name}-${theme}`, marker: stats.points[0], viewport: pub.geometry.viewport });
+        evidence.scenarios.push({ name: `point-${name}-${theme}`, source: before.source, requests: before.requests, created: before.created, marker: stats.points[0], viewport: pub.geometry.viewport });
       }
     }
     for (let n = 0; n < 3; n++) {

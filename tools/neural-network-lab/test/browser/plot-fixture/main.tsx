@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import JXG from 'jsxgraph';
 import { App } from '../../../src/app/App.tsx';
 import { createDocumentStore } from '../../../src/state/index.ts';
+import { projectLayout } from '../../../src/ui/panels/layout.ts';
 import { mountPlotBoard } from '../../../src/plot/board.ts';
 import { createSamplingMeter, sampleNumericalCurve } from '../../../src/plot/sampling/explicit.ts';
 import '../../../src/styles.css';
@@ -27,6 +28,16 @@ let tanRenderer: ReturnType<typeof mountPlotBoard> | undefined;
 let tanHost: HTMLDivElement | undefined;
 const api = {
   store,
+  layoutCurrent() {
+    const workspace = document.querySelector<HTMLElement>('.workspace');
+    if (!workspace) return false;
+    const { width, height } = workspace.getBoundingClientRect();
+    const projected = projectLayout(store.getSnapshot().workspace, { width, height });
+    // CSS serializes numbers with less precision than JS. This only checks
+    // that React has projected the measured workspace, not mathematical data.
+    return [['--functions-width', projected.columns[0]], ['--graphs-width', projected.columns[1]], ['--network-height', projected.network]]
+      .every(([name, size]) => Math.abs(parseFloat(workspace.style.getPropertyValue(name as string)) - Number(size)) < 1e-6);
+  },
   unmount() { root.unmount(); },
   mount() { root = createRoot(document.getElementById('root')!); render(); },
   stats() {

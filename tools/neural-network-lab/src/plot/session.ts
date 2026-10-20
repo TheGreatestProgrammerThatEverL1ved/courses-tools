@@ -3,12 +3,15 @@ import type { ComputationPublication, createComputationScheduler } from '../work
 import type { PlotViewport, SampledCurve } from './sampling/contract.ts';
 import { isViewport } from './sampling/contract.ts';
 import type { NumericPoint } from '../math/contract.ts';
+import { samePointStyle } from './styles.ts';
+import type { PointStyle } from './styles.ts';
 import { sameCurveStyle } from './styles.ts';
 import type { CurveStyle } from './styles.ts';
 
 export const EDITOR_CURVE_ID = 'editor-expression';
 export interface PlotDisplay {
   style: CurveStyle;
+  pointStyle: PointStyle;
   phase: 'empty' | 'waiting' | 'ready' | 'partial' | 'domain' | 'error';
   message: string;
   viewport?: PlotViewport;
@@ -26,8 +29,8 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   clock = frameClock) {
   let width = 0, height = 0, wanted = '', frame: number | undefined, disposed = false;
   let lastDisplay: PlotDisplay | undefined;
-  function show(next: Omit<PlotDisplay, 'style'>) {
-    lastDisplay = { ...next, style: store.getSnapshot().document.curveStyle };
+  function show(next: Omit<PlotDisplay, 'style' | 'pointStyle'>) {
+    lastDisplay = { ...next, style: store.getSnapshot().document.curveStyle, pointStyle: store.getSnapshot().document.pointStyle };
     display(lastDisplay);
   }
   const target = () => {
@@ -77,7 +80,8 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     if (wanted === current.key) {
       // Reuse only the currently displayed state, including waiting/error.
       // A style edit can never resurrect geometry fenced by a source/extent edit.
-      if (lastDisplay && !sameCurveStyle(lastDisplay.style, store.getSnapshot().document.curveStyle)) show(lastDisplay);
+      if (lastDisplay && (!sameCurveStyle(lastDisplay.style, store.getSnapshot().document.curveStyle)
+        || !samePointStyle(lastDisplay.pointStyle, store.getSnapshot().document.pointStyle))) show(lastDisplay);
       return;
     }
     wanted = current.key;

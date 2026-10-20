@@ -1,5 +1,6 @@
 import { copyDocument, requireEntity } from './document.ts';
 import type { EntityId, LabDocument, NumericEntity, Viewport } from './document.ts';
+import type { PointStyle } from '../plot/styles.ts';
 import type { CurveStyle } from '../plot/styles.ts';
 
 export type DocumentCommand =
@@ -10,13 +11,15 @@ export type DocumentCommand =
   | { readonly type: 'set-visible'; readonly id: EntityId; readonly visible: boolean }
   | { readonly type: 'reorder'; readonly ids: readonly EntityId[] }
   | { readonly type: 'set-viewport'; readonly viewport: Viewport }
-  | { readonly type: 'set-curve-style'; readonly style: CurveStyle };
+  | { readonly type: 'set-curve-style'; readonly style: CurveStyle }
+  | { readonly type: 'set-point-style'; readonly style: PointStyle };
 
 // Весь кандидат створюється/перевіряється до публікації; жодного запису в старий документ.
 export function applyCommand(document: LabDocument, command: DocumentCommand): LabDocument {
   let entities = document.entities;
   let viewport = document.viewport;
   let curveStyle = document.curveStyle;
+  let pointStyle = document.pointStyle;
   switch (command.type) {
     case 'add':
       entities = [...entities, command.entity];
@@ -54,6 +57,9 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
     case 'set-viewport':
       viewport = command.viewport;
       break;
+    case 'set-point-style':
+      pointStyle = command.style;
+      break;
     case 'set-curve-style':
       curveStyle = command.style;
       break;
@@ -62,5 +68,5 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
       throw new Error(`Невідома команда: ${String(unreachable)}`);
     }
   }
-  return copyDocument({ ...document, entities, viewport, curveStyle });
+  return copyDocument({ ...document, entities, viewport, curveStyle, pointStyle });
 }

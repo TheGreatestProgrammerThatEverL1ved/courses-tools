@@ -68,10 +68,30 @@ function renderedPoint(stats, geometry, expected) {
   const screen = [(expected[0] - v.xMin) * v.width / (v.xMax - v.xMin), (v.yMax - expected[1]) * v.height / (v.yMax - v.yMin)];
   for (let i = 0; i < 2; i++) assert.ok(Math.abs(marker.screen[i] - screen[i]) < 1e-7);
   assert.ok(Math.abs(marker.cx - screen[0]) < 0.01); assert.ok(Math.abs(marker.cy - screen[1]) < 0.01);
-  assert.equal(marker.visible, 'visible'); assert.ok(marker.radius >= 4);
+  assert.equal(marker.visible, 'visible'); assert.ok(marker.radius >= marker.size);
   assert.deepEqual(stats.plotting, []);
   assert.equal(stats.width, v.width); assert.equal(stats.height, v.height);
   assert.deepEqual(stats.box.map(n => Math.round(n * 1e9) / 1e9), [v.xMin, v.yMax, v.xMax, v.yMin]);
+}
+
+function pointStyle(stats, style, color) {
+  assert.equal(stats.points.length, 1); const p = stats.points[0];
+  assert.equal(p.stroke, color); assert.equal(p.fill, color); assert.equal(p.size, style.size);
+  assert.equal(p.width, 2); assert.equal(p.opacity, style.opacity);
+  assert.equal(p.fillOpacity, style.marker === 'open' ? 0 : style.opacity);
+  assert.equal(p.attributes.stroke, style.color === 'theme' ? 'var(--color-focus)' : style.color);
+  assert.equal(p.attributes.fill, p.attributes.stroke);
+  assert.equal(Number(p.attributes['stroke-opacity']), style.opacity);
+  assert.equal(Number(p.attributes['fill-opacity']), style.marker === 'open' ? 0 : style.opacity);
+  // JSXGraph 1.13.3 adds 1 px to the configured size for a circle.
+  assert.equal(Number(p.attributes.rx), style.size + 1); assert.equal(Number(p.attributes.ry), style.size + 1);
+}
+async function settledPointStyle(page, color) {
+  await page.waitForFunction(color => {
+    const p = window.__plot.stats().points[0], s = window.__plot.store.getSnapshot().document.pointStyle;
+    return p?.stroke === color && p.fill === color && p.size === s.size && p.radius === s.size + 1
+      && p.opacity === s.opacity && p.fillOpacity === (s.marker === 'open' ? 0 : s.opacity);
+  }, color);
 }
 
 async function plotSnapshot(page) {
@@ -196,6 +216,20 @@ test('E2.7c: продуктовий renderer, числові координат�
     assert.ok(Math.abs(markerScreen[0] - 12 * v.width / 20) < 0.01);
     assert.ok(Math.abs(markerScreen[1] - 6 * v.height / 20) < 0.01);
     assert.deepEqual(await page.evaluate(() => window.__csp), []); assert.deepEqual(errors, []);
+    const pointRequests = await page.evaluate(() => window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length);
+    const markerNode = await marker.elementHandle();
+    await page.getByText('Вигляд точки', { exact: true }).click();
+    const pointControls = page.locator('.point-style-controls');
+    await pointControls.getByRole('spinbutton', { name: 'Розмір точки (px)' }).fill('8');
+    await pointControls.getByRole('combobox', { name: 'Маркер точки' }).selectOption('open');
+    await page.waitForFunction(() => {
+      const p = [...document.querySelectorAll('.plot-board svg ellipse')].find(e => getComputedStyle(e).visibility === 'visible');
+      return Number(p?.getAttribute('rx')) === 9 && Number(getComputedStyle(p).fillOpacity) === 0;
+    });
+    assert.equal(await markerNode.evaluate(e => e.isConnected), true);
+    assert.deepEqual(await marker.evaluate(el => [Number(el.getAttribute('cx')), Number(el.getAttribute('cy'))]), markerScreen);
+    assert.equal(await page.evaluate(() => window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length), pointRequests);
+    assert.deepEqual(await page.evaluate(() => window.__csp), []); assert.deepEqual(errors, []);
     evidence.scenarios.push({ name: 'production keyboard point/CSP', source: point.geometry.curves[0].source, coordinates: [2, 4], markerScreen });
   });
 
@@ -278,6 +312,133 @@ test('E2.7c: продуктовий renderer, числові координат�
       assert.equal((await page.evaluate(() => window.__plot.stats())).active, 1);
       renderedPoint(await page.evaluate(() => window.__plot.stats()), (await publication(page)).geometry, [2, 4]);
     }
+  });
+
+  await t.test('E2.8c: keyboard/SVG, marker identity, theme/custom, transparent centre, resize/narrow і cleanup', async t => {
+    const page = await open(t); await input(page, '(2,4)'); await finish(page);
+    await page.getByText('Вигляд точки', { exact: true }).focus(); await page.keyboard.press('Enter');
+    const controls = page.locator('.point-style-controls');
+    for (const [name, width, height, desktop] of [['desktop', 1366, 768, true], ['narrow', 390, 844, false], ['desktop-return', 1366, 768, true]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction(plotLayoutReady, { width, height, desktop });
+      const baseline = await plotSnapshot(page), pub = await publication(page);
+      const original = baseline.stats.points[0];
+      await page.evaluate(() => { window.__marker = [...document.querySelectorAll('.plot-board svg ellipse')].find(e => getComputedStyle(e).visibility === 'visible'); });
+      async function stable() {
+        const now = await plotSnapshot(page);
+        assert.equal(now.requests, baseline.requests); assert.deepEqual(now.snapshot.versions, baseline.snapshot.versions);
+        assert.equal(now.snapshot.document.expressionSource, baseline.snapshot.document.expressionSource);
+        assert.deepEqual(now.snapshot.document.curveStyle, baseline.snapshot.document.curveStyle);
+        assert.equal(now.stats.created, baseline.stats.created); assert.deepEqual(await publication(page), pub);
+        const p = now.stats.points[0];
+        assert.equal(p.id, original.id); assert.deepEqual(p.coordinates, original.coordinates);
+        assert.deepEqual(p.screen, original.screen); assert.equal(p.cx, original.cx); assert.equal(p.cy, original.cy);
+        assert.equal(await page.evaluate(() => window.__marker?.isConnected), true);
+        renderedPoint(now.stats, pub.geometry, [2, 4]);
+        return now;
+      }
+      const mode = controls.getByRole('combobox', { name: 'Колір точки' });
+      await mode.focus(); await page.keyboard.press('End'); await page.keyboard.press('Enter');
+      await controls.getByLabel('Власний колір точки').fill('#336699');
+      const size = controls.getByRole('spinbutton', { name: 'Розмір точки (px)' });
+      await size.focus(); await page.keyboard.press('Control+A'); await page.keyboard.type('8');
+      assert.equal(await size.evaluate(e => getComputedStyle(e).outlineStyle), 'solid');
+      assert.ok(await size.evaluate(e => parseFloat(getComputedStyle(e).outlineWidth)) >= 2);
+      const opacity = controls.getByRole('slider', { name: 'Непрозорість точки' });
+      await opacity.focus(); await page.keyboard.press('Home');
+      await page.waitForFunction(() => window.__plot.stats().points[0]?.opacity === 0);
+      let now = await stable(); assert.equal(now.snapshot.document.pointStyle.opacity, 0);
+      assert.equal(now.stats.points[0].fillOpacity, 0);
+      await page.keyboard.press('End'); await page.keyboard.press('ArrowLeft');
+      const marker = controls.getByRole('combobox', { name: 'Маркер точки' });
+      for (const [key, expected] of [['End', 'open'], ['Home', 'filled']]) {
+        await marker.focus(); await page.keyboard.press(key); await page.keyboard.press('Enter');
+        await settledPointStyle(page, 'rgb(51, 102, 153)');
+        now = await stable(); assert.equal(now.snapshot.document.pointStyle.marker, expected);
+        pointStyle(now.stats, now.snapshot.document.pointStyle, 'rgb(51, 102, 153)');
+      }
+      await size.fill('21'); await controls.getByRole('alert').waitFor();
+      assert.equal((await stable()).snapshot.document.pointStyle.size, 8);
+      await size.fill('7.5'); await settledPointStyle(page, 'rgb(51, 102, 153)');
+      assert.equal(await controls.getByRole('alert').count(), 0);
+      await marker.selectOption('open'); await settledPointStyle(page, 'rgb(51, 102, 153)');
+      for (const theme of ['light', 'dark']) {
+        await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+        now = await stable(); pointStyle(now.stats, now.snapshot.document.pointStyle, 'rgb(51, 102, 153)');
+        assert.equal(now.stats.points[0].fillOpacity, 0);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+        await controls.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: join(artifacts, `point-style-${name}-${theme}.png`), fullPage: true });
+        evidence.scenarios.push({ name: `point-style-${name}-${theme}`, style: now.snapshot.document.pointStyle, marker: now.stats.points[0], requests: now.requests });
+      }
+      await mode.focus(); await page.keyboard.press('Home'); await page.keyboard.press('Enter');
+      for (const theme of ['light', 'dark']) {
+        await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+        const color = await themeColor(page); await settledPointStyle(page, color);
+        now = await stable(); pointStyle(now.stats, now.snapshot.document.pointStyle, color);
+      }
+    }
+    await page.evaluate(() => window.__plot.unmount());
+    await page.waitForFunction(() => window.__plot.stats().active === 0 && window.__workerTraffic.every(w => w.terminated));
+    assert.equal(await page.locator('.plot-board svg').count(), 0);
+    await page.evaluate(() => window.__plot.mount()); await page.locator('.plot-panel[data-phase="ready"]').waitFor();
+    const now = await plotSnapshot(page); assert.equal(now.stats.active, 1);
+    renderedPoint(now.stats, (await publication(page)).geometry, [2, 4]);
+    pointStyle(now.stats, now.snapshot.document.pointStyle, await themeColor(page));
+  });
+
+  await t.test('E2.8c: document/MathLive undo, незалежність стилів і pending/stale transitions', async t => {
+    const page = await open(t, origin, true); await input(page, 'x^2'); await finish(page);
+    const field = page.locator('math-field');
+    await field.focus(); await page.keyboard.press('Control+A');
+    await field.evaluate(element => {
+      const clipboardData = new DataTransfer(); clipboardData.setData('text/plain', '(2,4)');
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    });
+    await finish(page);
+    const source = await field.evaluate(f => f.value);
+    const undoState = await field.evaluate(f => ({ undo: f.canUndo(), redo: f.canRedo() })); assert.equal(undoState.undo, true);
+    await page.getByText('Вигляд точки', { exact: true }).click();
+    const controls = page.locator('.point-style-controls'), before = await plotSnapshot(page);
+    await controls.getByRole('spinbutton', { name: 'Розмір точки (px)' }).fill('9');
+    await controls.getByRole('combobox', { name: 'Маркер точки' }).selectOption('open');
+    await controls.getByRole('button', { name: 'Скасувати зміну точки', exact: true }).click();
+    assert.equal((await plotSnapshot(page)).snapshot.document.pointStyle.marker, 'filled');
+    await controls.getByRole('button', { name: 'Повторити зміну точки', exact: true }).click();
+    let now = await plotSnapshot(page); const chosen = now.snapshot.document.pointStyle;
+    assert.equal(chosen.marker, 'open'); assert.equal(chosen.size, 9);
+    assert.equal(now.requests, before.requests); assert.deepEqual(now.snapshot.versions, before.snapshot.versions);
+    assert.equal(now.stats.points[0].id, before.stats.points[0].id);
+    assert.deepEqual(await field.evaluate(f => ({ undo: f.canUndo(), redo: f.canRedo() })), undoState);
+    assert.equal(await field.evaluate(f => f.value), source);
+    await field.focus(); await page.keyboard.press('Control+Z'); await finish(page);
+    assert.equal(await field.evaluate(f => f.value), 'x^2');
+    await page.keyboard.press('Control+Y'); await finish(page); assert.equal(await field.evaluate(f => f.value), source);
+    await page.evaluate(() => window.__plot.store.dispatch({ type: 'set-curve-style', style: { color: '#884422', width: 6, opacity: 0.5, line: 'dashed' } }));
+    for (const next of ['x^2', '(2,4)', '(2,)', '(3,5)', '1/x', '(2,4)']) {
+      await input(page, next); await finish(page); now = await plotSnapshot(page);
+      assert.deepEqual(now.snapshot.document.pointStyle, chosen); assert.equal(now.snapshot.document.curveStyle.width, 6);
+      if (next.includes(',') && next !== '(2,)') {
+        renderedPoint(now.stats, (await publication(page)).geometry, next === '(3,5)' ? [3, 5] : [2, 4]);
+        pointStyle(now.stats, chosen, await themeColor(page));
+      } else if (next === '(2,)') assert.equal(now.stats.points.length + now.stats.curves.length, 0);
+      else curveStyle(now.stats, now.snapshot.document.curveStyle, 'rgb(136, 68, 34)');
+    }
+    await page.evaluate(() => { window.__hold = true; }); await input(page, '(3,5)');
+    await page.waitForFunction(() => window.__delayed.length > 0);
+    await input(page, '(4,6)');
+    const pending = await plotSnapshot(page);
+    await controls.getByRole('spinbutton', { name: 'Розмір точки (px)' }).fill('12');
+    assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'waiting');
+    now = await plotSnapshot(page); assert.equal(now.stats.points.length, 0); assert.equal(now.stats.curves.length, 0);
+    assert.deepEqual(now.snapshot.versions, pending.snapshot.versions);
+    // Release the older real Worker events only after source and style have changed.
+    await page.evaluate(() => { window.__hold = false; window.__delayed.splice(0).forEach(deliver => deliver()); });
+    await page.waitForFunction(() => window.__plot.stats().points[0]?.coordinates[0] === 4);
+    now = await plotSnapshot(page); renderedPoint(now.stats, (await publication(page)).geometry, [4, 6]);
+    pointStyle(now.stats, { ...chosen, size: 12 }, await themeColor(page));
+    await page.evaluate(() => window.__delayed.splice(0).forEach(deliver => deliver()));
+    assert.deepEqual((await plotSnapshot(page)).stats.points[0].coordinates, [4, 6]);
   });
 
   await t.test('E2.8b: keyboard/SVG, всі сегменти 1/x, theme/custom у двох темах desktop/narrow без mathematical requests', async t => {

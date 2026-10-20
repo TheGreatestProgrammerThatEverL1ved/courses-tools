@@ -1,6 +1,8 @@
 import type { PlotViewport, Point } from './sampling/contract.ts';
 import type { NumericPoint } from '../math/contract.ts';
 import { copyCurveStyle, curveAttributes, defaultCurveStyle, sameCurveStyle } from './styles.ts';
+import { copyPointStyle, defaultPointStyle, pointAttributes, samePointStyle } from './styles.ts';
+import type { PointStyle } from './styles.ts';
 import type { CurveStyle } from './styles.ts';
 
 export interface NumericObject { setAttribute(attributes: Record<string, unknown>): unknown }
@@ -27,19 +29,21 @@ export function numericSegments(segments: readonly (readonly Point[])[]): [numbe
 export function createNumericRenderer<T extends NumericObject>(board: NumericBoard<T>, free: () => void) {
   let objects: T[] = [], disposed = false;
   let currentGeometry: readonly (readonly Point[])[] | NumericPoint | undefined, currentViewport: PlotViewport | undefined;
-  let currentStyle = defaultCurveStyle;
+  let currentStyle = defaultCurveStyle, currentPointStyle = defaultPointStyle;
   function clear() { for (const object of objects) board.removeObject(object); objects = []; }
   return {
-    render(geometry: readonly (readonly Point[])[] | NumericPoint, viewport?: PlotViewport, style: CurveStyle = defaultCurveStyle) {
+    render(geometry: readonly (readonly Point[])[] | NumericPoint, viewport?: PlotViewport, style: CurveStyle = defaultCurveStyle, pointStyle: PointStyle = defaultPointStyle) {
       if (disposed) return;
       const validatedStyle = copyCurveStyle(style);
+      const validatedPointStyle = copyPointStyle(pointStyle);
       if (geometry === currentGeometry && viewport === currentViewport) {
-        if (!('kind' in geometry) && !sameCurveStyle(currentStyle, validatedStyle)) {
+        const isPoint = 'kind' in geometry;
+        if (isPoint ? !samePointStyle(currentPointStyle, validatedPointStyle) : !sameCurveStyle(currentStyle, validatedStyle)) {
           board.suspendUpdate();
-          try { for (const object of objects) object.setAttribute(curveAttributes(validatedStyle)); }
+          try { for (const object of objects) object.setAttribute(isPoint ? pointAttributes(validatedPointStyle) : curveAttributes(validatedStyle)); }
           finally { board.unsuspendUpdate(); }
         }
-        currentStyle = validatedStyle;
+        currentStyle = validatedStyle; currentPointStyle = validatedPointStyle;
         return;
       }
       const point = 'kind' in geometry ? geometry : undefined;
@@ -59,11 +63,11 @@ export function createNumericRenderer<T extends NumericObject>(board: NumericBoa
           doAdvancedPlot: false, doAdvancedPlotOld: false, RDPsmoothing: false,
         }));
         if (point) objects.push(board.create('point', [...point.coordinates], {
-          name: '', face: 'o', size: 4, strokeWidth: 2,
-          strokeColor: 'var(--color-focus)', fillColor: 'var(--color-focus)',
+          // Setting face again makes JSXGraph replace the SVG node, even for the same face.
+          name: '', face: 'o', sizeUnit: 'screen', cssClass: 'numeric-plot-point', ...pointAttributes(validatedPointStyle),
           highlight: false, fixed: true, withLabel: false, showInfobox: false,
         }));
-        currentGeometry = geometry; currentViewport = viewport; currentStyle = validatedStyle;
+        currentGeometry = geometry; currentViewport = viewport; currentStyle = validatedStyle; currentPointStyle = validatedPointStyle;
       } finally { board.unsuspendUpdate(); }
     },
     dispose() { if (disposed) return; disposed = true; clear(); free(); },

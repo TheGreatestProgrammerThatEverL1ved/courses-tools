@@ -3,7 +3,7 @@
 Публічний API — [index.ts](index.ts); ядро не залежить від React. [Тести](../../test/unit/store.test.ts) перевіряють спільну роботу команд, history, selectors і метаданих Worker через цей вхід.
 ## Підтримані дані
 
-`LabDocument` містить впорядковані числові записи `NumericEntity` (`parameter` або `input`), прямокутний `viewport`, один `expressionSource: string` E2.2 та `curveStyle` E2.8b. Запис має `id`, відображуваний `label`, скінченне `value` і `visible`. Це фундамент параметрів і поточної точки, source та статичного стилю одного редакторного виразу, без моделі мережі, обчислених формул, фіксованих входів зрізу чи схеми файла. `label` не є математичним символом.
+`LabDocument` містить впорядковані числові записи `NumericEntity` (`parameter` або `input`), прямокутний `viewport`, один `expressionSource: string` E2.2 та незалежні `curveStyle` E2.8b / `pointStyle` E2.8c. Запис має `id`, відображуваний `label`, скінченне `value` і `visible`. Це фундамент параметрів і поточної точки, source та статичного стилю одного редакторного виразу, без моделі мережі, обчислених формул, фіксованих входів зрізу чи схеми файла. `label` не є математичним символом.
 
 `createNumericEntity({ kind, label, value })` створює UUID один раз; порядок, значення, назва й history його не генерують заново. `createEmptyDocument()` задає порожній список, порожній source та область `[-10, 10] × [-10, 10]`. Store копіює вхідні дані й повертає глибоко незмінні snapshots (`readonly` і `Object.freeze`), не заморожуючи об'єкти caller.
 
@@ -17,7 +17,7 @@
 | `setExpressionSource(source)` | Source LaTeX одного MathLive-рядка в документі; без числової history; з E2.7c збільшує `mathRevision`. Активний MathLive керує undo/redo редагування. |
 | `getSnapshot()` | Стабільне посилання до наступної публікації. |
 | `subscribe(listener)` | Синхронне повідомлення після узгодженого commit; аргумент і `getSnapshot()` — той самий snapshot. Повертає ідемпотентну відписку; початкового виклику немає. |
-| `dispatch(command)` | `add`, `delete`, `set-values`, `rename`, `set-visible`, `reorder`, `set-viewport`, `set-curve-style`. `set-values` атомарно змінює кілька записів. `reorder.ids` — точна перестановка всіх ID. |
+| `dispatch(command)` | `add`, `delete`, `set-values`, `rename`, `set-visible`, `reorder`, `set-viewport`, `set-curve-style`, `set-point-style`. `set-values` атомарно змінює кілька записів. `reorder.ids` — точна перестановка всіх ID. |
 | `beginTransaction()` → `updateTransaction(command)` → `commitTransaction()` / `cancelTransaction()` | Один жест, описаний нижче. |
 | `undo()` / `redo()` | Попередні/наступні дані з новими службовими ревізіями. |
 | `replaceDocument(document)` | Внутрішня атомарна заміна, новий epoch і початкова history; без файлів та UI імпорту. |
@@ -81,3 +81,8 @@ UI відображає бажані пропорції з мінімальни�
 `dispatch({ type: 'set-curve-style', style })` атомарно встановлює весь стиль, створює одну звичайну undo-дію та відкидає redo за правилами інших document-команд. Повтор того самого нормалізованого значення — no-op. `compareDocuments` враховує стиль як зміну документа, але виключає його з math/input/viewport-проєкцій: усі версії лишаються тим самим об'єктом. Style undo/redo зберігає найновіший `expressionSource`; MathLive сам керує undo формули. Чернетка та її числове значення під час style dispatch не змінюються; undo/redo має чинну загальну політику очищення числової чернетки.
 
 Звичайний style dispatch під час активної числової транзакції відхиляється за наявним контрактом, UI вимкнене до її завершення. Проміжні числові значення, commit/cancel й числові undo/redo зберігають стиль у звичайному порядку document history. Редагування source не скидає стиль і не очищує redo-гілку document-команд. Перехід крива → точка → крива зберігає стиль; для точки він не застосовується. Тема лишається поза документом: `theme` — вибір семантичного кольору, custom hex не змінюється зі зміною теми.
+## Стиль точки E2.8c
+
+`LabDocument.pointStyle` — окремі обов'язкові валідовані/скопійовані/frozen дані. Схема, defaults і технічні діапазони — у [контракті renderer](../plot/README.md#статичний-стиль-точки-e28c). `createEmptyDocument` задає типовий стиль; неправильна команда чи заміна документа відхиляється атомарно.
+
+`dispatch({ type: 'set-point-style', style })` використовує ту саму history й політику no-op/redo/транзакцій, що й [стиль кривої](#стиль-кривої-e28b). Math/input/viewport-проєкції його не містять: style-only dispatch/undo/redo зберігає об'єкт `versions` і найновіший MathLive-source. Обидва стилі незалежні й переживають редагування source, invalid → valid та криву → точку → криву. Numeric commands/commit/cancel лишаються у спільній history; стильові controls вимкнені під час активної транзакції. [Тести](../../test/unit/point-styles.test.ts) перевіряють валідацію, snapshot isolation, history та змішані транзакції. Persistence E5 не додано.

@@ -4,16 +4,16 @@ import { createComputationScheduler } from '../workers/scheduler.ts';
 import { mountPlotBoard } from './board.ts';
 import { createPlotSession } from './session.ts';
 import type { PlotDisplay } from './session.ts';
-import { defaultCurveStyle } from './styles.ts';
+import { defaultCurveStyle, defaultPointStyle } from './styles.ts';
 
 export function PlotPanel({ store }: { store: DocumentStore }) {
   const host = useRef<HTMLDivElement>(null);
   const session = useRef<ReturnType<typeof createPlotSession> | null>(null);
-  const [state, setState] = useState<PlotDisplay>({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', style: defaultCurveStyle });
+  const [state, setState] = useState<PlotDisplay>({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', style: defaultCurveStyle, pointStyle: defaultPointStyle });
   useLayoutEffect(() => {
     const renderer = mountPlotBoard(host.current!);
     const current = createPlotSession(store, createComputationScheduler(), next => {
-      renderer.render(next.point ?? next.curve?.segments ?? [], next.viewport, next.style);
+      renderer.render(next.point ?? next.curve?.segments ?? [], next.viewport, next.style, next.pointStyle);
       setState(next);
     });
     session.current = current;

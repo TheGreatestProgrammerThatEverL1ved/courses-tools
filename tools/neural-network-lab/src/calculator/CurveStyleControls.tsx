@@ -14,7 +14,7 @@ export function CurveStyleControls({ store, snapshot }: { store: DocumentStore; 
     <summary>Вигляд кривої</summary>
     <fieldset disabled={snapshot.history.transactionActive}>
       <legend>Лінія поточного виразу</legend>
-      <p className="curve-style-help">Ці налаштування застосовуються до кривої. Точка має типовий маркер.</p>
+      <p className="curve-style-help">Ці налаштування застосовуються до кривої. Стиль точки зберігається окремо.</p>
       <label>Колір лінії<select value={style.color === 'theme' ? 'theme' : 'custom'} onChange={event => change({ color: event.target.value === 'theme' ? 'theme' : '#c74440' })}>
         <option value="theme">Із теми</option><option value="custom">Власний</option>
       </select></label>

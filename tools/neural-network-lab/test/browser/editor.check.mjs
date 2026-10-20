@@ -60,7 +60,7 @@ test('E2.2: продуктовий MathLive-редактор одного вир
   async function open(t, url = fixture, viewport = { width: 1366, height: 768 }) {
     const page = await browser.newPage({ viewport, permissions: ['clipboard-read', 'clipboard-write'] });
     page.setDefaultTimeout(5000); t.after(() => page.close());
-    const errors = []; page.on('pageerror', error => errors.push(error.message));
+    const errors = []; page.on('pageerror', error => errors.push(error.stack));
     t.after(() => assert.deepEqual(errors, []));
     await page.goto(url); await field(page).waitFor(); return page;
   }

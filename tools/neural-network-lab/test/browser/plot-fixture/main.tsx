@@ -44,10 +44,13 @@ const api = {
     const board = [...active].at(-1);
     return { created, freed, active: active.size, plotting, box: board?.getBoundingBox(),
       width: board?.canvasWidth, height: board?.canvasHeight,
-      points: board ? Object.values(board.objects).filter((o: any) => o.elType === 'point' && o.visProp.size === 4 && o.visProp.fixed && !o.visProp.withlabel).map((p: any) => ({
-        coordinates: [p.X(), p.Y()], screen: p.coords.scrCoords.slice(1),
+      points: board ? Object.values(board.objects).filter((o: any) => o.elType === 'point' && o.visProp.cssclass === 'numeric-plot-point').map((p: any) => ({
+        id: p.id, coordinates: [p.X(), p.Y()], screen: p.coords.scrCoords.slice(1),
         cx: Number(p.rendNode.getAttribute('cx')), cy: Number(p.rendNode.getAttribute('cy')),
         stroke: getComputedStyle(p.rendNode).stroke, fill: getComputedStyle(p.rendNode).fill,
+        opacity: Number(getComputedStyle(p.rendNode).strokeOpacity), fillOpacity: Number(getComputedStyle(p.rendNode).fillOpacity),
+        attributes: Object.fromEntries(['stroke', 'stroke-width', 'stroke-opacity', 'fill', 'fill-opacity', 'rx', 'ry'].map(key => [key, p.rendNode.getAttribute(key)])),
+        size: p.visProp.size, width: parseFloat(getComputedStyle(p.rendNode).strokeWidth),
         visible: getComputedStyle(p.rendNode).visibility, radius: Number(p.rendNode.getAttribute('rx')),
       })) : [],
       curves: board ? Object.values(board.objects).filter((o: any) => o.elType === 'curve').map((c: any) => ({

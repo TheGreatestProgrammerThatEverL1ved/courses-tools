@@ -92,6 +92,8 @@ test('E2.6: штатна довідка, MathLive source та справжній
     await page.waitForFunction(() => document.activeElement?.classList.contains('keypad-toggle'));
     await page.keyboard.press('Tab');
     assert.equal(await page.locator('.curve-style-controls summary').evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Tab');
+    assert.equal(await page.locator('.point-style-controls summary').evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
     await page.keyboard.press('Tab'); assert.equal(await summary.evaluate(el => el === document.activeElement), true);
     assert.equal(await help.evaluate(el => el.open), false);
     await page.keyboard.press('Enter'); assert.equal(await help.evaluate(el => el.open), true);
@@ -122,6 +124,8 @@ test('E2.6: штатна довідка, MathLive source та справжній
     }
     await summary.focus(); await page.keyboard.press('Space');
     assert.equal(await help.evaluate(el => el.open), false);
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await page.locator('.point-style-controls summary').evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
     await page.keyboard.press('Shift+Tab');
     assert.equal(await page.locator('.curve-style-controls summary').evaluate(el => el === document.activeElement), true);
     await page.keyboard.press('Shift+Tab');

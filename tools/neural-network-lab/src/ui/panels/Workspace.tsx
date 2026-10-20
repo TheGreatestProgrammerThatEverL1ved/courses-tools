@@ -7,6 +7,7 @@ import { Inspector } from '../Inspector.tsx';
 import { ExpressionEditor } from '../../calculator/editor/ExpressionEditor.tsx';
 import { ActivationHelp } from '../../calculator/ActivationHelp.tsx';
 import { PlotPanel } from '../../plot/PlotPanel.tsx';
+import { PointStyleControls } from '../../calculator/PointStyleControls.tsx';
 import { CurveStyleControls } from '../../calculator/CurveStyleControls.tsx';
 
 function Panel({ id, title, children, panelRef }: {
@@ -51,7 +52,7 @@ export function Workspace({ store }: { store: DocumentStore }) {
       Перетягніть межу або скористайтеся стрілками. Крок 10 пікселів, із Shift — 40.
       Home та End — граничні розміри. Escape скасовує перетягування.
     </p>
-    <Panel id="functions" title="Функції"><ExpressionEditor store={store} source={document.expressionSource} /><CurveStyleControls store={store} snapshot={snapshot} /><ActivationHelp /></Panel>
+    <Panel id="functions" title="Функції"><ExpressionEditor store={store} source={document.expressionSource} /><CurveStyleControls store={store} snapshot={snapshot} /><PointStyleControls store={store} snapshot={snapshot} /><ActivationHelp /></Panel>
     <Splitter {...splitter} split="functions" />
     <Panel id="graphs" title="Графіки"><PlotPanel store={store} /></Panel>
     <Splitter {...splitter} split="graphs" />

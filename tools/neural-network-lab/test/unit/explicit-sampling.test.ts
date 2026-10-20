@@ -149,7 +149,11 @@ test('E2.7b: frame budgets спільні для кривих, source/ID/metadat
   const response = await createSnapshotEvaluator()(snapshot, () => false);
   assert.ok(response?.geometry);
   assert.ok(isComputeSnapshot(snapshot)); assert.ok(isPlotGeometry(response.geometry), JSON.stringify(response.geometry));
-  assert.ok(response.geometry.curves.reduce((n, c) => n + (c.result.ok ? c.result.value.stats.evaluations : 0), 0) <= 150);
+  assert.ok(response.geometry.curves.reduce((n, c) => {
+    if (!c.result.ok) return n;
+    assert.ok(!('kind' in c.result.value));
+    return n + c.result.value.stats.evaluations;
+  }, 0) <= 150);
   assert.equal(response.geometry.curves[2].result.ok, false);
   const envelope = { type: 'result', sessionId: 's', requestId: 'r', documentEpoch: 1, mathRevision: 0, inputRevision: 0, viewportRevision: 0, ...response };
   assert.ok(isComputeResponse(envelope));

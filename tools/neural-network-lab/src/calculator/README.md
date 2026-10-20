@@ -1,4 +1,4 @@
-# Визначення, залежності та явні криві
+# Визначення, залежності, явні криві та точки
 
 [dependencies.ts](dependencies.ts) реалізує окремий продуктовий API над наборами рядків. E2.4 пройшов зовнішнє review за повідомленням користувача для `4580b585f279d1af0ae8edb5a9bb318b02c2ca0e`. [Real runtime E2.3](../math/README.md) пройшов зовнішнє review за повідомленням користувача для `146012160843038e31cee00e3dd32a0b500f76b2`; саме він обчислює скінченні числа та перевіряє область визначення.
 ## API
@@ -24,7 +24,7 @@ const result = calculator.evaluate([
 - `rows` у вхідному порядку: `id`, `source`, `kind`, необов’язковий `symbol`, `parameters`, `dependencies`, необов’язковий `ast` і `result`;
 - `symbols`: відсортовані canonical імена, вид `variable`/`function`/`conflict` та ID усіх відповідних визначень.
 
-`dependencies` містить **ID прямих залежностей**, відсортовані незалежно від порядку рядків. `kind` — `expression`, `variable`, `function` або `invalid`. Числовий успіх має значення `{ kind: 'scalar', value: number }`; успіх визначення функції — `{ kind: 'function', symbol, parameters }`. Це дані, без executable closure. Область функції в конкретній точці перевіряється при виклику: `f(t)=1/t` є коректним визначенням, а `f(0)` дає `divide-by-zero` біля рядка виклику.
+`dependencies` містить **ID прямих залежностей**, відсортовані незалежно від порядку рядків. `kind` — `expression`, `variable`, `function`, `point` або `invalid`. Числовий успіх має значення `{ kind: 'scalar', value: number }`; успіх визначення функції — `{ kind: 'function', symbol, parameters }`. Окрема точка E2.8a має `{ kind: 'point', coordinates: [x,y] }`. Це дані, без executable closure. Область функції в конкретній точці перевіряється при виклику: `f(t)=1/t` є коректним визначенням, а `f(0)` дає `divide-by-zero` біля рядка виклику.
 
 Локальна відмова записана в `row.result`, без поля з попереднім числом. Зовнішня відмова `evaluate` означає некоректний набір/ID/бюджет або перевищення загального бюджету документа. Порожній набір допустимий. Успішний snapshot та вкладені дані заморожені й придатні для `structuredClone`. AST є похідним: для наступного обчислення передаються authoritative `id/source`, а не результати чи AST попереднього snapshot.
 ## Класифікація та граф
@@ -59,7 +59,7 @@ API підтримує [спільний реєстр Identity/Sigmoid/ReLU](../
 
 Calculator AST отримав лише три унарні heads `identity`/`sigmoid`/`relu`. Розгортання зберігає їх і початкові аргументи для того самого real runtime. Типізовані помилки аргументів, exact provenance та бюджети описані в [math API](../math/README.md#activations-e26); `relu(1/0)` не перетворюється на 0. Вбудовані виклики не створюють залежність від користувацького рядка однойменного некоректного визначення.
 
-[Каталог](catalog.ts) передає реєстр у штатну [довідку](ActivationHelp.tsx). Загальні обчислення до редактора не підключені; інтеграцію API доведено через [справжній Worker](../../test/browser/activations.check.mjs).
+[Каталог](catalog.ts) передає реєстр у штатну [довідку](ActivationHelp.tsx). Явні криві й окремі точки підключені до редактора через [plot session](../plot/README.md); інтеграцію API доведено через [справжній Worker](../../test/browser/activations.check.mjs).
 <a id="explicit-curve-e27a"></a>
 ## Підготовка явної кривої E2.7a
 
@@ -142,10 +142,28 @@ API E2.4 працює з базовим real-каталогом E2.3 і не д�
 
 [calculator-dependencies.test.ts](../../test/unit/calculator-dependencies.test.ts) перевіряє продуктовий API з незалежними математичними очікуваннями: класифікацію, forward references/переставлення, оновлення/виправлення, локальні параметри, duplicates/conflicts/cycles/unknown, початкову область та unused arguments, точне походження показників, Greek aliases, source/ID, snapshots, budgets та recovery. Float64-еталони мають похибку `1e-10 * (1 + abs(expected))`; граф, source, діагностики й snapshot перевіряються точно.
 
-Справжній [Node Worker](../../test/unit/fixtures/calculator.worker.mjs) виконує ці самі модулі без DOM, отримує cloneable дані та повертає snapshot. Перевірено результати, незалежні числові/domain очікування, послідовні зміни/відмову/виправлення визначення, відсутність scope leakage й recovery. Продуктовий browser Worker/scheduler виконує цей API у [E2.5](../workers/README.md); до редактора обчислення ще не підключені.
+Справжній [Node Worker](../../test/unit/fixtures/calculator.worker.mjs) виконує ці самі модулі без DOM, отримує cloneable дані та повертає snapshot. Перевірено результати, незалежні числові/domain очікування, послідовні зміни/відмову/виправлення визначення, відсутність scope leakage й recovery. Продуктовий browser Worker/scheduler виконує цей API у [E2.5](../workers/README.md); явні криві й окремі точки підключені до редактора через [plot session](../plot/README.md).
 
 ```sh
 node --test tools/neural-network-lab/test/unit/calculator-dependencies.test.ts
 ```
 
 Фактичні результати команд і статус review — у [README тулу](../../README.md#визначення-й-залежності-e24).
+
+<a id="numeric-point-e28a"></a>
+## Окремі точки E2.8a
+
+**Реалізовано, очікує review.** `preparePlot(row, definitions?, budget?)` використовує ті самі проходи `evaluate`/`prepareExplicitCurve` та повертає `CalculatorResult<PreparedPlot>`: підготовлену явну криву або числову точку з authoritative `id/source`, `kind: 'point'`, `coordinates: [x,y]` і прямими `dependencies`. Результат глибоко заморожений і cloneable. `prepareExplicitCurve` зберігає контракт тільки кривих.
+
+```ts
+calculator.preparePlot(
+  { id: 'p', source: '(a,f(a))' },
+  [{ id: 'a', source: 'a=2' }, { id: 'f', source: 'f(t)=t^2' }],
+); // { ok: true, value: { id: 'p', source: '(a,f(a))', kind: 'point', coordinates: [2,4], dependencies: ['a','f'] } }
+```
+
+Лише top-level кругла пара з рівно двох scalar-компонентів є точкою; звичайні `(2)`/`(x+1)` лишаються групуванням. Точка всередині scalar-виклику, списки, зайві/неповні координати та `y=(2,4)` відхиляються. Координати не отримують локальний `x` кривої: `(x,4)` дає `unknown-symbol`. `evaluate(rows)` також повертає point-row з `ast: ['Point',xAst,yAst]`; визначення scalar і функцій залишаються scalar, без tuple-параметрів.
+
+Розгортання scalar-визначень і користувацьких функцій зберігає lexical scopes, raw domain, unused arguments та exact provenance. Для обох координат разом діють source/token/AST/depth/document/expansion/call budgets; [real runtime](../math/README.md#координати-окремої-точки-e28a) використовує спільні operation/exact/time meters. Помилка однієї координати робить недоступною всю точку: координати не підміняються нулями чи останнім результатом. Нові authoritative визначення потребують нового виклику API; старий snapshot лишається незмінним.
+
+Це API наявного контексту визначень, без UI списку E2.11. Параметричні криві, набори точок, нові математичні функції й style controls не додаються. [Unit/integration](../../test/unit/points.test.ts) та [справжній browser module Worker](../../test/browser/sampling.check.mjs) перевіряють числові еталони й оновлення визначень. [Продуктовий renderer](../plot/README.md) приймає тільки готові числа.

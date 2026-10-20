@@ -25,6 +25,8 @@ export const REAL_OPERATORS = Object.freeze({
 } as const);
 export type RealOperator = keyof typeof REAL_OPERATORS;
 export interface RealNumberLiteral { readonly num: string }
+/** Atomic finite coordinates, independent of the visible viewport. */
+export interface NumericPoint { readonly kind: 'point'; readonly coordinates: readonly [number, number] }
 // WithArguments is an internal composition node: check every argument, then
 // return the body. It has no source syntax and is never sent to CE.
 export type RealAst = number | RealNumberLiteral | string | readonly [RealOperator | ActivationName | 'Delimiter' | 'WithArguments', ...RealAst[]];

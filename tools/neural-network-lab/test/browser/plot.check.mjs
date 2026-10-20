@@ -12,7 +12,7 @@ import { observeWorkers } from './worker-observer.mjs';
 import { peakCases, peakError } from '../fixtures/sampling-peaks.ts';
 import { powerCases, powerError } from '../fixtures/sampling-power.ts';
 
-const artifacts = resolve(process.env.NNLAB_ARTIFACTS || '/tmp/nnlab-e27c/browser');
+const artifacts = resolve(process.env.NNLAB_ARTIFACTS || '/tmp/nnlab-e28a/browser');
 async function input(page, source) {
   await page.locator('math-field').evaluate((field, source) => { field.setValue(source); field.dispatchEvent(new InputEvent('input', { bubbles: true })); }, source);
 }
@@ -36,6 +36,21 @@ function renderedGeometry(stats, g, v) {
       assert.ok(Math.abs(c.screen[i][1] - (v.yMax - c.y[i]) * v.height / (v.yMax - v.yMin)) < 1e-7);
     }
   }
+}
+
+function renderedPoint(stats, geometry, expected) {
+  const value = geometry.curves[0].result;
+  assert.deepEqual(value, { ok: true, value: { kind: 'point', coordinates: expected } });
+  assert.equal(stats.curves.length, 0); assert.equal(stats.points.length, 1, JSON.stringify(stats));
+  const marker = stats.points[0], v = geometry.viewport;
+  assert.deepEqual(marker.coordinates, expected);
+  const screen = [(expected[0] - v.xMin) * v.width / (v.xMax - v.xMin), (v.yMax - expected[1]) * v.height / (v.yMax - v.yMin)];
+  for (let i = 0; i < 2; i++) assert.ok(Math.abs(marker.screen[i] - screen[i]) < 1e-7);
+  assert.ok(Math.abs(marker.cx - screen[0]) < 0.01); assert.ok(Math.abs(marker.cy - screen[1]) < 0.01);
+  assert.equal(marker.visible, 'visible'); assert.ok(marker.radius >= 4);
+  assert.deepEqual(stats.plotting, []);
+  assert.equal(stats.width, v.width); assert.equal(stats.height, v.height);
+  assert.deepEqual(stats.box.map(n => Math.round(n * 1e9) / 1e9), [v.xMin, v.yMax, v.xMax, v.yMin]);
 }
 
 test('E2.7c: продуктовий renderer, числові координати та lifecycle', { timeout: 180000 }, async t => {
@@ -99,6 +114,112 @@ test('E2.7c: продуктовий renderer, числові координат�
     assert.deepEqual(await page.evaluate(() => window.__csp), violations); assert.deepEqual(errors, []);
     await mkdir(artifacts, { recursive: true }); await page.screenshot({ path: join(artifacts, 'plot-production.png'), fullPage: true });
     evidence.scenarios.push({ name: t.name, source: pub.geometry.curves[0].source, stats: pub.geometry.curves[0].result.value.stats, csp: violations });
+    await page.locator('math-field').click(); await page.keyboard.press('Control+a'); await page.keyboard.type('(2,4)'); await finish(page);
+    const point = await publication(page);
+    assert.deepEqual(point.geometry.curves[0].result, { ok: true, value: { kind: 'point', coordinates: [2, 4] } });
+    assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'ready');
+    const marker = page.locator('.plot-board svg ellipse:visible'); assert.equal(await marker.count(), 1);
+    const markerScreen = await marker.evaluate(el => [Number(el.getAttribute('cx')), Number(el.getAttribute('cy'))]);
+    const v = point.geometry.viewport;
+    assert.ok(Math.abs(markerScreen[0] - 12 * v.width / 20) < 0.01);
+    assert.ok(Math.abs(markerScreen[1] - 6 * v.height / 20) < 0.01);
+    assert.deepEqual(await page.evaluate(() => window.__csp), []); assert.deepEqual(errors, []);
+    evidence.scenarios.push({ name: 'production keyboard point/CSP', source: point.geometry.curves[0].source, coordinates: [2, 4], markerScreen });
+  });
+
+  await t.test('E2.8a: MathLive → Worker → marker, незалежні mathematical/screen координати й cleanup переходів', async t => {
+    const page = await open(t);
+    for (const [source, expected] of [['(2,4)', [2, 4]], ['(-1,0)', [-1, 0]], ['(1+1,sigmoid(0))', [2, 0.5]]]) {
+      await input(page, source); await finish(page);
+      const pub = await publication(page), stats = await page.evaluate(() => window.__plot.stats());
+      assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'ready');
+      assert.equal(pub.geometry.curves[0].source, await page.locator('math-field').evaluate(f => f.value));
+      assert.equal((await page.evaluate(() => window.__plot.store.getSnapshot().document)).expressionSource, pub.geometry.curves[0].source);
+      assert.equal(await page.locator('math-field').count(), 1); renderedPoint(stats, pub.geometry, expected);
+      evidence.scenarios.push({ name: source, geometry: pub.geometry, marker: stats.points[0] });
+    }
+    for (const source of ['x^2', '(2,4)', '(2,)', '(q,4)', '(2,1/0)', '(2,10^{400})', '(2,4)', '2x+1']) {
+      await input(page, source); await finish(page);
+      const pub = await publication(page), stats = await page.evaluate(() => window.__plot.stats());
+      if (source === '(2,4)') renderedPoint(stats, pub.geometry, [2, 4]);
+      else if (source.includes(',')) {
+        assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'error');
+        assert.equal(stats.points.length, 0); assert.equal(stats.curves.length, 0);
+        assert.ok((await page.locator('.plot-notice').innerText()).length > 0);
+      } else { assert.equal(stats.points.length, 0); assert.ok(stats.curves.length > 0); }
+    }
+    // Offscreen values stay mathematical values; they are never clamped to an edge.
+    await input(page, '(200,400)'); await finish(page);
+    const off = await publication(page);
+    assert.deepEqual(off.geometry.curves[0].result.value.coordinates, [200, 400]);
+    assert.deepEqual((await page.evaluate(() => window.__plot.stats())).points[0].coordinates, [200, 400]);
+    assert.match(await page.locator('.plot-notice').innerText(), /поза видимою/);
+  });
+
+  await t.test('E2.8a: resize, дві теми desktop/narrow та remount зберігають source і координати точки', async t => {
+    const page = await open(t); await input(page, '(2,4)'); await finish(page);
+    for (const [name, width, height] of [['desktop', 1366, 768], ['narrow', 390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction(() => {
+        const stats = window.__plot.stats(), rect = document.querySelector('.plot-board').getBoundingClientRect();
+        return document.querySelector('.plot-panel').dataset.phase === 'ready' && stats.width === Math.floor(rect.width) && stats.height === Math.floor(rect.height);
+      });
+      for (const theme of ['light', 'dark']) {
+        const before = await page.evaluate(() => ({
+          source: window.__plot.store.getSnapshot().document.expressionSource,
+          requests: window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length,
+          created: window.__plot.stats().created,
+        }));
+        await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+        await page.waitForFunction(() => {
+          const e = document.createElement('span'); e.style.color = 'var(--color-focus)'; document.body.append(e);
+          const color = getComputedStyle(e).color; e.remove();
+          return window.__plot.stats().points[0]?.fill === color;
+        });
+        const pub = await publication(page), stats = await page.evaluate(() => window.__plot.stats());
+        renderedPoint(stats, pub.geometry, [2, 4]);
+        assert.equal(stats.points[0].fill, await page.evaluate(() => { const e = document.createElement('span'); e.style.color = 'var(--color-focus)'; document.body.append(e); const color = getComputedStyle(e).color; e.remove(); return color; }));
+        assert.equal(stats.created, before.created);
+        assert.equal(await page.evaluate(() => window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length), before.requests);
+        assert.equal(await page.evaluate(() => window.__plot.store.getSnapshot().document.expressionSource), before.source);
+        await page.locator('#graphs-panel').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: join(artifacts, `point-${name}-${theme}.png`), fullPage: true });
+        evidence.scenarios.push({ name: `point-${name}-${theme}`, marker: stats.points[0], viewport: pub.geometry.viewport });
+      }
+    }
+    for (let n = 0; n < 3; n++) {
+      await page.evaluate(() => window.__plot.unmount());
+      await page.waitForFunction(() => window.__plot.stats().active === 0 && window.__workerTraffic.every(w => w.terminated));
+      assert.equal(await page.locator('.plot-board svg').count(), 0);
+      await page.evaluate(() => window.__plot.mount());
+      // A new board first reports its unmeasured extent. Wait for the accepted
+      // current computation, rather than treating that transient error as done.
+      await page.locator('.plot-panel[data-phase="ready"]').waitFor();
+      assert.equal((await page.evaluate(() => window.__plot.stats())).active, 1);
+      renderedPoint(await page.evaluate(() => window.__plot.stats()), (await publication(page)).geometry, [2, 4]);
+    }
+  });
+
+  await t.test('E2.8a: stale point response не відновлює старий marker, invalid→valid та Worker recovery', async t => {
+    const page = await open(t, origin, true);
+    await page.evaluate(() => { window.__hold = true; }); await input(page, '(2,4)');
+    await page.waitForFunction(() => window.__delayed.length > 0);
+    await input(page, '(-1,0)');
+    assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'waiting');
+    assert.equal((await page.evaluate(() => window.__plot.stats())).points.length, 0);
+    await page.evaluate(() => { window.__hold = false; window.__delayed.splice(0).forEach(deliver => deliver()); });
+    await finish(page); renderedPoint(await page.evaluate(() => window.__plot.stats()), (await publication(page)).geometry, [-1, 0]);
+    await input(page, '(2,)'); await finish(page);
+    assert.equal((await page.evaluate(() => window.__plot.stats())).points.length, 0);
+    await input(page, '(2,4)'); await finish(page);
+    renderedPoint(await page.evaluate(() => window.__plot.stats()), (await publication(page)).geometry, [2, 4]);
+    await input(page, ''); await page.waitForFunction(() => document.querySelector('.plot-panel').dataset.phase === 'empty');
+    await page.route('**/assets/compute.worker-*.js', route => route.abort());
+    await input(page, '(2,4)'); await page.locator('.plot-panel[data-phase="error"]').waitFor();
+    assert.equal((await page.evaluate(() => window.__plot.stats())).points.length, 0);
+    await page.unroute('**/assets/compute.worker-*.js');
+    await page.getByRole('button', { name: 'Повторити побудову' }).click(); await finish(page);
+    renderedPoint(await page.evaluate(() => window.__plot.stats()), (await publication(page)).geometry, [2, 4]);
   });
 
   await t.test('незалежні числа й renderer coordinates: пряма/x²/1÷x/sqrt/sigmoid/піки/Power', async t => {

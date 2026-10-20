@@ -26,9 +26,21 @@ export function createSnapshotEvaluator() {
         continue;
       }
       // Exactly once per curve/request, with the current authoritative sources.
-      const prepared = calculator.prepareExplicitCurve(row, snapshot.rows, budget(remaining));
-      const sampled = prepared.ok ? { ok: true as const, value: await sampleExplicitCurve(prepared.value,
-        snapshot.plot.viewport, snapshot.plot.budget, { cancelled }, meter) } : prepared;
+      const prepared = calculator.preparePlot(row, snapshot.rows, budget(remaining));
+      let sampled: PlotGeometry['curves'][number]['result'];
+      if (prepared.ok && prepared.value.kind === 'point') {
+        if (performance.now() - meter!.start >= meter!.limits.maxTimeMs
+          || meter!.evaluations >= meter!.limits.maxEvaluations || meter!.vertices >= meter!.limits.maxVertices) {
+          sampled = { ok: false, diagnostic: { code: 'operation-budget', message: 'Вичерпано бюджет побудови точки.' } };
+        } else {
+          meter!.evaluations++; meter!.vertices++;
+          sampled = { ok: true, value: { kind: 'point', coordinates: prepared.value.coordinates } };
+        }
+      } else if (prepared.ok && prepared.value.kind === 'explicit-curve') {
+        sampled = { ok: true, value: await sampleExplicitCurve(prepared.value,
+          snapshot.plot.viewport, snapshot.plot.budget, { cancelled }, meter) };
+      } else if (!prepared.ok) sampled = prepared;
+      else throw new Error('Невідомий тип побудови.');
       if (cancelled()) return undefined;
       curves.push({ ...row, result: sampled });
     }
@@ -37,6 +49,10 @@ export function createSnapshotEvaluator() {
       for (let i = 0; i < curves.length; i++) {
         const row = curves[i];
         if (!row.result.ok) continue;
+        if ('kind' in row.result.value) {
+          curves[i] = { ...row, result: { ok: false, diagnostic: { code: 'operation-budget', message: 'Перевищено розмір геометрії.' } } };
+          continue;
+        }
         curves[i] = { ...row, result: { ok: true, value: { ...row.result.value, status: 'budget-exhausted', segments: [],
           gaps: [{ xMin: snapshot.plot.viewport.xMin, xMax: snapshot.plot.viewport.xMax, reason: 'message' }],
           stats: { ...row.result.value.stats, vertices: 0 } } } };

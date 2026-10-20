@@ -35,7 +35,7 @@ test('E2.7b scheduler: matching geometry + scalar publication immutable та а�
   if (done.status !== 'current') return;
   assert.ok(done.publication.geometry);
   const points = done.publication.geometry.curves[0].result;
-  assert.ok(points.ok); assert.ok(Object.isFrozen(points.value.segments[0][0]));
+  assert.ok(points.ok); assert.ok(!('kind' in points.value)); assert.ok(Object.isFrozen(points.value.segments[0][0]));
   const first = structuredClone(done.publication);
   const second = scheduler.submit({ ...snapshot, plot: { ...snapshot.plot!, curves: [{ id: 'c', source: '2x+1' }] } }, { ...versions, mathRevision: 1 });
   worker.reply(await response(worker.requests[1])); await second.completion;

@@ -16,7 +16,7 @@ test('E2.7c: окремі числові data plots, точні копії, upda
   data[0][0][0] = 99; assert.equal(segments[0][0][0], -2);
   const live = new Set<object>(); let created = 0, freed = 0, suspended = 0;
   const board = {
-    create(kind: string, parents: number[][], attr: Record<string, unknown>) {
+    create(kind: string, parents: [number[], number[]] | [number, number], attr: Record<string, unknown>) {
       assert.equal(kind, 'curve'); assert.ok(parents.flat().every(Number.isFinite));
       assert.equal(attr.RDPsmoothing, false); assert.equal(attr.doAdvancedPlot, false);
       created++; const item = {}; live.add(item); return item;

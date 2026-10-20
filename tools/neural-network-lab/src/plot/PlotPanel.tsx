@@ -12,7 +12,7 @@ export function PlotPanel({ store }: { store: DocumentStore }) {
   useLayoutEffect(() => {
     const renderer = mountPlotBoard(host.current!);
     const current = createPlotSession(store, createComputationScheduler(), next => {
-      renderer.render(next.curve?.segments ?? [], next.viewport);
+      renderer.render(next.point ?? next.curve?.segments ?? [], next.viewport);
       setState(next);
     });
     session.current = current;
@@ -24,7 +24,7 @@ export function PlotPanel({ store }: { store: DocumentStore }) {
     return () => { observer.disconnect(); current.dispose(); renderer.dispose(); session.current = null; };
   }, [store]);
   return <div className="plot-panel" data-phase={state.phase} aria-busy={state.phase === 'waiting'}>
-    <div className="plot-board" ref={host} role="img" aria-label="Координатна площина явного графіка" />
+    <div className="plot-board" ref={host} role="img" aria-label="Координатна площина графіка" />
     <div className="plot-notice">
       <p role="status">{state.message}</p>
       {state.phase === 'error' && <button onClick={() => session.current?.retry()}>Повторити побудову</button>}

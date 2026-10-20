@@ -2,6 +2,7 @@ import type { DocumentStore } from '../state/index.ts';
 import type { ComputationPublication, createComputationScheduler } from '../workers/scheduler.ts';
 import type { PlotViewport, SampledCurve } from './sampling/contract.ts';
 import { isViewport } from './sampling/contract.ts';
+import type { NumericPoint } from '../math/contract.ts';
 
 export const EDITOR_CURVE_ID = 'editor-expression';
 export interface PlotDisplay {
@@ -9,6 +10,7 @@ export interface PlotDisplay {
   message: string;
   viewport?: PlotViewport;
   curve?: SampledCurve;
+  point?: NumericPoint;
 }
 type Scheduler = ReturnType<typeof createComputationScheduler>;
 export interface FrameClock { request(callback: () => void): number; cancel(id: number): void }
@@ -35,6 +37,13 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       || JSON.stringify(geometry!.viewport) !== JSON.stringify(current.viewport)) return;
     if (!curve.result.ok) { display({ phase: 'error', message: curve.result.diagnostic.message, viewport: current.viewport }); return; }
     const value = curve.result.value;
+    if ('kind' in value) {
+      const [x, y] = value.coordinates, v = current.viewport;
+      const visible = x >= v.xMin && x <= v.xMax && y >= v.yMin && y <= v.yMax;
+      display({ phase: 'ready', viewport: v, point: value,
+        message: visible ? 'Точку побудовано.' : 'Точка поза видимою областю.' });
+      return;
+    }
     const partial = value.status !== 'sampled';
     const domain = !value.segments.length && value.gaps.some(g => g.reason === 'domain');
     display({ phase: partial ? 'partial' : domain ? 'domain' : 'ready', viewport: current.viewport, curve: value,

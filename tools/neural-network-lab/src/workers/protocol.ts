@@ -1,6 +1,7 @@
 import type { CalculatorDocument, CalculatorResult, CalculatorRow, CalculatorDiagnostic } from '../calculator/dependencies.ts';
 import { DOCUMENT_LIMITS } from '../calculator/limits.ts';
 import type { DocumentBudget } from '../calculator/limits.ts';
+import type { NumericPoint } from '../math/contract.ts';
 import { REAL_LIMITS, REAL_OPERATORS } from '../math/contract.ts';
 import { ACTIVATIONS, isActivationName } from '../math/activations.ts';
 import { isViewport, PLOT_LIMITS, SAMPLING_LIMITS, SAMPLING_POLICY, samplingLimits } from '../plot/sampling/contract.ts';
@@ -32,7 +33,8 @@ export interface PlotSnapshot { readonly curves: readonly CalculatorRow[]; reado
 export interface PlotGeometry {
   readonly viewport: PlotViewport;
   readonly limits: SamplingLimits;
-  readonly curves: readonly (CalculatorRow & { readonly result: CalculatorResult<SampledCurve> })[];
+  // Existing plot input slots can hold a sampled curve or an atomic point.
+  readonly curves: readonly (CalculatorRow & { readonly result: CalculatorResult<SampledCurve | NumericPoint> })[];
 }
 export interface ComputeSnapshot { readonly rows: readonly CalculatorRow[]; readonly budget?: DocumentBudget; readonly plot?: PlotSnapshot }
 export type ComputeInit = Readonly<{ type: 'init'; protocol: 1; sessionId: string }>;
@@ -179,10 +181,12 @@ function ast(value: unknown): boolean {
   if (record(value)) return keys(value, ['num']) && text(value.num);
   if (!Array.isArray(value) || !value.length) return false;
   if (value[0] === 'Call') return value.length >= 2 && token(value[1]) && value.slice(2).every(ast);
+  if (value[0] === 'Point') return value.length === 3 && value.slice(1).every(ast);
   if (isActivationName(value[0])) return value.length === ACTIVATIONS[value[0]].arity + 1 && value.slice(1).every(ast);
   return text(value[0]) && (value[0] === 'Delimiter' || Object.hasOwn(REAL_OPERATORS, value[0])) && value.slice(1).every(ast);
 }
 function calculatorValue(value: unknown): boolean {
+  if (numericPoint(value)) return true;
   return record(value) && (value.kind === 'scalar'
     ? keys(value, ['kind', 'value']) && typeof value.value === 'number' && Number.isFinite(value.value)
     : value.kind === 'function' && keys(value, ['kind', 'symbol', 'parameters']) && token(value.symbol) && strings(value.parameters));
@@ -195,12 +199,18 @@ function calculatorDocument(value: unknown): boolean {
   return record(value) && keys(value, ['rows', 'symbols']) && Array.isArray(value.rows)
     && value.rows.length <= DOCUMENT_LIMITS.maxRows && value.rows.every(row =>
       record(row) && keys(row, ['id', 'source', 'kind', 'parameters', 'dependencies', 'result'], ['symbol', 'ast'])
-      && token(row.id) && text(row.source) && ['expression', 'variable', 'function', 'invalid'].includes(row.kind as string)
+      && token(row.id) && text(row.source) && ['expression', 'variable', 'function', 'point', 'invalid'].includes(row.kind as string)
       && strings(row.parameters) && strings(row.dependencies) && result(row.result, calculatorValue)
       && (row.symbol === undefined || token(row.symbol)) && (row.ast === undefined || ast(row.ast)))
     && Array.isArray(value.symbols) && value.symbols.length <= DOCUMENT_LIMITS.maxRows && value.symbols.every(symbol =>
       record(symbol) && keys(symbol, ['symbol', 'kind', 'rowIds']) && token(symbol.symbol)
       && ['variable', 'function', 'conflict'].includes(symbol.kind as string) && strings(symbol.rowIds));
+}
+
+function numericPoint(value: unknown): value is NumericPoint {
+  return record(value) && keys(value, ['kind', 'coordinates']) && value.kind === 'point'
+    && Array.isArray(value.coordinates) && value.coordinates.length === 2
+    && value.coordinates.every(n => typeof n === 'number' && Number.isFinite(n));
 }
 
 export function isPlotGeometry(value: unknown): value is PlotGeometry {
@@ -212,6 +222,10 @@ export function isPlotGeometry(value: unknown): value is PlotGeometry {
   const viewport = value.viewport;
   let totalEvaluations = 0, totalVertices = 0;
   const sampled = (sample: unknown): boolean => {
+    if (numericPoint(sample)) {
+      totalEvaluations++; totalVertices++;
+      return totalEvaluations <= limits.maxEvaluations && totalVertices <= limits.maxVertices;
+    }
     if (!record(sample) || !keys(sample, ['status', 'segments', 'gaps', 'diagnostics', 'stats', 'tolerancePx'])
       || !['sampled', 'unresolved', 'budget-exhausted'].includes(sample.status as string)
       || sample.tolerancePx !== SAMPLING_POLICY.tolerancePx || !record(sample.stats)

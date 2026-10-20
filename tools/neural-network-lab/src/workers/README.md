@@ -1,6 +1,6 @@
 # Інтерактивні обчислення та геометрія
 
-[scheduler.ts](scheduler.ts) керує одним browser module [compute.worker.ts](compute.worker.ts), який виконує [API E2.4](../calculator/README.md). Парсинг, граф залежностей і математика працюють у Worker. У головному потоці — обмежена перевірка/копіювання повідомлень, черга, таймери та публікація snapshot. API незалежний від React і ще не підключений до редактора; readiness/error/retry оболонки E1.1 збережено окремо.
+[scheduler.ts](scheduler.ts) керує одним browser module [compute.worker.ts](compute.worker.ts), який виконує [API E2.4](../calculator/README.md). Парсинг, граф залежностей і математика працюють у Worker. У головному потоці — обмежена перевірка/копіювання повідомлень, черга, таймери та публікація snapshot. API незалежний від React; [plot session E2.7c/E2.8a](../plot/README.md) підключає його до одного редактора; readiness/error/retry оболонки E1.1 збережено окремо.
 
 **E2.5 пройшов зовнішнє review за повідомленням користувача для `130bfb673779257ddb253727e200ef83b30117ff`.**
 ## API й відповідальність власника
@@ -137,3 +137,10 @@ NNLAB_ARTIFACTS=/tmp/nnlab-e2.5 node --test tools/neural-network-lab/test/browse
 ```
 
 Фактичні результати, середовище й review status — у [README тулу](../../README.md#інтерактивний-worker-e25). Fixture/test hooks не входять у штатний `dist` і не видаються продуктовим сервером.
+## Числова точка E2.8a
+
+Наявні `plot.curves` — слоти графічних source: кожний проходить `preparePlot` один раз у Worker. Успішний результат слота є `SampledCurve` або явним `NumericPoint = { kind: 'point', coordinates: [x,y] }`. Точка не має сегментів/gaps і не маскується повтореною вершиною. `rows` лишається чинним контекстом scalar-змінних/користувацьких функцій; source/ID повертаються без змін. Calculator document також підтримує point-row/result, його AST guard перевіряє точну арність `Point`.
+
+Обидва числа точки мають бути скінченними. Geometry guard перевіряє точну форму пари, відхиляє сторонні поля/типи й застосовує спільні wire/geometry caps; скінченні offscreen координати дозволені без clamp. Одна точка споживає одну evaluation й одну vertex зі спільного frame meter, а її координати поділяють real/document бюджети. Час підготовки й обчислення входить до frame deadline. Production limits не підвищені.
+
+Cancellation перевіряється до/після обробки кожного слота; синхронний runtime має кооперативні gates і scheduler watchdog. Сесії, усі revisions/request IDs, перевірки authoritative source/ID, latest-only publication, structured clone/freeze, cancellation, recovery й dispose використовують наявний шлях E2.5/E2.7b. [Перевірки](../../test/unit/points.test.ts), [browser Worker](../../test/browser/sampling.check.mjs) і [MathLive/renderer stale-response](../../test/browser/plot.check.mjs).

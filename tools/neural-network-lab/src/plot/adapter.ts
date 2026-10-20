@@ -1,7 +1,8 @@
 import type { PlotViewport, Point } from './sampling/contract.ts';
+import type { NumericPoint } from '../math/contract.ts';
 
 export interface NumericBoard<T = unknown> {
-  create(kind: 'curve', parents: [number[], number[]], attributes: Record<string, unknown>): T;
+  create(kind: 'curve' | 'point', parents: [number[], number[]] | [number, number], attributes: Record<string, unknown>): T;
   removeObject(object: T): unknown;
   suspendUpdate(): unknown;
   unsuspendUpdate(): unknown;
@@ -23,9 +24,12 @@ export function createNumericRenderer<T>(board: NumericBoard<T>, free: () => voi
   let objects: T[] = [], disposed = false;
   function clear() { for (const object of objects) board.removeObject(object); objects = []; }
   return {
-    render(segments: readonly (readonly Point[])[], viewport?: PlotViewport) {
+    render(geometry: readonly (readonly Point[])[] | NumericPoint, viewport?: PlotViewport) {
       if (disposed) return;
-      const data = numericSegments(segments);
+      const point = 'kind' in geometry ? geometry : undefined;
+      if (point && (point.kind !== 'point' || !Array.isArray(point.coordinates) || point.coordinates.length !== 2
+        || !point.coordinates.every(n => typeof n === 'number' && Number.isFinite(n)))) throw new RangeError('Некоректна числова точка.');
+      const data = point ? [] : numericSegments(geometry as readonly (readonly Point[])[]);
       board.suspendUpdate();
       try {
         clear();
@@ -37,6 +41,11 @@ export function createNumericRenderer<T>(board: NumericBoard<T>, free: () => voi
           name: '', strokeColor: 'var(--color-focus)', strokeWidth: 2,
           highlight: false, fixed: true, withLabel: false,
           doAdvancedPlot: false, doAdvancedPlotOld: false, RDPsmoothing: false,
+        }));
+        if (point) objects.push(board.create('point', [...point.coordinates], {
+          name: '', face: 'o', size: 4, strokeWidth: 2,
+          strokeColor: 'var(--color-focus)', fillColor: 'var(--color-focus)',
+          highlight: false, fixed: true, withLabel: false, showInfobox: false,
         }));
       } finally { board.unsuspendUpdate(); }
     },

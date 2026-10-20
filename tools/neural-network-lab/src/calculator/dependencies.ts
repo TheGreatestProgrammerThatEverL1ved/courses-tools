@@ -1,7 +1,7 @@
 import { createEngineAdapter, symbolsIn, validateRealAst } from '../math/engine-adapter.ts';
 import { createRealRuntime } from '../math/runtime.ts';
 import { checkTime, guarded, MathFailure, REAL_CONSTANTS, REAL_OPERATORS, resolveLimits } from '../math/contract.ts';
-import type { Diagnostic, DiagnosticCode, Limits, RealAst, RealExpression, RealNumberLiteral, RealOperator, Result } from '../math/contract.ts';
+import type { Diagnostic, DiagnosticCode, Limits, NumericPoint, RealAst, RealExpression, RealNumberLiteral, RealOperator, Result } from '../math/contract.ts';
 import { normalizeSymbol } from '../math/symbols.ts';
 import { prepareRealSource } from './syntax/real-source.ts';
 import { DOCUMENT_LIMITS } from './limits.ts';
@@ -14,6 +14,7 @@ export type { DocumentLimits, DocumentBudget } from './limits.ts';
 export interface CalculatorRow { readonly id: string; readonly source: string }
 export type CalculatorAst = number | string | RealNumberLiteral
   | readonly [RealOperator | ActivationName | 'Delimiter', ...CalculatorAst[]]
+  | readonly ['Point', CalculatorAst, CalculatorAst]
   | readonly ['Call', string, ...CalculatorAst[]];
 export type CalculatorDiagnosticCode = DiagnosticCode | 'duplicate-row-id' | 'invalid-definition'
   | 'duplicate-definition' | 'symbol-kind-conflict' | 'ambiguous-call-or-product'
@@ -26,9 +27,10 @@ export interface CalculatorDiagnostic extends Omit<Diagnostic, 'code'> {
 export type CalculatorResult<T> = { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly diagnostic: CalculatorDiagnostic };
 export type CalculatorValue = { readonly kind: 'scalar'; readonly value: number }
+  | NumericPoint
   | { readonly kind: 'function'; readonly symbol: string; readonly parameters: readonly string[] };
 export interface EvaluatedRow extends CalculatorRow {
-  readonly kind: 'expression' | 'variable' | 'function' | 'invalid';
+  readonly kind: 'expression' | 'variable' | 'function' | 'point' | 'invalid';
   readonly symbol?: string;
   readonly parameters: readonly string[];
   readonly dependencies: readonly string[];
@@ -49,6 +51,7 @@ export interface PreparedExplicitCurve extends CalculatorRow, RealExpression {
   readonly definitions: readonly CalculatorRow[];
   readonly limits: Limits;
 }
+export type PreparedPlot = PreparedExplicitCurve | (CalculatorRow & NumericPoint & { readonly dependencies: readonly string[] });
 class CalculatorFailure extends Error {
   readonly diagnostic: CalculatorDiagnostic;
   constructor(diagnostic: CalculatorDiagnostic) { super(diagnostic.message); this.diagnostic = diagnostic; }
@@ -107,8 +110,8 @@ export function createCalculatorRuntime() {
   const parser = createEngineAdapter();
   const runtime = createRealRuntime();
 
-  function resolve(input: readonly CalculatorRow[], budget: DocumentBudget, preparingCurve = false): CalculatorResult<{
-    document: CalculatorDocument; curve?: CalculatorResult<PreparedExplicitCurve>;
+  function resolve(input: readonly CalculatorRow[], budget: DocumentBudget, preparing?: 'curve' | 'plot'): CalculatorResult<{
+    document: CalculatorDocument; curve?: CalculatorResult<PreparedPlot>;
   }> {
     return attempt(() => {
       if (!budget || typeof budget !== 'object' || Array.isArray(budget)) reject('invalid-budget', 'Потрібний об’єкт лімітів.');
@@ -150,7 +153,7 @@ export function createCalculatorRuntime() {
         if (byId.has(id.value)) reject('duplicate-row-id', 'ID рядка має бути унікальним.', { rowIds: [id.value] });
         totalSource += source.value.length;
         if (totalSource > documentLimits.maxTotalSourceLength) reject('document-budget', 'Перевищено сумарну довжину source.');
-        const row: WorkingRow = { input: { id: id.value, source: source.value }, explicit: preparingCurve && index === 0,
+        const row: WorkingRow = { input: { id: id.value, source: source.value }, explicit: !!preparing && index === 0,
           kind: 'expression', parameters: [],
           body: source.value, dependencies: new Set(), remainingTimeMs: limits.maxTimeMs };
         rows.push(row); byId.set(id.value, row);
@@ -242,6 +245,13 @@ export function createCalculatorRuntime() {
           const scalars = new Set([...constants, ...locals]);
           for (const definition of definitions.values()) if (definition.kind === 'variable') scalars.add(definition.symbol);
           const raw = unwrap(parser.parseRow(row.body, scalars, remainingBudget(deadline))).rawAst;
+          // Only a top-level round tuple is a point. Ordinary Delimiter nodes
+          // remain scalar grouping; tuples inside calls/arithmetic stay invalid.
+          const point = Array.isArray(raw) && raw[0] === 'Delimiter' && Array.isArray(raw[1]) && raw[1][0] === 'Sequence';
+          if (point && row.kind === 'expression' && row.body === row.input.source && preparing !== 'curve') {
+            if (raw[1].length !== 3) reject('invalid-arity', 'Точка потребує рівно двох координат.');
+            row.kind = 'point'; locals.delete('x');
+          }
           let nodes = row.kind === 'function' ? row.parameters.length + 2 : row.kind === 'variable' ? 2 : 0;
           totalNodes += nodes;
           if (totalNodes > documentLimits.maxTotalNodes) reject('document-budget', 'Перевищено сумарний розмір AST.');
@@ -268,6 +278,9 @@ export function createCalculatorRuntime() {
             }
             const [original, ...args] = node;
             const operator = original === 'InvisibleOperator' ? 'Multiply' : original;
+            if (depth === 0 && row.kind === 'point') {
+              return ['Point', walk(args[0][1], depth + 1), walk(args[0][2], depth + 1)];
+            }
             // A parenthesized tuple is a value-type error, not the scalar
             // Delimiter arity. Match the real runtime's argument type gate.
             if (operator === 'Delimiter' && Array.isArray(args[0]) && args[0][0] === 'Sequence') {
@@ -372,11 +385,19 @@ export function createCalculatorRuntime() {
           // parameter. The same raw arguments supply exact exponent provenance.
           return ['WithArguments', ...args, body];
         }
-        const rawAst = expand(row.ast!, row.explicit ? new Map([['x', 'x']]) : new Map(), 0);
+        const locals = row.explicit && row.kind !== 'point' ? new Map([['x', 'x']]) : new Map<string, RealAst>();
+        // An internal real wrapper validates/charges the complete pair without
+        // admitting Point as a scalar runtime operator.
+        let rawAst: RealAst;
+        if (row.kind === 'point') {
+          count(0);
+          const [, x, y] = row.ast as readonly ['Point', CalculatorAst, CalculatorAst];
+          rawAst = ['WithArguments', expand(x, locals, 1), expand(y, locals, 1)];
+        } else rawAst = expand(row.ast!, locals, 0);
         checkTime(deadline);
         return rawAst;
       }
-      let curve: CalculatorResult<PreparedExplicitCurve> | undefined;
+      let curve: CalculatorResult<PreparedPlot> | undefined;
       // The finishing order evaluates dependencies before their users. Cycles
       // already have results, so only their dependents receive dependency-error.
       for (const id of order) {
@@ -392,6 +413,18 @@ export function createCalculatorRuntime() {
             }) } };
         } else if (row.kind === 'function') {
           row.result = { ok: true, value: { kind: 'function', symbol: row.symbol!, parameters: row.parameters } };
+        } else if (row.kind === 'point') {
+          const point = rowWork(row, deadline => {
+            const ast = expanded(row, deadline) as readonly ['WithArguments', RealAst, RealAst];
+            const coordinates = unwrap(runtime.evaluateCoordinates(row.input.source, [ast[1], ast[2]], remainingBudget(deadline)));
+            return { kind: 'point' as const, coordinates };
+          });
+          if (!point.ok && point.diagnostic.code === 'document-budget') throw new CalculatorFailure(point.diagnostic);
+          if (row.explicit) {
+            curve = point.ok ? { ok: true, value: { ...row.input, ...point.value, dependencies: sorted(row.dependencies) } } : point;
+            continue;
+          }
+          row.result = point;
         } else if (row.explicit) {
           curve = rowWork(row, deadline => {
             const rawAst = validateRealAst(expanded(row, deadline), limits, deadline);
@@ -409,7 +442,7 @@ export function createCalculatorRuntime() {
           row.result = value.ok ? { ok: true, value: { kind: 'scalar', value: value.value } } : value;
         }
       }
-      if (preparingCurve && !curve) {
+      if (preparing && !curve) {
         const result = rows[0].result!;
         if (result.ok) reject('invalid-input', 'Криву не підготовлено.');
         curve = result;
@@ -426,7 +459,7 @@ export function createCalculatorRuntime() {
     return result.ok ? { ok: true, value: result.value.document } : result;
   }
 
-  function prepareExplicitCurve(input: CalculatorRow, definitions: readonly CalculatorRow[] = [], budget: DocumentBudget = {}): CalculatorResult<PreparedExplicitCurve> {
+  function prepare(input: CalculatorRow, definitions: readonly CalculatorRow[], budget: DocumentBudget, mode: 'curve' | 'plot'): CalculatorResult<PreparedPlot> {
     return attempt(() => {
       if (!Array.isArray(definitions)) reject('invalid-input', 'Потрібний набір визначень.');
       if (definitions.length >= DOCUMENT_LIMITS.maxRows) reject('document-budget', 'Перевищено кількість рядків разом із кривою.');
@@ -436,12 +469,23 @@ export function createCalculatorRuntime() {
         if (!item || !('value' in item)) reject('invalid-input', 'Рядки визначень не можуть містити accessors або пропуски.');
         rows.push(item.value as CalculatorRow);
       }
-      const result = resolve(rows, budget, true);
+      const result = resolve(rows, budget, mode);
       if (!result.ok) throw new CalculatorFailure(result.diagnostic);
       const curve = result.value.curve!;
       if (!curve.ok) throw new CalculatorFailure(curve.diagnostic);
       return curve.value;
     });
+  }
+
+  function preparePlot(input: CalculatorRow, definitions: readonly CalculatorRow[] = [], budget: DocumentBudget = {}): CalculatorResult<PreparedPlot> {
+    return prepare(input, definitions, budget, 'plot');
+  }
+
+  function prepareExplicitCurve(input: CalculatorRow, definitions: readonly CalculatorRow[] = [], budget: DocumentBudget = {}): CalculatorResult<PreparedExplicitCurve> {
+    const result = prepare(input, definitions, budget, 'curve');
+    if (!result.ok) return result;
+    return result.value.kind === 'explicit-curve' ? { ok: true, value: result.value }
+      : { ok: false, diagnostic: { code: 'invalid-type', message: 'Потрібна явна крива.' } };
   }
 
   function evaluateExplicitCurve(curve: PreparedExplicitCurve, x: number, budget: Partial<Limits> = {}): Result<number> {
@@ -460,5 +504,5 @@ export function createCalculatorRuntime() {
     });
     return result.ok ? result.value : result;
   }
-  return Object.freeze({ evaluate, prepareExplicitCurve, evaluateExplicitCurve });
+  return Object.freeze({ evaluate, preparePlot, prepareExplicitCurve, evaluateExplicitCurve });
 }

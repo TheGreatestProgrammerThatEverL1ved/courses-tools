@@ -1,5 +1,5 @@
 import { createEngineAdapter, validateRealAst } from './engine-adapter.ts';
-import { checkTime, fail, guarded, REAL_CONSTANTS, resolveLimits } from './contract.ts';
+import { checkTime, fail, guarded, MathFailure, REAL_CONSTANTS, resolveLimits } from './contract.ts';
 import type { Limits, RealAst, RealExpression, RealOperator, Result } from './contract.ts';
 import { normalizeSymbol } from './symbols.ts';
 import { createExponentProof } from './exact-exponent.ts';
@@ -12,7 +12,7 @@ export type NumericBindings = Readonly<Record<string, number>>;
 export function createRealRuntime() {
   const adapter = createEngineAdapter();
 
-  function evaluate(expression: RealExpression, bindings: NumericBindings = {}, budget: Partial<Limits> = {}): Result<number> {
+  function evaluateTrees(expression: RealExpression, bindings: NumericBindings, budget: Partial<Limits>, pair = false): Result<number[]> {
     return guarded(() => {
       const limits = resolveLimits(budget);
       const deadline = performance.now() + limits.maxTimeMs;
@@ -39,7 +39,7 @@ export function createRealRuntime() {
         if (scope.has(symbol)) fail('symbol-alias-conflict', 'Кілька bindings називають той самий символ.', { symbol });
         scope.set(symbol, descriptor.value);
       }
-      let operations = 0;
+      let operations = pair ? 1 : 0;
       const proof = createExponentProof(limits, deadline);
       function walk(node: RealAst, path: readonly number[]): number {
         checkTime(deadline);
@@ -100,9 +100,25 @@ export function createRealRuntime() {
         }
         return adapter.operation(operator as RealOperator, values, Math.max(1, deadline - performance.now()));
       }
-      const value = walk(ast, []);
+      // A trusted pair wrapper shares validation, deadline, operation and exact
+      // proof meters across both coordinates; scalar semantics stay unchanged.
+      const value = pair ? (ast as readonly RealAst[]).slice(1).map((node, i) => walk(node, [i + 1])) : [walk(ast, [])];
       checkTime(deadline);
       return value;
+    });
+  }
+
+  function evaluate(expression: RealExpression, bindings: NumericBindings = {}, budget: Partial<Limits> = {}): Result<number> {
+    const result = evaluateTrees(expression, bindings, budget);
+    return result.ok ? { ok: true, value: result.value[0] } : result;
+  }
+
+  function evaluateCoordinates(source: string, coordinates: readonly [RealAst, RealAst], budget: Partial<Limits> = {}): Result<readonly [number, number]> {
+    return guarded(() => {
+      if (!Array.isArray(coordinates) || coordinates.length !== 2) fail('invalid-arity', 'Точка потребує рівно двох координат.');
+      const result = evaluateTrees({ source, rawAst: ['WithArguments', ...coordinates], symbols: [] }, {}, budget, true);
+      if (!result.ok) throw new MathFailure(result.diagnostic.code, result.diagnostic.message, result.diagnostic);
+      return [result.value[0], result.value[1]] as const;
     });
   }
 
@@ -119,5 +135,5 @@ export function createRealRuntime() {
     });
     return result.ok ? result.value : result;
   }
-  return Object.freeze({ parse: adapter.parse, evaluate, evaluateSource });
+  return Object.freeze({ parse: adapter.parse, evaluate, evaluateSource, evaluateCoordinates });
 }

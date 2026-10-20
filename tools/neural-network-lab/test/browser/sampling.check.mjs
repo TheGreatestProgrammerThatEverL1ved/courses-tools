@@ -88,6 +88,22 @@ test('E2.7b: справжній browser module Worker, геометрія та l
     assert.equal(await page.workers()[0].evaluate(() => self instanceof DedicatedWorkerGlobalScope), true);
   });
 
+  await t.test('E2.8a: default module Worker, scalar/function контекст точки та оновлення визначення', async t => {
+    const page = await open(t, 'default');
+    const make = a => ({ rows: [{ id: 'a', source: `a=${a}` }, { id: 'f', source: 'f(t)=t^2' }],
+      plot: { curves: [{ id: 'p', source: '(a,f(a))' }], viewport } });
+    const first = await completion(page, await submit(page, make(2), versions(1)));
+    assert.equal(first.status, 'current');
+    assert.deepEqual(first.publication.geometry.curves[0], { id: 'p', source: '(a,f(a))', result: { ok: true, value: { kind: 'point', coordinates: [2, 4] } } });
+    const second = await completion(page, await submit(page, make(3), versions(2)));
+    assert.equal(second.status, 'current');
+    assert.deepEqual(second.publication.geometry.curves[0].result.value, { kind: 'point', coordinates: [3, 9] });
+    assert.deepEqual(first.publication.geometry.curves[0].result.value.coordinates, [2, 4]);
+    assert.equal(await page.evaluate(() => Object.isFrozen(window.__compute.state().publication.geometry.curves[0].result.value.coordinates)), true);
+    assert.equal(await page.workers()[0].evaluate(() => self instanceof DedicatedWorkerGlobalScope), true);
+    evidence.scenarios.push({ name: t.name, first, second });
+  });
+
   for (const fixture of powerCases) for (const form of powerForms(fixture)) await t.test(`Power: ${fixture.name}, ${form.name}, visible geometry`, async t => {
     const page = await open(t);
     const input = { rows: [...form.rows, { id: 'point', source: form.source.replaceAll('x', '3') },

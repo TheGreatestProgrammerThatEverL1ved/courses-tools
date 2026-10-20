@@ -1,6 +1,6 @@
 # Real runtime E2.3
 
-[runtime.ts](runtime.ts) — продуктовий API для базових скінченних дійсних виразів. Він не підключений до UI. Єдиний імпорт і приватний екземпляр явно зафіксованого **Compute Engine 0.131.3** міститься в [engine-adapter.ts](engine-adapter.ts); пакет перенесено до `dependencies` зі збереженням версії та оновленням спільного lockfile. Внутрішній engine MathLive не використовується. Лексичний gate [real-source.ts](../calculator/syntax/real-source.ts) передує CE parser; він не замінює clipboard-граматику E2.2 чи класифікацію рядків E2.4.
+[runtime.ts](runtime.ts) — продуктовий API для базових скінченних дійсних виразів. Він працює у Worker для [редактора/числового renderer](../plot/README.md), без математичних обчислень у UI. Єдиний імпорт і приватний екземпляр явно зафіксованого **Compute Engine 0.131.3** міститься в [engine-adapter.ts](engine-adapter.ts); пакет перенесено до `dependencies` зі збереженням версії та оновленням спільного lockfile. Внутрішній engine MathLive не використовується. Лексичний gate [real-source.ts](../calculator/syntax/real-source.ts) передує CE parser; він не замінює clipboard-граматику E2.2 чи класифікацію рядків E2.4.
 ## API
 
 ```ts
@@ -40,7 +40,7 @@ Bindings — власні числові властивості `Record<string, 
 
 [Композиція E2.4](../calculator/README.md#область-і-точне-походження) додає один внутрішній вузол `WithArguments` до допустимого prepared AST: він перевіряє всі аргументи, потім повертає значення тіла. Він не має source-синтаксису й не передається CE. Валідація arity/AST, domain/finite gates, бюджети та точне походження показника діють також для цього вузла; точна перевірка бере показник із тіла після числової перевірки аргументів. Звичайний source/API E2.3 збережено.
 
-[Підготовка кривої E2.7a](../calculator/README.md#explicit-curve-e27a) використовує ту саму композицію та point evaluation з локальним `x`, без повторного parser або окремого інтерпретатора. Підготовлені source/ID, raw AST і захоплені real-ліміти — незмінні cloneable дані; графічного sampler/renderer ще немає.
+[Підготовка кривої E2.7a](../calculator/README.md#explicit-curve-e27a) використовує ту саму композицію та point evaluation з локальним `x`, без повторного parser або окремого інтерпретатора. Підготовлені source/ID, raw AST і захоплені real-ліміти — незмінні cloneable дані; sampler і Worker-геометрія працюють у [E2.7b](../plot/sampling/README.md), числовий renderer — у [E2.7c/E2.8a](../plot/README.md).
 
 - Ділення на `+0` або `-0` — `divide-by-zero`.
 - `Sqrt` потребує невід’ємного аргументу. `Root` потребує ненульового цілого індексу; від’ємний аргумент дозволений лише для непарного індексу; від’ємний індекс при нульовому аргументі заборонений.
@@ -124,3 +124,6 @@ node --test --test-isolation=none tools/neural-network-lab/test/unit/math-runtim
 Актуальні фактичні результати команд — у [README тулу](../../README.md#real-runtime-e23).
 
 Офіційні [LaTeX parsing/metadata](https://mathlive.io/compute-engine/guides/latex-syntax/), [CE expressions](https://mathlive.io/compute-engine/guides/expressions/) та [numeric evaluation](https://mathlive.io/compute-engine/guides/numeric-evaluation/) перевірено 14.10.2026. Конкретний API `form: 'raw'`, `preserveLatex`, metadata числових листків, `withTimeLimit`, `precision` і limits додатково перевірено в типах та виконанням встановленої версії 0.131.3. Прототип E0/R1 не копіювався: його lazy piecewise, comparisons, колекції, shared scope й часткові domain-gates не є контрактом цього runtime.
+## Координати окремої точки E2.8a
+
+`evaluateCoordinates(source, [xAst,yAst], budget?)` обчислює пару вже розгорнутих `RealAst` тим самим обходом, що й `evaluate`. Source не парситься повторно. Внутрішній `WithArguments` обмежує весь AST пари; обидві координати використовують один deadline, operation meter і exact proof meter. Дозволені лише два scalar-компоненти, які проходять чинні raw domain/finite gates. Будь-яка відмова повертає один `Result` без координат. Числова точка має тип `NumericPoint = { kind: 'point', coordinates: readonly [number,number] }`; viewport не входить до її математики. [Класифікація та контекст визначень](../calculator/README.md#numeric-point-e28a).

@@ -7,6 +7,7 @@ import { Inspector } from '../Inspector.tsx';
 import { ExpressionEditor } from '../../calculator/editor/ExpressionEditor.tsx';
 import { ActivationHelp } from '../../calculator/ActivationHelp.tsx';
 import { PlotPanel } from '../../plot/PlotPanel.tsx';
+import { CurveStyleControls } from '../../calculator/CurveStyleControls.tsx';
 
 function Panel({ id, title, children, panelRef }: {
   id: string; title: string; children: ReactNode; panelRef?: RefObject<HTMLElement | null>;
@@ -18,7 +19,8 @@ function Panel({ id, title, children, panelRef }: {
 }
 
 export function Workspace({ store }: { store: DocumentStore }) {
-  const { workspace: layout, document } = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const { workspace: layout, document } = snapshot;
   const element = useRef<HTMLElement>(null);
   const networkPanel = useRef<HTMLElement>(null);
   const [inspectorOpener, setInspectorOpener] = useState<HTMLElement | null>(null);
@@ -49,7 +51,7 @@ export function Workspace({ store }: { store: DocumentStore }) {
       Перетягніть межу або скористайтеся стрілками. Крок 10 пікселів, із Shift — 40.
       Home та End — граничні розміри. Escape скасовує перетягування.
     </p>
-    <Panel id="functions" title="Функції"><ExpressionEditor store={store} source={document.expressionSource} /><ActivationHelp /></Panel>
+    <Panel id="functions" title="Функції"><ExpressionEditor store={store} source={document.expressionSource} /><CurveStyleControls store={store} snapshot={snapshot} /><ActivationHelp /></Panel>
     <Splitter {...splitter} split="functions" />
     <Panel id="graphs" title="Графіки"><PlotPanel store={store} /></Panel>
     <Splitter {...splitter} split="graphs" />

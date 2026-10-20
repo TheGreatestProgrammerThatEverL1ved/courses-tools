@@ -1,0 +1,36 @@
+import { useState } from 'react';
+import type { DocumentStore, StoreSnapshot } from '../state/index.ts';
+import { selectCanRedo, selectCanUndo } from '../state/index.ts';
+import type { CurveStyle } from '../plot/styles.ts';
+
+export function CurveStyleControls({ store, snapshot }: { store: DocumentStore; snapshot: StoreSnapshot }) {
+  const style = snapshot.document.curveStyle;
+  const [error, setError] = useState('');
+  function change(patch: Partial<CurveStyle>) {
+    try { store.dispatch({ type: 'set-curve-style', style: { ...store.getSnapshot().document.curveStyle, ...patch } }); setError(''); }
+    catch (error) { setError((error as Error).message); }
+  }
+  return <details className="curve-style-controls">
+    <summary>Вигляд кривої</summary>
+    <fieldset disabled={snapshot.history.transactionActive}>
+      <legend>Лінія поточного виразу</legend>
+      <p className="curve-style-help">Ці налаштування застосовуються до кривої. Точка має типовий маркер.</p>
+      <label>Колір лінії<select value={style.color === 'theme' ? 'theme' : 'custom'} onChange={event => change({ color: event.target.value === 'theme' ? 'theme' : '#c74440' })}>
+        <option value="theme">Із теми</option><option value="custom">Власний</option>
+      </select></label>
+      {style.color !== 'theme' && <label>Власний колір<input type="color" value={style.color} onChange={event => change({ color: event.target.value as CurveStyle['color'] })} /></label>}
+      <label>Товщина лінії (px)<input type="number" min="1" max="12" step="0.5" value={style.width}
+        onChange={event => change({ width: event.target.valueAsNumber })} /></label>
+      <label>Непрозорість лінії<input type="range" min="0" max="1" step="0.05" value={style.opacity}
+        onChange={event => change({ opacity: event.target.valueAsNumber })} /><output>{Math.round(style.opacity * 100)}%</output></label>
+      <label>Стиль лінії<select value={style.line} onChange={event => change({ line: event.target.value as CurveStyle['line'] })}>
+        <option value="solid">Суцільна</option><option value="dashed">Штрихова</option><option value="dotted">Крапкова</option>
+      </select></label>
+      <div className="style-history">
+        <button type="button" disabled={!selectCanUndo(snapshot)} onClick={() => store.undo()}>Скасувати зміну</button>
+        <button type="button" disabled={!selectCanRedo(snapshot)} onClick={() => store.redo()}>Повторити зміну</button>
+      </div>
+    </fieldset>
+    {error && <p className="expression-message" role="alert">{error}</p>}
+  </details>;
+}

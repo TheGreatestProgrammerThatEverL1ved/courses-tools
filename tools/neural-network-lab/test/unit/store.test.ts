@@ -55,7 +55,7 @@ test('source одного виразу переживає числові undo/re
 
 test('snapshots незмінні; зовнішні посилання не змінюють документ, команди чи session', () => {
   const { document, weight } = fixture();
-  const source = { entities: document.entities.map(entity => ({ ...entity })), viewport: { ...document.viewport }, expressionSource: '' };
+  const source = { ...document, entities: document.entities.map(entity => ({ ...entity })), viewport: { ...document.viewport }, expressionSource: '' };
   const store = createDocumentStore(source);
   const initial = store.getSnapshot();
   const expected = structuredClone(initial);

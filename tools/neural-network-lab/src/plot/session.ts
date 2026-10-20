@@ -3,9 +3,12 @@ import type { ComputationPublication, createComputationScheduler } from '../work
 import type { PlotViewport, SampledCurve } from './sampling/contract.ts';
 import { isViewport } from './sampling/contract.ts';
 import type { NumericPoint } from '../math/contract.ts';
+import { sameCurveStyle } from './styles.ts';
+import type { CurveStyle } from './styles.ts';
 
 export const EDITOR_CURVE_ID = 'editor-expression';
 export interface PlotDisplay {
+  style: CurveStyle;
   phase: 'empty' | 'waiting' | 'ready' | 'partial' | 'domain' | 'error';
   message: string;
   viewport?: PlotViewport;
@@ -22,6 +25,11 @@ const frameClock: FrameClock = { request: cb => requestAnimationFrame(cb), cance
 export function createPlotSession(store: DocumentStore, scheduler: Scheduler, display: (state: PlotDisplay) => void,
   clock = frameClock) {
   let width = 0, height = 0, wanted = '', frame: number | undefined, disposed = false;
+  let lastDisplay: PlotDisplay | undefined;
+  function show(next: Omit<PlotDisplay, 'style'>) {
+    lastDisplay = { ...next, style: store.getSnapshot().document.curveStyle };
+    display(lastDisplay);
+  }
   const target = () => {
     const { document, versions } = store.getSnapshot();
     const viewport = { ...document.viewport, width, height };
@@ -32,21 +40,21 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     if (disposed || target().key !== key) return;
     const current = target(), geometry = publication.geometry;
     const curve = geometry?.curves[0];
-    if (!publication.result.ok) { display({ phase: 'error', message: publication.result.diagnostic.message, viewport: current.viewport }); return; }
+    if (!publication.result.ok) { show({ phase: 'error', message: publication.result.diagnostic.message, viewport: current.viewport }); return; }
     if (!curve || curve.id !== EDITOR_CURVE_ID || curve.source !== current.source
       || JSON.stringify(geometry!.viewport) !== JSON.stringify(current.viewport)) return;
-    if (!curve.result.ok) { display({ phase: 'error', message: curve.result.diagnostic.message, viewport: current.viewport }); return; }
+    if (!curve.result.ok) { show({ phase: 'error', message: curve.result.diagnostic.message, viewport: current.viewport }); return; }
     const value = curve.result.value;
     if ('kind' in value) {
       const [x, y] = value.coordinates, v = current.viewport;
       const visible = x >= v.xMin && x <= v.xMax && y >= v.yMin && y <= v.yMax;
-      display({ phase: 'ready', viewport: v, point: value,
+      show({ phase: 'ready', viewport: v, point: value,
         message: visible ? 'Точку побудовано.' : 'Точка поза видимою областю.' });
       return;
     }
     const partial = value.status !== 'sampled';
     const domain = !value.segments.length && value.gaps.some(g => g.reason === 'domain');
-    display({ phase: partial ? 'partial' : domain ? 'domain' : 'ready', viewport: current.viewport, curve: value,
+    show({ phase: partial ? 'partial' : domain ? 'domain' : 'ready', viewport: current.viewport, curve: value,
       message: partial ? 'Криву побудовано частково: залишилися неуточнені ділянки або вичерпано бюджет.'
         : domain ? `Вираз не визначений у цій області. ${value.diagnostics[0]?.message ?? ''}`
         : value.segments.length ? 'Графік побудовано.' : 'У видимій області немає кривої.' });
@@ -60,24 +68,29 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     void ticket.completion.then(result => {
       if (result.status === 'current') accept(result.publication, current.key);
       else if (result.status === 'error' && !disposed && target().key === current.key)
-        display({ phase: 'error', message: 'Не вдалося виконати фонові обчислення. Повторіть спробу.', viewport: current.viewport });
+        show({ phase: 'error', message: 'Не вдалося виконати фонові обчислення. Повторіть спробу.', viewport: current.viewport });
     });
   }
   function refresh() {
     if (disposed) return;
     const current = target();
-    if (wanted === current.key) return;
+    if (wanted === current.key) {
+      // Reuse only the currently displayed state, including waiting/error.
+      // A style edit can never resurrect geometry fenced by a source/extent edit.
+      if (lastDisplay && !sameCurveStyle(lastDisplay.style, store.getSnapshot().document.curveStyle)) show(lastDisplay);
+      return;
+    }
     wanted = current.key;
     if (frame !== undefined) clock.cancel(frame);
     frame = undefined;
     if (!current.source.trim()) {
       scheduler.cancel();
-      display({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', viewport: isViewport(current.viewport) ? current.viewport : undefined });
+      show({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', viewport: isViewport(current.viewport) ? current.viewport : undefined });
     } else if (!isViewport(current.viewport)) {
       scheduler.cancel();
-      display({ phase: 'error', message: width && height ? 'Область графіка або розмір панелі поза допустимими межами.' : 'Очікування розміру панелі.' });
+      show({ phase: 'error', message: width && height ? 'Область графіка або розмір панелі поза допустимими межами.' : 'Очікування розміру панелі.' });
     } else {
-      display({ phase: 'waiting', message: 'Обчислення графіка…', viewport: current.viewport });
+      show({ phase: 'waiting', message: 'Обчислення графіка…', viewport: current.viewport });
       frame = clock.request(submit);
     }
   }

@@ -140,6 +140,8 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
     await page.waitForFunction(() => document.activeElement?.tagName !== 'MATH-FIELD');
     assert.equal(await page.getByRole('button', { name: 'Математична клавіатура' }).evaluate(element => element === document.activeElement), true);
     await page.keyboard.press('Tab');
+    assert.equal(await page.locator('.curve-style-controls summary').evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
+    await page.keyboard.press('Tab');
     assert.equal(await page.locator('.activation-help summary').evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
     await page.keyboard.press('Tab');
     const focus = separator(page, 'Функції');

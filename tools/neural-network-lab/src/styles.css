@@ -33,13 +33,27 @@ h2 { margin: 0; font-size: 15px; line-height: 1.4; font-weight: 650; }
 .keypad-toggle { justify-self: start; padding: 7px 9px; border: 1px solid var(--color-control-border); border-radius: 4px; background: var(--color-control); color: var(--color-control-text); font: inherit; font-size: 13px; cursor: pointer; }
 .keypad-toggle:hover { background: var(--color-hover); }
 .keypad-toggle:focus-visible { outline: 3px solid var(--color-focus); }
-.expression-help { margin: 0; color: var(--color-text-muted); font-size: 12px; line-height: 1.4; }
+.expression-help, .curve-style-help { margin: 0; color: var(--color-text-muted); font-size: 12px; line-height: 1.4; }
 .expression-message { margin: 0; color: var(--color-error-text); font-size: 13px; line-height: 1.4; }
 .activation-help { margin-top: 20px; border-top: 1px solid var(--color-control-border); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .activation-help summary { cursor: pointer; padding: 12px 4px; min-height: 44px; }
 .activation-help summary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; border-radius: 4px; }
 .activation-help-content { padding: 0 4px 4px; }
 .activation-help-content p { margin: 0 0 12px; }
+.curve-style-controls { font-size: 14px; }
+.curve-style-controls summary { cursor: pointer; min-height: 32px; padding: 6px 0; }
+.curve-style-controls summary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.curve-style-controls fieldset { margin: 8px 0; padding: 12px; min-width: 0; border: 1px solid var(--color-control-border); border-radius: 4px; }
+.curve-style-controls label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.curve-style-controls input, .curve-style-controls select { max-width: 100%; min-width: 0; }
+.curve-style-controls input { color: var(--color-control-text); background: var(--color-control); border: 1px solid var(--color-control-border); border-radius: 3px; padding: 5px; font: inherit; accent-color: var(--color-focus); }
+.curve-style-controls input[type="number"] { width: 80px; }
+.curve-style-controls input[type="color"] { height: 36px; width: 60px; }
+.curve-style-controls input[type="range"] { flex: 1; width: 100px; }
+.curve-style-controls input:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.style-history { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.style-history button { font-size: 13px; }
+.style-history button:disabled { opacity: 0.55; cursor: default; }
 .activation-help dl { margin: 16px 0; }
 .activation-help dl > div + div { margin-top: 16px; }
 .activation-help dt { font-weight: 700; }

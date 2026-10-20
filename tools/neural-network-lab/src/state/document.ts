@@ -1,3 +1,6 @@
+import { copyCurveStyle, defaultCurveStyle, sameCurveStyle } from '../plot/styles.ts';
+import type { CurveStyle } from '../plot/styles.ts';
+
 declare const entityIdBrand: unique symbol;
 export type EntityId = string & { readonly [entityIdBrand]: true };
 
@@ -15,6 +18,7 @@ export type LabDocument = Readonly<{
   entities: readonly NumericEntity[];
   viewport: Viewport;
   expressionSource: string;
+  curveStyle: CurveStyle;
 }>;
 
 export function createNumericEntity(
@@ -26,7 +30,7 @@ export function createNumericEntity(
 }
 
 export function createEmptyDocument(): LabDocument {
-  return copyDocument({ entities: [], viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, expressionSource: '' });
+  return copyDocument({ entities: [], viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, expressionSource: '', curveStyle: defaultCurveStyle });
 }
 
 function validateEntity(entity: NumericEntity): void {
@@ -42,6 +46,7 @@ function validateEntity(entity: NumericEntity): void {
 // Це перевірка внутрішнього типізованого API, не валідатор зовнішнього файла E5.
 export function copyDocument(document: LabDocument): LabDocument {
   if (typeof document.expressionSource !== 'string') throw new Error('Source виразу має бути текстом.');
+  const curveStyle = copyCurveStyle(document.curveStyle);
   const ids = new Set<EntityId>();
   const entities = document.entities.map(entity => {
     validateEntity(entity);
@@ -58,6 +63,7 @@ export function copyDocument(document: LabDocument): LabDocument {
   return Object.freeze({
     entities: Object.freeze(entities), viewport: Object.freeze({ xMin, xMax, yMin, yMax }),
     expressionSource: document.expressionSource,
+    curveStyle,
   });
 }
 
@@ -81,7 +87,8 @@ export function compareDocuments(before: LabDocument, after: LabDocument) {
   };
   const viewport = (['xMin', 'xMax', 'yMin', 'yMax'] as const)
     .some(key => !Object.is(before.viewport[key], after.viewport[key]));
-  const changed = viewport || before.expressionSource !== after.expressionSource || before.entities.length !== after.entities.length
+  const changed = viewport || !sameCurveStyle(before.curveStyle, after.curveStyle)
+    || before.expressionSource !== after.expressionSource || before.entities.length !== after.entities.length
     || after.entities.some((entity, index) => {
       const old = before.entities[index];
       return old?.id !== entity.id || old.kind !== entity.kind || old.label !== entity.label

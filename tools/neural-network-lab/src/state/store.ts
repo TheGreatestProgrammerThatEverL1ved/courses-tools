@@ -127,7 +127,7 @@ export function createDocumentStore(initialDocument: LabDocument = createEmptyDo
     assertNoTransaction();
     const step = stepHistory(history, snapshot.document, direction);
     if (!step) return false;
-    // Ця history стосується числових команд. Активний MathLive володіє undo формули.
+    // Числові та стильові команди мають спільну history; MathLive володіє undo формули.
     const document = step.document.expressionSource === snapshot.document.expressionSource
       ? step.document
       : copyDocument({ ...step.document, expressionSource: snapshot.document.expressionSource });

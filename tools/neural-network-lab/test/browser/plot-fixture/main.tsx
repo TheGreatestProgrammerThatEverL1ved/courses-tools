@@ -51,9 +51,14 @@ const api = {
         visible: getComputedStyle(p.rendNode).visibility, radius: Number(p.rendNode.getAttribute('rx')),
       })) : [],
       curves: board ? Object.values(board.objects).filter((o: any) => o.elType === 'curve').map((c: any) => ({
+        id: c.id,
         x: c.dataX, y: c.dataY, d: c.rendNode.getAttribute('d'),
         screen: c.points.slice(0, c.numberPoints).map((p: any) => p.scrCoords.slice(1)),
-        stroke: getComputedStyle(c.rendNode).stroke, advanced: c.visProp.doadvancedplot, smoothing: c.visProp.rdpsmoothing, degree: c.bezierDegree,
+        stroke: getComputedStyle(c.rendNode).stroke,
+        width: parseFloat(getComputedStyle(c.rendNode).strokeWidth), opacity: Number(getComputedStyle(c.rendNode).strokeOpacity),
+        dash: getComputedStyle(c.rendNode).strokeDasharray, cap: getComputedStyle(c.rendNode).strokeLinecap,
+        attributes: Object.fromEntries(['stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-linecap'].map(key => [key, c.rendNode.getAttribute(key)])),
+        advanced: c.visProp.doadvancedplot, smoothing: c.visProp.rdpsmoothing, degree: c.bezierDegree,
       })) : [],
     };
   },

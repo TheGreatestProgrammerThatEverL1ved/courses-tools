@@ -19,7 +19,7 @@ test('E2.7c: окремі числові data plots, точні копії, upda
     create(kind: string, parents: [number[], number[]] | [number, number], attr: Record<string, unknown>) {
       assert.equal(kind, 'curve'); assert.ok(parents.flat().every(Number.isFinite));
       assert.equal(attr.RDPsmoothing, false); assert.equal(attr.doAdvancedPlot, false);
-      created++; const item = {}; live.add(item); return item;
+      created++; const item = { setAttribute() {} }; live.add(item); return item;
     },
     removeObject(item: object) { assert.ok(live.delete(item)); },
     suspendUpdate() { suspended++; }, unsuspendUpdate() { suspended--; },
@@ -66,12 +66,23 @@ test('E2.7c: source/revisions/extent fences, latest-only, empty, error/recovery 
   // A result can arrive before the next rAF submit: the immediate UI fence
   // must still reject the source/extent from the old current request.
   store.setExpressionSource('x^2'); assert.equal(current().phase, 'waiting'); assert.equal(current().curve, undefined);
+  const pendingCount = workers[0].evaluations.length;
+  store.dispatch({ type: 'set-curve-style', style: { color: '#112233', width: 4, opacity: 0.5, line: 'dashed' } });
+  assert.equal(current().phase, 'waiting'); assert.equal(current().curve, undefined);
+  assert.equal(workers[0].evaluations.length, pendingCount); assert.equal(frames.size, 1);
   await answer(workers[0], first); assert.equal(current().phase, 'waiting');
   session.resize(900, 600); session.resize(1000, 600); flush();
   const second = workers[0].evaluations.at(-1)!;
   assert.equal(second.snapshot.plot!.viewport.width, 1000);
   assert.equal(second.mathRevision, revision + 1);
   await answer(workers[0], second); assert.equal(current().phase, 'ready');
+  assert.equal(current().style.color, '#112233');
+  const accepted = current(), requests = workers[0].evaluations.length, versions = store.getSnapshot().versions;
+  store.dispatch({ type: 'set-curve-style', style: { ...accepted.style, line: 'dotted', width: 6 } });
+  assert.strictEqual(current().curve, accepted.curve); assert.strictEqual(current().viewport, accepted.viewport);
+  assert.strictEqual(store.getSnapshot().versions, versions); assert.equal(frames.size, 0);
+  store.undo(); assert.equal(current().style.width, 4); store.redo(); assert.equal(current().style.width, 6);
+  assert.equal(workers[0].evaluations.length, requests); assert.strictEqual(current().curve, accepted.curve);
   const count = displays.length;
   store.setWorkspaceLayout({ columns: [0.3, 0.4, 0.3], networkRatio: 0.6 });
   assert.equal(displays.length, count); assert.equal(frames.size, 0);

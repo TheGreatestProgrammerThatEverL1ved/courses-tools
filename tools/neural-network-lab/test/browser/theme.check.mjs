@@ -215,6 +215,9 @@ test('E1.4: теми на production build', { timeout: 90000 }, async t => {
       await page.keyboard.press('Tab');
       await page.waitForFunction(() => document.activeElement?.tagName !== 'MATH-FIELD');
       await page.keyboard.press('Tab');
+      assert.equal(await page.locator('.curve-style-controls summary').evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
+      await visibleFocus(page.locator('.curve-style-controls summary'));
+      await page.keyboard.press('Tab');
       assert.equal(await page.locator('.activation-help summary').evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
       const helpFocus = await visibleFocus(page.locator('.activation-help summary'));
       check(theme, 'довідка фокус', helpFocus.outline, surface.background, 3);

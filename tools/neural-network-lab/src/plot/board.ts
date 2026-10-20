@@ -15,5 +15,5 @@ export function mountPlotBoard(host: HTMLDivElement) {
     defaultAxes: { x: axis, y: axis },
   };
   const board = JXG.JSXGraph.initBoard(host, options);
-  return createNumericRenderer(board, () => JXG.JSXGraph.freeBoard(board));
+  return createNumericRenderer<JXG.GeometryElement>(board, () => JXG.JSXGraph.freeBoard(board));
 }

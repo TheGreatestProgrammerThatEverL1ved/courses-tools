@@ -1,5 +1,9 @@
 import type { PlotViewport, Point } from './sampling/contract.ts';
 import type { NumericPoint } from '../math/contract.ts';
+import { copyCurveStyle, curveAttributes, defaultCurveStyle, sameCurveStyle } from './styles.ts';
+import type { CurveStyle } from './styles.ts';
+
+export interface NumericObject { setAttribute(attributes: Record<string, unknown>): unknown }
 
 export interface NumericBoard<T = unknown> {
   create(kind: 'curve' | 'point', parents: [number[], number[]] | [number, number], attributes: Record<string, unknown>): T;
@@ -20,12 +24,24 @@ export function numericSegments(segments: readonly (readonly Point[])[]): [numbe
   });
 }
 
-export function createNumericRenderer<T>(board: NumericBoard<T>, free: () => void) {
+export function createNumericRenderer<T extends NumericObject>(board: NumericBoard<T>, free: () => void) {
   let objects: T[] = [], disposed = false;
+  let currentGeometry: readonly (readonly Point[])[] | NumericPoint | undefined, currentViewport: PlotViewport | undefined;
+  let currentStyle = defaultCurveStyle;
   function clear() { for (const object of objects) board.removeObject(object); objects = []; }
   return {
-    render(geometry: readonly (readonly Point[])[] | NumericPoint, viewport?: PlotViewport) {
+    render(geometry: readonly (readonly Point[])[] | NumericPoint, viewport?: PlotViewport, style: CurveStyle = defaultCurveStyle) {
       if (disposed) return;
+      const validatedStyle = copyCurveStyle(style);
+      if (geometry === currentGeometry && viewport === currentViewport) {
+        if (!('kind' in geometry) && !sameCurveStyle(currentStyle, validatedStyle)) {
+          board.suspendUpdate();
+          try { for (const object of objects) object.setAttribute(curveAttributes(validatedStyle)); }
+          finally { board.unsuspendUpdate(); }
+        }
+        currentStyle = validatedStyle;
+        return;
+      }
       const point = 'kind' in geometry ? geometry : undefined;
       if (point && (point.kind !== 'point' || !Array.isArray(point.coordinates) || point.coordinates.length !== 2
         || !point.coordinates.every(n => typeof n === 'number' && Number.isFinite(n)))) throw new RangeError('Некоректна числова точка.');
@@ -38,7 +54,7 @@ export function createNumericRenderer<T>(board: NumericBoard<T>, free: () => voi
           board.setBoundingBox([viewport.xMin, viewport.yMax, viewport.xMax, viewport.yMin], false);
         }
         for (const parents of data) objects.push(board.create('curve', parents, {
-          name: '', strokeColor: 'var(--color-focus)', strokeWidth: 2,
+          name: '', ...curveAttributes(validatedStyle),
           highlight: false, fixed: true, withLabel: false,
           doAdvancedPlot: false, doAdvancedPlotOld: false, RDPsmoothing: false,
         }));
@@ -47,6 +63,7 @@ export function createNumericRenderer<T>(board: NumericBoard<T>, free: () => voi
           strokeColor: 'var(--color-focus)', fillColor: 'var(--color-focus)',
           highlight: false, fixed: true, withLabel: false, showInfobox: false,
         }));
+        currentGeometry = geometry; currentViewport = viewport; currentStyle = validatedStyle;
       } finally { board.unsuspendUpdate(); }
     },
     dispose() { if (disposed) return; disposed = true; clear(); free(); },

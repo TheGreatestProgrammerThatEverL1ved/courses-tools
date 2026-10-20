@@ -142,7 +142,7 @@ test('E2.8a: numeric renderer curve → point → error → curve, захист 
   const live = new Set<object>(); const calls: { kind: string; parents: unknown; attr: Record<string, unknown> }[] = [];
   let freed = 0, suspended = 0;
   const renderer = createNumericRenderer({
-    create(kind, parents, attr) { calls.push({ kind, parents, attr }); const o = {}; live.add(o); return o; },
+    create(kind, parents, attr) { calls.push({ kind, parents, attr }); const o = { setAttribute() {} }; live.add(o); return o; },
     removeObject(o) { assert.ok(live.delete(o)); }, suspendUpdate() { suspended++; }, unsuspendUpdate() { suspended--; },
     resizeContainer() {}, setBoundingBox() {},
   }, () => freed++);

@@ -24,10 +24,11 @@ async function publication(page) {
 }
 // setViewportSize can resolve before responsive layout/ResizeObserver/rAF.
 // Read the independent panel extent, not just the board's own old rectangle.
-function pointLayoutReady({ width, height, desktop }) {
+function plotLayoutReady({ width, height, desktop, kind = 'point' }) {
   if (innerWidth !== width || innerHeight !== height || !window.__plot.layoutCurrent()) return false;
   const workspace = document.querySelector('.workspace'), panel = document.querySelector('.plot-panel');
-  if (getComputedStyle(workspace).display !== (desktop ? 'grid' : 'flex') || panel.dataset.phase !== 'ready') return false;
+  if (getComputedStyle(workspace).display !== (desktop ? 'grid' : 'flex')
+    || !(kind === 'point' ? panel.dataset.phase === 'ready' : ['ready', 'partial'].includes(panel.dataset.phase))) return false;
   const rect = panel.getBoundingClientRect(), notice = panel.querySelector('.plot-notice').getBoundingClientRect();
   const stats = window.__plot.stats(), snapshot = window.__plot.store.getSnapshot();
   const requests = window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate');
@@ -39,7 +40,8 @@ function pointLayoutReady({ width, height, desktop }) {
     && ['xMin', 'xMax', 'yMin', 'yMax'].every(key => v[key] === snapshot.document.viewport[key])
     && request?.requestId === result.requestId && request.sessionId === result.sessionId
     && Object.keys(snapshot.versions).every(key => result[key] === snapshot.versions[key])
-    && result.geometry.curves[0]?.source === snapshot.document.expressionSource && stats.points.length === 1;
+    && result.geometry.curves[0]?.source === snapshot.document.expressionSource
+    && (kind === 'point' ? stats.points.length === 1 && stats.curves.length === 0 : stats.curves.length > 0 && stats.points.length === 0);
 }
 function renderedGeometry(stats, g, v) {
   assert.deepEqual(stats.curves.map(c => c.x.map((x, i) => [x, c.y[i]])), g.segments);
@@ -70,6 +72,39 @@ function renderedPoint(stats, geometry, expected) {
   assert.deepEqual(stats.plotting, []);
   assert.equal(stats.width, v.width); assert.equal(stats.height, v.height);
   assert.deepEqual(stats.box.map(n => Math.round(n * 1e9) / 1e9), [v.xMin, v.yMax, v.xMax, v.yMin]);
+}
+
+async function plotSnapshot(page) {
+  return page.evaluate(() => ({
+    stats: window.__plot.stats(), snapshot: window.__plot.store.getSnapshot(),
+    requests: window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length,
+  }));
+}
+function curveStyle(stats, style, color) {
+  assert.ok(stats.curves.length > 0);
+  for (const curve of stats.curves) {
+    assert.equal(curve.stroke, color); assert.equal(curve.width, style.width); assert.equal(curve.opacity, style.opacity);
+    assert.equal(curve.attributes.stroke, style.color === 'theme' ? 'var(--color-focus)' : style.color);
+    assert.equal(parseFloat(curve.attributes['stroke-width']), style.width);
+    assert.equal(Number(curve.attributes['stroke-opacity']), style.opacity);
+    const dash = style.line === 'solid' ? [] : (style.line === 'dashed' ? [10, 10] : [0, 5]).map(n => n * style.width / 2);
+    assert.deepEqual(curve.dash === 'none' ? [] : curve.dash.split(/[ ,]+/).map(parseFloat), dash);
+    assert.deepEqual(curve.attributes['stroke-dasharray']?.split(/[ ,]+/).map(Number) ?? [], dash);
+    assert.equal(curve.cap, style.line === 'dotted' ? 'round' : 'butt');
+  }
+}
+async function themeColor(page) {
+  return page.evaluate(() => {
+    const e = document.createElement('span'); e.style.color = 'var(--color-focus)'; document.body.append(e);
+    const color = getComputedStyle(e).color; e.remove(); return color;
+  });
+}
+async function settledCurveStyle(page, color) {
+  const style = await page.evaluate(() => window.__plot.store.getSnapshot().document.curveStyle);
+  // JSXGraph transitions stroke/opacity. Wait for their final computed values,
+  // rather than asserting on an intermediate animation frame.
+  await page.waitForFunction(({ style, color }) => window.__plot.stats().curves.length > 0
+    && window.__plot.stats().curves.every(c => c.stroke === color && c.width === style.width && c.opacity === style.opacity), { style, color });
 }
 
 test('E2.7c: продуктовий renderer, числові координати та lifecycle', { timeout: 180000 }, async t => {
@@ -133,7 +168,25 @@ test('E2.7c: продуктовий renderer, числові координат�
     assert.deepEqual(await page.evaluate(() => window.__csp), violations); assert.deepEqual(errors, []);
     await mkdir(artifacts, { recursive: true }); await page.screenshot({ path: join(artifacts, 'plot-production.png'), fullPage: true });
     evidence.scenarios.push({ name: t.name, source: pub.geometry.curves[0].source, stats: pub.geometry.curves[0].result.value.stats, csp: violations });
-    await page.locator('math-field').click(); await page.keyboard.press('Control+a'); await page.keyboard.type('(2,4)'); await finish(page);
+    const requests = await page.evaluate(() => window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length);
+    await page.getByText('Вигляд кривої', { exact: true }).click();
+    await page.getByRole('spinbutton', { name: 'Товщина лінії (px)' }).fill('4');
+    await page.getByRole('combobox', { name: 'Стиль лінії' }).selectOption('dashed');
+    const paths = page.locator('.plot-board svg path[stroke-dasharray="20,20"]');
+    assert.equal(await paths.count(), pub.geometry.curves[0].result.value.segments.length);
+    await page.waitForFunction(() => [...document.querySelectorAll('.plot-board svg path[stroke-dasharray="20,20"]')]
+      .every(path => parseFloat(getComputedStyle(path).strokeWidth) === 4));
+    for (const path of await paths.all()) assert.equal(await path.evaluate(p => parseFloat(getComputedStyle(p).strokeWidth)), 4);
+    assert.equal(await page.evaluate(() => window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length), requests);
+    await page.locator('math-field').click();
+    // MathLive 0.110.0 transfers focus to its keyboard sink asynchronously.
+    await page.waitForFunction(() => document.querySelector('math-field').shadowRoot.activeElement?.matches('[part="keyboard-sink"]'));
+    await page.keyboard.press('Control+a'); await page.keyboard.type('(2,4)'); await finish(page);
+    assert.match(await page.locator('math-field').evaluate(f => f.value), /2.*[,].*4/);
+    await page.waitForFunction(() => {
+      const result = window.__workerTraffic.flatMap(w => w.responses).filter(m => m.type === 'result' && m.geometry).at(-1);
+      return result?.geometry.curves[0].source === document.querySelector('math-field').value;
+    });
     const point = await publication(page);
     assert.deepEqual(point.geometry.curves[0].result, { ok: true, value: { kind: 'point', coordinates: [2, 4] } });
     assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'ready');
@@ -182,10 +235,10 @@ test('E2.7c: продуктовий renderer, числові координат�
       if (name !== 'desktop') {
         // Deterministically exercise the stale ready state before each resize:
         // it must not satisfy readiness for the next viewport.
-        assert.equal(await page.evaluate(pointLayoutReady, target), false);
+        assert.equal(await page.evaluate(plotLayoutReady, target), false);
       }
       await page.setViewportSize({ width, height });
-      await page.waitForFunction(pointLayoutReady, target);
+      await page.waitForFunction(plotLayoutReady, target);
       const before = await page.evaluate(() => ({
         source: window.__plot.store.getSnapshot().document.expressionSource,
         requests: window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length,
@@ -208,7 +261,7 @@ test('E2.7c: продуктовий renderer, числові координат�
         assert.equal(await page.evaluate(() => window.__plot.store.getSnapshot().document.expressionSource), before.source);
         assert.equal(await page.locator('math-field').evaluate(f => f.value), before.source);
         assert.deepEqual(pub, resized);
-        assert.equal(await page.evaluate(pointLayoutReady, target), true);
+        assert.equal(await page.evaluate(plotLayoutReady, target), true);
         await page.locator('#graphs-panel').scrollIntoViewIfNeeded();
         await page.screenshot({ path: join(artifacts, `point-${name}-${theme}.png`), fullPage: true });
         evidence.scenarios.push({ name: `point-${name}-${theme}`, source: before.source, requests: before.requests, created: before.created, marker: stats.points[0], viewport: pub.geometry.viewport });
@@ -225,6 +278,137 @@ test('E2.7c: продуктовий renderer, числові координат�
       assert.equal((await page.evaluate(() => window.__plot.stats())).active, 1);
       renderedPoint(await page.evaluate(() => window.__plot.stats()), (await publication(page)).geometry, [2, 4]);
     }
+  });
+
+  await t.test('E2.8b: keyboard/SVG, всі сегменти 1/x, theme/custom у двох темах desktop/narrow без mathematical requests', async t => {
+    const page = await open(t); await input(page, '1/x'); await finish(page);
+    await page.getByText('Вигляд кривої', { exact: true }).focus(); await page.keyboard.press('Enter');
+    const controls = page.locator('.curve-style-controls');
+    for (const [name, width, height, desktop] of [['desktop', 1366, 768, true], ['narrow', 390, 844, false]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction(plotLayoutReady, { width, height, desktop, kind: 'curve' });
+      const baseline = await plotSnapshot(page), pub = await publication(page);
+      const value = pub.geometry.curves[0].result.value;
+      assert.ok(value.segments.length >= 2); assert.ok(value.gaps.length > 0);
+      for (const segment of value.segments) assert.ok(segment.at(-1)[0] < 0 || segment[0][0] > 0);
+      async function stable() {
+        const now = await plotSnapshot(page);
+        assert.equal(now.requests, baseline.requests); assert.deepEqual(now.snapshot.versions, baseline.snapshot.versions);
+        assert.equal(now.snapshot.document.expressionSource, baseline.snapshot.document.expressionSource);
+        assert.equal(now.stats.created, baseline.stats.created);
+        assert.deepEqual(now.stats.curves.map(c => ({ id: c.id, x: c.x, y: c.y, d: c.d })), baseline.stats.curves.map(c => ({ id: c.id, x: c.x, y: c.y, d: c.d })));
+        assert.deepEqual(await publication(page), pub);
+        renderedGeometry(now.stats, value, pub.geometry.viewport);
+        return now;
+      }
+      const colorMode = controls.getByRole('combobox', { name: 'Колір лінії' });
+      await colorMode.focus(); await page.keyboard.press('End'); await page.keyboard.press('Enter');
+      await controls.getByLabel('Власний колір', { exact: true }).fill('#c74440');
+      const thickness = controls.getByRole('spinbutton', { name: 'Товщина лінії (px)' });
+      await thickness.focus(); await page.keyboard.press('Control+A'); await page.keyboard.type('4');
+      assert.equal((await stable()).snapshot.document.curveStyle.width, 4);
+      assert.equal(await thickness.evaluate(e => getComputedStyle(e).outlineStyle), 'solid');
+      assert.ok(await thickness.evaluate(e => parseFloat(getComputedStyle(e).outlineWidth)) >= 2);
+      const opacity = controls.getByRole('slider', { name: 'Непрозорість лінії' });
+      await opacity.focus(); await page.keyboard.press('Home');
+      assert.equal((await stable()).snapshot.document.curveStyle.opacity, 0);
+      await page.keyboard.press('End'); await page.keyboard.press('ArrowLeft');
+      assert.equal((await stable()).snapshot.document.curveStyle.opacity, 0.95);
+      const line = controls.getByRole('combobox', { name: 'Стиль лінії' });
+      for (const [key, expectedLine] of [['Home', 'solid'], ['ArrowDown', 'dashed'], ['End', 'dotted']]) {
+        await line.focus(); await page.keyboard.press(key); await page.keyboard.press('Enter');
+        await settledCurveStyle(page, 'rgb(199, 68, 64)');
+        const now = await stable(); curveStyle(now.stats, now.snapshot.document.curveStyle, 'rgb(199, 68, 64)');
+        assert.equal(now.snapshot.document.curveStyle.line, expectedLine);
+      }
+      await thickness.fill('13'); await controls.getByRole('alert').waitFor();
+      assert.equal((await stable()).snapshot.document.curveStyle.width, 4);
+      await thickness.fill('4.5');
+      await thickness.fill('4');
+      assert.equal(await controls.getByRole('alert').count(), 0);
+      for (const theme of ['light', 'dark']) {
+        await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+        const now = await stable(); curveStyle(now.stats, now.snapshot.document.curveStyle, 'rgb(199, 68, 64)');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+        await controls.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: join(artifacts, `curve-style-${name}-${theme}.png`), fullPage: true });
+        evidence.scenarios.push({ name: `curve-style-${name}-${theme}`, style: now.snapshot.document.curveStyle, requests: now.requests, curves: now.stats.curves, gaps: value.gaps });
+      }
+      // Theme color is a document choice; custom color never changes on theme switch.
+      await colorMode.focus(); await page.keyboard.press('Home'); await page.keyboard.press('Enter');
+      for (const theme of ['light', 'dark']) {
+        await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+        const color = await themeColor(page);
+        await settledCurveStyle(page, color);
+        const now = await stable(); curveStyle(now.stats, now.snapshot.document.curveStyle, color);
+      }
+    }
+  });
+
+  await t.test('E2.8b: document/MathLive undo, source transitions і стиль під час pending/stale', async t => {
+    const page = await open(t, origin, true); await input(page, 'x^2'); await finish(page);
+    const field = page.locator('math-field');
+    await field.focus(); await page.keyboard.press('Control+A');
+    await field.evaluate(element => {
+      const clipboardData = new DataTransfer(); clipboardData.setData('text/plain', '2x+1');
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    });
+    await finish(page);
+    const source = await field.evaluate(f => f.value);
+    const undoState = await field.evaluate(f => ({ undo: f.canUndo(), redo: f.canRedo() }));
+    assert.equal(undoState.undo, true);
+    await page.getByText('Вигляд кривої', { exact: true }).click();
+    const controls = page.locator('.curve-style-controls');
+    const before = await plotSnapshot(page);
+    await controls.getByRole('spinbutton', { name: 'Товщина лінії (px)' }).fill('5');
+    await controls.getByRole('combobox', { name: 'Стиль лінії' }).selectOption('dashed');
+    await controls.getByRole('button', { name: 'Скасувати зміну' }).click();
+    assert.equal((await plotSnapshot(page)).snapshot.document.curveStyle.line, 'solid');
+    await controls.getByRole('button', { name: 'Повторити зміну' }).click();
+    const styled = await plotSnapshot(page), chosen = styled.snapshot.document.curveStyle;
+    assert.equal(chosen.line, 'dashed'); assert.equal(chosen.width, 5);
+    assert.equal(styled.requests, before.requests); assert.deepEqual(styled.snapshot.versions, before.snapshot.versions);
+    assert.equal(await field.evaluate(f => f.value), source);
+    assert.deepEqual(await field.evaluate(f => ({ undo: f.canUndo(), redo: f.canRedo() })), undoState);
+    await field.focus(); await page.keyboard.press('Control+Z'); await finish(page);
+    assert.equal(await field.evaluate(f => f.value), 'x^2');
+    assert.deepEqual((await plotSnapshot(page)).snapshot.document.curveStyle, chosen);
+    await page.keyboard.press('Control+Y'); await finish(page); assert.equal(await field.evaluate(f => f.value), source);
+    for (const next of ['(2,4)', '(2,)', '1/x']) {
+      await input(page, next); await finish(page);
+      const now = await plotSnapshot(page), publicationNow = await publication(page);
+      assert.deepEqual(now.snapshot.document.curveStyle, chosen);
+      if (next === '(2,4)') {
+        renderedPoint(now.stats, publicationNow.geometry, [2, 4]);
+        assert.equal(now.stats.points[0].fill, await themeColor(page));
+      } else if (next === '(2,)') {
+        assert.equal(now.stats.points.length, 0); assert.equal(now.stats.curves.length, 0);
+        assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'error');
+      } else {
+        renderedGeometry(now.stats, publicationNow.geometry.curves[0].result.value, publicationNow.geometry.viewport);
+        curveStyle(now.stats, chosen, await themeColor(page));
+      }
+    }
+    await page.evaluate(() => { window.__hold = true; }); await input(page, 'x^3');
+    await page.waitForFunction(() => window.__delayed.length > 0);
+    const pending = await plotSnapshot(page);
+    await controls.getByRole('combobox', { name: 'Колір лінії' }).selectOption('custom');
+    await controls.getByLabel('Власний колір', { exact: true }).fill('#123456');
+    await controls.getByRole('combobox', { name: 'Стиль лінії' }).selectOption('dotted');
+    const edited = await plotSnapshot(page);
+    assert.equal(edited.requests, pending.requests); assert.deepEqual(edited.snapshot.versions, pending.snapshot.versions);
+    assert.equal(edited.stats.curves.length, 0); assert.equal(edited.stats.points.length, 0);
+    assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'waiting');
+    await input(page, '2x+1');
+    assert.equal((await plotSnapshot(page)).stats.curves.length, 0);
+    await page.evaluate(() => { window.__hold = false; window.__delayed.splice(0).forEach(deliver => deliver()); });
+    await finish(page);
+    const final = await plotSnapshot(page), pub = await publication(page);
+    assert.equal(pub.geometry.curves[0].source, await field.evaluate(f => f.value));
+    assert.deepEqual(final.snapshot.document.curveStyle, edited.snapshot.document.curveStyle);
+    renderedGeometry(final.stats, pub.geometry.curves[0].result.value, pub.geometry.viewport);
+    curveStyle(final.stats, edited.snapshot.document.curveStyle, 'rgb(18, 52, 86)');
+    evidence.scenarios.push({ name: t.name, style: final.snapshot.document.curveStyle, source: pub.geometry.curves[0].source, requests: final.requests });
   });
 
   await t.test('E2.8a: stale point response не відновлює старий marker, invalid→valid та Worker recovery', async t => {

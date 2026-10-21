@@ -1,3 +1,5 @@
+import { sameCurveLabel } from './curve-label.ts';
+import type { CurveLabel } from './curve-label.ts';
 import type { DocumentStore } from '../state/index.ts';
 import type { ComputationPublication, createComputationScheduler } from '../workers/scheduler.ts';
 import type { PlotViewport, SampledCurve } from './sampling/contract.ts';
@@ -16,6 +18,7 @@ export interface PlotDisplay {
   style: CurveStyle;
   pointStyle: PointStyle;
   pointLabel: PointLabel;
+  curveLabel: CurveLabel;
   phase: 'empty' | 'waiting' | 'ready' | 'partial' | 'domain' | 'error';
   message: string;
   viewport?: PlotViewport;
@@ -33,9 +36,9 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   clock = frameClock) {
   let width = 0, height = 0, wanted = '', frame: number | undefined, disposed = false;
   let lastDisplay: PlotDisplay | undefined;
-  function show(next: Omit<PlotDisplay, 'style' | 'pointStyle' | 'visible' | 'pointLabel'>) {
+  function show(next: Omit<PlotDisplay, 'style' | 'pointStyle' | 'visible' | 'pointLabel' | 'curveLabel'>) {
     const { document } = store.getSnapshot();
-    lastDisplay = { ...next, style: document.curveStyle, pointStyle: document.pointStyle, visible: document.expressionVisible, pointLabel: document.pointLabel };
+    lastDisplay = { ...next, style: document.curveStyle, pointStyle: document.pointStyle, visible: document.expressionVisible, pointLabel: document.pointLabel, curveLabel: document.curveLabel };
     display(lastDisplay);
   }
   const target = () => {
@@ -88,6 +91,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       if (lastDisplay && (!sameCurveStyle(lastDisplay.style, store.getSnapshot().document.curveStyle)
         || !samePointStyle(lastDisplay.pointStyle, store.getSnapshot().document.pointStyle)
         || !samePointLabel(lastDisplay.pointLabel, store.getSnapshot().document.pointLabel)
+        || !sameCurveLabel(lastDisplay.curveLabel, store.getSnapshot().document.curveLabel)
         || lastDisplay.visible !== store.getSnapshot().document.expressionVisible)) show(lastDisplay);
       return;
     }

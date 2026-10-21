@@ -1,3 +1,4 @@
+import { CurveLabelOverlay } from './CurveLabelOverlay.tsx';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { DocumentStore } from '../state/index.ts';
 import { createComputationScheduler } from '../workers/scheduler.ts';
@@ -10,7 +11,7 @@ import { PointLabelOverlay } from './PointLabelOverlay.tsx';
 export function PlotPanel({ store }: { store: DocumentStore }) {
   const host = useRef<HTMLDivElement>(null);
   const session = useRef<ReturnType<typeof createPlotSession> | null>(null);
-  const [state, setState] = useState<PlotDisplay>({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', style: defaultCurveStyle, pointStyle: defaultPointStyle, visible: store.getSnapshot().document.expressionVisible, pointLabel: store.getSnapshot().document.pointLabel });
+  const [state, setState] = useState<PlotDisplay>({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', style: defaultCurveStyle, pointStyle: defaultPointStyle, visible: store.getSnapshot().document.expressionVisible, pointLabel: store.getSnapshot().document.pointLabel, curveLabel: store.getSnapshot().document.curveLabel });
   useLayoutEffect(() => {
     const renderer = mountPlotBoard(host.current!);
     const current = createPlotSession(store, createComputationScheduler(), next => {
@@ -29,6 +30,7 @@ export function PlotPanel({ store }: { store: DocumentStore }) {
     <div className="plot-surface">
       <div className="plot-board" ref={host} role="img" aria-label="Координатна площина графіка" />
       <PointLabelOverlay display={state} />
+      <CurveLabelOverlay display={state} />
     </div>
     <div className="plot-notice">
       <p role="status">{!state.visible && 'Графік приховано. '}{state.message}</p>

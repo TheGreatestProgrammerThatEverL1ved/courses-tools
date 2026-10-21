@@ -1,3 +1,5 @@
+import { copyCurveLabel, defaultCurveLabel, sameCurveLabel } from '../plot/curve-label.ts';
+import type { CurveLabel } from '../plot/curve-label.ts';
 import { copyCurveStyle, defaultCurveStyle, sameCurveStyle } from '../plot/styles.ts';
 import { copyPointStyle, defaultPointStyle, samePointStyle } from '../plot/styles.ts';
 import type { PointStyle } from '../plot/styles.ts';
@@ -26,6 +28,7 @@ export type LabDocument = Readonly<{
   curveStyle: CurveStyle;
   pointStyle: PointStyle;
   pointLabel: PointLabel;
+  curveLabel: CurveLabel;
 }>;
 
 export function createNumericEntity(
@@ -37,7 +40,7 @@ export function createNumericEntity(
 }
 
 export function createEmptyDocument(): LabDocument {
-  return copyDocument({ entities: [], viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, expressionSource: '', expressionVisible: true, curveStyle: defaultCurveStyle, pointStyle: defaultPointStyle, pointLabel: defaultPointLabel });
+  return copyDocument({ entities: [], viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, expressionSource: '', expressionVisible: true, curveStyle: defaultCurveStyle, pointStyle: defaultPointStyle, pointLabel: defaultPointLabel, curveLabel: defaultCurveLabel });
 }
 
 function validateEntity(entity: NumericEntity): void {
@@ -57,6 +60,7 @@ export function copyDocument(document: LabDocument): LabDocument {
   const curveStyle = copyCurveStyle(document.curveStyle);
   const pointStyle = copyPointStyle(document.pointStyle);
   const pointLabel = copyPointLabel(document.pointLabel);
+  const curveLabel = copyCurveLabel(document.curveLabel);
   const ids = new Set<EntityId>();
   const entities = document.entities.map(entity => {
     validateEntity(entity);
@@ -74,7 +78,7 @@ export function copyDocument(document: LabDocument): LabDocument {
     entities: Object.freeze(entities), viewport: Object.freeze({ xMin, xMax, yMin, yMax }),
     expressionSource: document.expressionSource,
     expressionVisible: document.expressionVisible,
-    curveStyle, pointStyle, pointLabel,
+    curveStyle, pointStyle, pointLabel, curveLabel,
   });
 }
 
@@ -100,6 +104,7 @@ export function compareDocuments(before: LabDocument, after: LabDocument) {
     .some(key => !Object.is(before.viewport[key], after.viewport[key]));
   const changed = before.expressionVisible !== after.expressionVisible
     || !samePointLabel(before.pointLabel, after.pointLabel)
+    || !sameCurveLabel(before.curveLabel, after.curveLabel)
     || !samePointStyle(before.pointStyle, after.pointStyle) || viewport || !sameCurveStyle(before.curveStyle, after.curveStyle)
     || before.expressionSource !== after.expressionSource || before.entities.length !== after.entities.length
     || after.entities.some((entity, index) => {

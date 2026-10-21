@@ -114,7 +114,7 @@ html:has(.inspector[open]) { overflow: hidden; }
 .plot-panel { position: relative; flex: 1; min-width: 0; min-height: 240px; display: flex; flex-direction: column; }
 .plot-surface { position: relative; flex: 1; min-height: 220px; overflow: hidden; }
 .plot-board { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; touch-action: auto; }
-.plot-point-label { position: absolute; z-index: 1; width: max-content; overflow: hidden; padding: 3px 5px; border-radius: 3px; color: var(--color-text); background: var(--color-surface); font-size: 13px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; pointer-events: none; }
+.plot-point-label, .plot-curve-label { position: absolute; z-index: 1; width: max-content; overflow: hidden; padding: 3px 5px; border-radius: 3px; color: var(--color-text); background: var(--color-surface); font-size: 13px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; pointer-events: none; }
 .plot-board svg { display: block; overflow: hidden; }
 .plot-notice { flex: none; height: 96px; overflow: auto; padding: 10px 14px; border-top: 1px solid var(--color-divider); color: var(--color-text-muted); font-size: 13px; line-height: 1.4; }
 .plot-notice p { margin: 0; }

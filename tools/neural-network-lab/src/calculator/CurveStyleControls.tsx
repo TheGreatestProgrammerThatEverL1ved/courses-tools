@@ -1,3 +1,5 @@
+import { CURVE_LABEL_MAX_LENGTH } from '../plot/curve-label.ts';
+import type { CurveLabel } from '../plot/curve-label.ts';
 import { useState } from 'react';
 import type { DocumentStore, StoreSnapshot } from '../state/index.ts';
 import { selectCanRedo, selectCanUndo } from '../state/index.ts';
@@ -8,6 +10,10 @@ export function CurveStyleControls({ store, snapshot }: { store: DocumentStore; 
   const [error, setError] = useState('');
   function change(patch: Partial<CurveStyle>) {
     try { store.dispatch({ type: 'set-curve-style', style: { ...store.getSnapshot().document.curveStyle, ...patch } }); setError(''); }
+    catch (error) { setError((error as Error).message); }
+  }
+  function changeLabel(patch: Partial<CurveLabel>) {
+    try { store.dispatch({ type: 'set-curve-label', label: { ...store.getSnapshot().document.curveLabel, ...patch } }); setError(''); }
     catch (error) { setError((error as Error).message); }
   }
   return <details className="curve-style-controls">
@@ -26,6 +32,11 @@ export function CurveStyleControls({ store, snapshot }: { store: DocumentStore; 
       <label>Стиль лінії<select value={style.line} onChange={event => change({ line: event.target.value as CurveStyle['line'] })}>
         <option value="solid">Суцільна</option><option value="dashed">Штрихова</option><option value="dotted">Крапкова</option>
       </select></label>
+      <label>Текст підпису кривої<input type="text" value={snapshot.document.curveLabel.text} maxLength={CURVE_LABEL_MAX_LENGTH}
+        aria-describedby="curve-label-help" onChange={event => changeLabel({ text: event.target.value })} /></label>
+      <label><input type="checkbox" checked={snapshot.document.curveLabel.visible}
+        onChange={event => changeLabel({ visible: event.target.checked })} />Показувати підпис кривої</label>
+      <p id="curve-label-help" className="curve-style-help">До {CURVE_LABEL_MAX_LENGTH} символів (емодзі може займати два місця). Порожній підпис не показується.</p>
       <div className="style-history">
         <button type="button" aria-label="Скасувати останню зміну документа" title="Скасувати останню зміну документа" disabled={!selectCanUndo(snapshot)} onClick={() => store.undo()}>Скасувати</button>
         <button type="button" aria-label="Повторити останню зміну документа" title="Повторити останню зміну документа" disabled={!selectCanRedo(snapshot)} onClick={() => store.redo()}>Повторити</button>

@@ -124,6 +124,51 @@ async function pointLabelGeometry(page, text) {
   assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5);
   return result;
 }
+
+// Independent parametric slab clipping oracle on ordinary browser fixtures.
+// Production clips endpoints against half-planes; this instead intersects t intervals.
+function firstVisibleChord(segments, v) {
+  for (const segment of segments) for (let i = 1; i < segment.length; i++) {
+    const a = segment[i - 1], b = segment[i]; let lo = 0, hi = 1;
+    for (const [axis, min, max] of [[0, v.xMin, v.xMax], [1, v.yMin, v.yMax]]) {
+      const delta = b[axis] - a[axis];
+      if (!delta) { if (a[axis] < min || a[axis] > max) hi = -1; }
+      else {
+        const t0 = (min - a[axis]) / delta, t1 = (max - a[axis]) / delta;
+        lo = Math.max(lo, Math.min(t0, t1)); hi = Math.min(hi, Math.max(t0, t1));
+      }
+    }
+    if (hi <= lo || (a[0] === b[0] && a[1] === b[1])) continue;
+    const t = (lo + hi) / 2, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
+    return [(x - v.xMin) / (v.xMax - v.xMin) * v.width, (v.yMax - y) / (v.yMax - v.yMin) * v.height];
+  }
+}
+async function curveLabelGeometry(page, text) {
+  const label = page.locator('.plot-curve-label'); await label.waitFor();
+  assert.equal(await label.count(), 1); assert.equal(await label.textContent(), text);
+  const accepted = await publication(page), v = accepted.geometry.viewport, g = accepted.geometry.curves[0].result.value;
+  const anchor = firstVisibleChord(g.segments, v); assert.ok(anchor);
+  const result = await label.evaluate(el => {
+    const r = el.getBoundingClientRect(), s = el.closest('.plot-surface').getBoundingClientRect(), css = getComputedStyle(el);
+    return { x: r.x - s.x, y: r.y - s.y, w: r.width, h: r.height, sw: s.width, sh: s.height,
+      children: el.childElementCount, color: css.color, background: css.backgroundColor,
+      scrollHeight: el.scrollHeight, clientHeight: el.clientHeight };
+  });
+  const { x, y, w, h, sw, sh } = result, [sx, sy] = anchor;
+  assert.equal(result.children, 0, 'literal text node');
+  assert.ok(x >= 0 && y >= 0 && x + w <= sw + 1 && y + h <= sh + 1, JSON.stringify(result));
+  assert.ok(Math.abs((sx > v.width / 2 ? sx - x - w : x - sx) - 8) < 1, JSON.stringify({ result, anchor }));
+  assert.ok(Math.abs((sy > v.height / 2 ? sy - y - h : y - sy) - 8) < 1, JSON.stringify({ result, anchor }));
+  assert.ok(result.scrollHeight <= result.clientHeight + 1);
+  const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(n => Number(n) / 255)
+    .map(n => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, n, i) => sum + n * [0.2126, 0.7152, 0.0722][i], 0);
+  const a = luminance(result.color), b = luminance(result.background);
+  assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5);
+  renderedGeometry((await plotSnapshot(page)).stats, g, v);
+  return { ...result, anchor };
+}
+
 function curveStyle(stats, style, color) {
   assert.ok(stats.curves.length > 0);
   for (const curve of stats.curves) {
@@ -589,6 +634,146 @@ test('E2.7c: продуктовий renderer, числові координат�
     assert.equal(await toggle.isChecked(), false); await toggle.check();
     await page.waitForFunction(() => document.querySelector('.plot-panel').dataset.visible === 'true'
       && [...document.querySelectorAll('.numeric-plot-point')].some(el => getComputedStyle(el).visibility === 'visible'));
+  });
+
+
+  await t.test('E2.8f: literal curve label, keyboard/history/MathLive та незмінні SVG/publication/Worker traffic', async t => {
+    const page = await open(t); await input(page, 'x'); await finish(page);
+    const field = page.locator('math-field'); await field.focus(); await field.press('End'); await page.keyboard.type('+1'); await finish(page);
+    const source = await field.evaluate(f => f.value);
+    await page.getByText('Вигляд кривої', { exact: true }).press('Enter');
+    const controls = page.locator('.curve-style-controls'), text = controls.getByRole('textbox', { name: 'Текст підпису кривої' });
+    const toggle = controls.getByRole('checkbox', { name: 'Показувати підпис кривої' });
+    const undo = controls.getByRole('button', { name: 'Скасувати останню зміну документа', exact: true });
+    const redo = controls.getByRole('button', { name: 'Повторити останню зміну документа', exact: true });
+    const before = await plotSnapshot(page), accepted = await publication(page);
+    const traffic = await page.evaluate(() => window.__workerTraffic.map(w => w.requests));
+    const history = await field.evaluate(f => ({ source: f.value, undo: f.canUndo(), redo: f.canRedo() }));
+    await page.evaluate(() => { window.__labelCurves = [...document.querySelectorAll('.plot-board svg path')]; });
+    const literal = '  Крива 🧠 e\u0301 <img src=x onerror="throw 1"> & $x$ \\sqrt{x}  ';
+    await text.fill(literal); await curveLabelGeometry(page, literal);
+    await text.focus(); await page.keyboard.press('End'); await page.keyboard.type('!'); await curveLabelGeometry(page, literal + '!');
+    assert.equal(await text.evaluate(el => el.matches(':focus-visible') && parseFloat(getComputedStyle(el).outlineWidth) >= 2), true);
+    await page.keyboard.press('Tab'); assert.equal(await toggle.evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Space'); assert.equal(await page.locator('.plot-curve-label').count(), 0);
+    await undo.press('Enter'); await curveLabelGeometry(page, literal + '!');
+    await undo.press('Enter'); await curveLabelGeometry(page, literal);
+    await redo.press('Enter'); await curveLabelGeometry(page, literal + '!');
+    await redo.press('Enter'); assert.equal(await page.locator('.plot-curve-label').count(), 0);
+    await toggle.check(); await text.fill(''); assert.equal(await page.locator('.plot-curve-label').count(), 0);
+    await text.fill('x'.repeat(120)); await text.press('End'); await page.keyboard.type('y');
+    assert.equal(await text.inputValue(), 'x'.repeat(120)); await curveLabelGeometry(page, 'x'.repeat(120));
+    const now = await plotSnapshot(page);
+    assert.deepEqual(now.snapshot.document, { ...before.snapshot.document, curveLabel: { text: 'x'.repeat(120), visible: true } });
+    assert.deepEqual(now.snapshot.versions, before.snapshot.versions); assert.deepEqual(now.stats, before.stats);
+    assert.deepEqual(await publication(page), accepted); assert.deepEqual(await page.evaluate(() => window.__workerTraffic.map(w => w.requests)), traffic);
+    assert.equal(await page.evaluate(() => window.__labelCurves.every((el, i) => el === document.querySelectorAll('.plot-board svg path')[i])), true);
+    assert.deepEqual(await field.evaluate(f => ({ source: f.value, undo: f.canUndo(), redo: f.canRedo() })), history);
+    await page.evaluate(() => window.__plot.store.beginTransaction()); assert.equal(await text.isDisabled(), true); assert.equal(await toggle.isDisabled(), true);
+    await page.evaluate(() => window.__plot.store.cancelTransaction()); assert.equal(await text.isEnabled(), true);
+    await field.focus(); await field.press('Control+Z'); await finish(page); assert.equal(await field.evaluate(f => f.value), 'x+');
+    await field.press('Control+Y'); await finish(page); assert.equal(await field.evaluate(f => f.value), source);
+    await curveLabelGeometry(page, 'x'.repeat(120));
+    evidence.scenarios.push({ name: 'curve-label-literal-history', snapshot: now.snapshot, traffic });
+  });
+
+  await t.test('E2.8f: independent line/x²/1/x placement, partial/gaps та відсутня видима геометрія', async t => {
+    const page = await open(t); await input(page, 'x'); await finish(page);
+    await page.getByText('Вигляд кривої', { exact: true }).press('Enter');
+    await page.getByRole('textbox', { name: 'Текст підпису кривої' }).fill('Прийнята крива');
+    for (const source of ['x', 'x^2', '1/x', '\\sqrt{x}', '1000x']) {
+      await input(page, source); await finish(page); const pub = await publication(page), g = pub.geometry.curves[0].result.value;
+      const placement = await curveLabelGeometry(page, 'Прийнята крива');
+      if (source === '1/x') {
+        assert.ok(g.segments.length >= 2);
+        assert.ok(g.segments.every(s => s.every(p => p[0] < 0) || s.every(p => p[0] > 0)));
+        assert.ok(placement.anchor[0] < pub.geometry.viewport.width / 2, 'first accepted branch, never across pole');
+      }
+      if (source === '\\sqrt{x}') {
+        assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'partial');
+        assert.match(await page.locator('.plot-notice [role="status"]').textContent(), /частково/);
+      }
+      evidence.scenarios.push({ name: `curve-label-placement-${source}`, placement });
+    }
+    for (const source of ['1000', '1/0', '(2,4)', 'x+', '']) {
+      await input(page, source); if (source) await finish(page); else await page.locator('.plot-panel[data-phase="empty"]').waitFor();
+      assert.equal(await page.locator('.plot-curve-label').count(), 0);
+    }
+    // Point and curve annotations keep separate texts/visibility across transitions.
+    await page.getByText('Вигляд точки', { exact: true }).press('Enter');
+    await page.getByRole('textbox', { name: 'Текст підпису точки' }).fill('Точка');
+    await input(page, '(2,4)'); await finish(page); await pointLabelGeometry(page, 'Точка');
+    await input(page, 'x^2'); await finish(page); await curveLabelGeometry(page, 'Прийнята крива');
+    assert.equal(await page.locator('.plot-point-label').count(), 0);
+  });
+
+  await t.test('E2.8f: pending/source/viewport/epoch stale fences, hidden та error label edits', async t => {
+    const page = await open(t, origin, true); await input(page, 'x'); await finish(page);
+    await page.getByText('Вигляд кривої', { exact: true }).press('Enter');
+    const controls = page.locator('.curve-style-controls'), text = controls.getByRole('textbox', { name: 'Текст підпису кривої' });
+    const visible = page.getByRole('checkbox', { name: 'Показувати графік', exact: true });
+    await text.fill('A'); await curveLabelGeometry(page, 'A');
+    await page.evaluate(() => { window.__hold = true; }); await input(page, 'x+1');
+    await page.waitForFunction(() => window.__delayed.length > 0);
+    assert.equal(await page.locator('.plot-curve-label').count(), 0);
+    await input(page, 'x^2'); await text.fill('Latest'); const pending = await plotSnapshot(page);
+    await controls.getByRole('button', { name: 'Скасувати останню зміну документа', exact: true }).click();
+    await controls.getByRole('button', { name: 'Повторити останню зміну документа', exact: true }).click();
+    await visible.uncheck(); assert.equal((await plotSnapshot(page)).requests, pending.requests);
+    assert.equal(await page.locator('.plot-curve-label').count(), 0);
+    await page.evaluate(() => { window.__hold = false; window.__delayed.splice(0).forEach(deliver => deliver()); });
+    await finish(page); assert.equal(await page.locator('.plot-curve-label').count(), 0);
+    await visible.check(); await curveLabelGeometry(page, 'Latest');
+    await visible.uncheck(); await input(page, '1/x'); await finish(page); await text.fill('Hidden latest');
+    await visible.check(); await curveLabelGeometry(page, 'Hidden latest');
+    await page.evaluate(() => { window.__hold = true; }); await input(page, 'x+2');
+    await page.waitForFunction(() => window.__delayed.length > 0);
+    await page.evaluate(() => window.__plot.store.dispatch({ type: 'set-viewport', viewport: { xMin: -4, xMax: 4, yMin: -3, yMax: 3 } }));
+    await text.fill('Viewport'); assert.equal(await page.locator('.plot-curve-label').count(), 0);
+    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
+      expressionSource: 'x^2', curveLabel: { text: 'New epoch', visible: true } }));
+    assert.equal(await page.locator('.plot-curve-label').count(), 0);
+    await page.evaluate(() => { window.__hold = false; window.__delayed.splice(0).forEach(deliver => deliver()); });
+    await finish(page); await curveLabelGeometry(page, 'New epoch');
+    assert.equal((await publication(page)).documentEpoch, 1);
+    await input(page, 'x+'); await finish(page); await text.fill('Error');
+    await controls.getByRole('button', { name: 'Скасувати останню зміну документа', exact: true }).click();
+    await controls.getByRole('button', { name: 'Повторити останню зміну документа', exact: true }).click();
+    assert.equal(await page.locator('.plot-curve-label').count(), 0); assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'error');
+    await input(page, 'x'); await finish(page); await curveLabelGeometry(page, 'Error');
+  });
+
+  await t.test('E2.8f: дві теми, narrow/resize/remount/cleanup та screenshots', async t => {
+    const page = await open(t); await input(page, 'x^2'); await finish(page);
+    await page.getByText('Вигляд кривої', { exact: true }).press('Enter');
+    const text = page.getByRole('textbox', { name: 'Текст підпису кривої' }), literal = 'Крива 🧠 <b>y=x²</b>';
+    await text.fill(literal);
+    for (const [layout, width, height, desktop] of [['desktop', 1366, 768, true], ['narrow', 390, 844, false], ['return', 1366, 768, true]]) {
+      await page.setViewportSize({ width, height }); await page.waitForFunction(plotLayoutReady, { width, height, desktop, kind: 'curve' });
+      for (const theme of ['light', 'dark']) {
+        const before = await plotSnapshot(page), traffic = await page.evaluate(() => window.__workerTraffic.map(w => w.requests));
+        await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme); await curveLabelGeometry(page, literal);
+        assert.deepEqual((await plotSnapshot(page)).snapshot, before.snapshot);
+        assert.deepEqual(await page.evaluate(() => window.__workerTraffic.map(w => w.requests)), traffic);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+        await text.focus(); await text.press('End'); await page.waitForFunction(plotLayoutReady, { width, height, desktop, kind: 'curve' });
+        await curveLabelGeometry(page, literal);
+        if (layout !== 'return') {
+          await page.screenshot({ path: join(artifacts, `curve-label-${layout}-${theme}.png`), fullPage: true });
+          await page.waitForFunction(plotLayoutReady, { width, height, desktop, kind: 'curve' }); await curveLabelGeometry(page, literal);
+          await page.locator('.plot-surface').screenshot({ path: join(artifacts, `curve-label-plot-${layout}-${theme}.png`) });
+          evidence.scenarios.push({ name: `curve-label-${layout}-${theme}`, placement: await curveLabelGeometry(page, literal) });
+        }
+      }
+      await text.fill('🧠'.repeat(60)); await curveLabelGeometry(page, '🧠'.repeat(60)); await text.fill(literal);
+    }
+    const before = await plotSnapshot(page);
+    await page.evaluate(() => window.__plot.unmount());
+    await page.waitForFunction(() => window.__plot.stats().active === 0 && window.__workerTraffic.every(w => w.terminated));
+    assert.equal(await page.locator('.plot-curve-label, .plot-board svg').count(), 0);
+    await page.evaluate(() => window.__plot.mount()); await page.locator('math-field').waitFor();
+    await page.waitForFunction(plotLayoutReady, { width: 1366, height: 768, desktop: true, kind: 'curve' }); await curveLabelGeometry(page, literal);
+    assert.deepEqual((await plotSnapshot(page)).snapshot.document, before.snapshot.document); assert.equal((await plotSnapshot(page)).stats.active, 1);
   });
 
   await t.test('E2.8e: literal Unicode/HTML/math text, keyboard/focus, history без зміни SVG/styles/Worker traffic', async t => {

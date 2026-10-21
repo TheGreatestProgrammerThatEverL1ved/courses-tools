@@ -7,8 +7,9 @@ import { createPlotSession } from './session.ts';
 import type { PlotDisplay } from './session.ts';
 import { defaultCurveStyle, defaultPointStyle } from './styles.ts';
 import { PointLabelOverlay } from './PointLabelOverlay.tsx';
+import { ZoomControls } from './ZoomControls.tsx';
 
-export function PlotPanel({ store }: { store: DocumentStore }) {
+export function PlotPanel({ store, transactionActive }: { store: DocumentStore; transactionActive: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const session = useRef<ReturnType<typeof createPlotSession> | null>(null);
   const [state, setState] = useState<PlotDisplay>({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', style: defaultCurveStyle, pointStyle: defaultPointStyle, visible: store.getSnapshot().document.expressionVisible, pointLabel: store.getSnapshot().document.pointLabel, curveLabel: store.getSnapshot().document.curveLabel });
@@ -33,6 +34,10 @@ export function PlotPanel({ store }: { store: DocumentStore }) {
       <CurveLabelOverlay display={state} />
     </div>
     <div className="plot-notice">
+      <ZoomControls store={store} disabled={transactionActive} extent={() => {
+        const { width, height } = host.current!.getBoundingClientRect();
+        return { width: Math.floor(width), height: Math.floor(height) };
+      }} />
       <p role="status">{!state.visible && 'Графік приховано. '}{state.message}</p>
       {state.phase === 'error' && <button onClick={() => session.current?.retry()}>Повторити побудову</button>}
     </div>

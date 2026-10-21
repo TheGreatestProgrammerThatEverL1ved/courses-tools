@@ -55,7 +55,7 @@ export function Workspace({ store }: { store: DocumentStore }) {
     </p>
     <Panel id="functions" title="Функції"><ExpressionEditor store={store} source={document.expressionSource} /><ExpressionVisibilityControls store={store} snapshot={snapshot} /><CurveStyleControls store={store} snapshot={snapshot} /><PointStyleControls store={store} snapshot={snapshot} /><ActivationHelp /></Panel>
     <Splitter {...splitter} split="functions" />
-    <Panel id="graphs" title="Графіки"><PlotPanel store={store} /></Panel>
+    <Panel id="graphs" title="Графіки"><PlotPanel store={store} transactionActive={snapshot.history.transactionActive} /></Panel>
     <Splitter {...splitter} split="graphs" />
     <div className="right-panels">
       <Panel id="network" title="Нейромережа" panelRef={networkPanel}>

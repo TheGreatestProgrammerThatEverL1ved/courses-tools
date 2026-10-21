@@ -3,7 +3,7 @@
 Публічний API — [index.ts](index.ts); ядро не залежить від React. [Тести](../../test/unit/store.test.ts) перевіряють спільну роботу команд, history, selectors і метаданих Worker через цей вхід.
 ## Підтримані дані
 
-`LabDocument` містить впорядковані числові записи `NumericEntity` (`parameter` або `input`), прямокутний `viewport`, один `expressionSource: string` E2.2 та незалежні `curveStyle` E2.8b / `pointStyle` E2.8c. Запис має `id`, відображуваний `label`, скінченне `value` і `visible`. Це фундамент параметрів і поточної точки, source та статичного стилю одного редакторного виразу, без моделі мережі, обчислених формул, фіксованих входів зрізу чи схеми файла. `label` не є математичним символом.
+`LabDocument` містить впорядковані числові записи `NumericEntity` (`parameter` або `input`), прямокутний `viewport`, один `expressionSource: string` E2.2, окреме `expressionVisible: boolean` E2.8d та незалежні `curveStyle` E2.8b / `pointStyle` E2.8c. Запис має `id`, відображуваний `label`, скінченне `value` і `visible`. Це фундамент параметрів і поточної точки, source та статичного стилю одного редакторного виразу, без моделі мережі, обчислених формул, фіксованих входів зрізу чи схеми файла. `label` не є математичним символом.
 
 `createNumericEntity({ kind, label, value })` створює UUID один раз; порядок, значення, назва й history його не генерують заново. `createEmptyDocument()` задає порожній список, порожній source та область `[-10, 10] × [-10, 10]`. Store копіює вхідні дані й повертає глибоко незмінні snapshots (`readonly` і `Object.freeze`), не заморожуючи об'єкти caller.
 
@@ -17,7 +17,7 @@
 | `setExpressionSource(source)` | Source LaTeX одного MathLive-рядка в документі; без числової history; з E2.7c збільшує `mathRevision`. Активний MathLive керує undo/redo редагування. |
 | `getSnapshot()` | Стабільне посилання до наступної публікації. |
 | `subscribe(listener)` | Синхронне повідомлення після узгодженого commit; аргумент і `getSnapshot()` — той самий snapshot. Повертає ідемпотентну відписку; початкового виклику немає. |
-| `dispatch(command)` | `add`, `delete`, `set-values`, `rename`, `set-visible`, `reorder`, `set-viewport`, `set-curve-style`, `set-point-style`. `set-values` атомарно змінює кілька записів. `reorder.ids` — точна перестановка всіх ID. |
+| `dispatch(command)` | `add`, `delete`, `set-values`, `rename`, `set-visible`, `reorder`, `set-viewport`, `set-curve-style`, `set-point-style`, `set-expression-visible`. `set-values` атомарно змінює кілька записів. `reorder.ids` — точна перестановка всіх ID. |
 | `beginTransaction()` → `updateTransaction(command)` → `commitTransaction()` / `cancelTransaction()` | Один жест, описаний нижче. |
 | `undo()` / `redo()` | Попередні/наступні дані з новими службовими ревізіями. |
 | `replaceDocument(document)` | Внутрішня атомарна заміна, новий epoch і початкова history; без файлів та UI імпорту. |
@@ -86,3 +86,10 @@ UI відображає бажані пропорції з мінімальни�
 `LabDocument.pointStyle` — окремі обов'язкові валідовані/скопійовані/frozen дані. Схема, defaults і технічні діапазони — у [контракті renderer](../plot/README.md#статичний-стиль-точки-e28c). `createEmptyDocument` задає типовий стиль; неправильна команда чи заміна документа відхиляється атомарно.
 
 `dispatch({ type: 'set-point-style', style })` використовує ту саму history й політику no-op/redo/транзакцій, що й [стиль кривої](#стиль-кривої-e28b). Math/input/viewport-проєкції його не містять: style-only dispatch/undo/redo зберігає об'єкт `versions` і найновіший MathLive-source. Обидва стилі незалежні й переживають редагування source, invalid → valid та криву → точку → криву. Numeric commands/commit/cancel лишаються у спільній history; стильові controls вимкнені під час активної транзакції. [Тести](../../test/unit/point-styles.test.ts) перевіряють валідацію, snapshot isolation, history та змішані транзакції. Persistence E5 не додано.
+## Видимість редакторного виразу E2.8d
+
+`LabDocument.expressionVisible` — обов'язкове boolean-поле, типово `true`. Воно стосується геометрії поточного `expressionSource` (кривої або точки) й незалежне від `NumericEntity.visible`, opacity та обох стилів. Внутрішні create/replace/command boundaries перевіряють точний boolean до публікації; `undefined`, числа, рядки й об'єкти не перетворюються на boolean. Схему файла E5 не додано.
+
+`dispatch({ type: 'set-expression-visible', visible })` створює одну document undo-дію, без зміни source, entities, viewport, стилів або об'єкта `versions`. No-op зберігає snapshot, підписки, history та redo. Undo/redo зберігає найновіший MathLive-source; формула має власну MathLive history. Звичайна команда під час активної числової транзакції відхиляється; checkbox і кнопки history вимкнені. Numeric update/commit/cancel та undo/redo зберігають видимість за спільним порядком history.
+
+Приховування не видаляє source чи визначення: [plot session](../plot/README.md#видимість-геометрії-e28d) продовжує звичайні обчислення після математичних змін і тримає чинні stale fences. [Тести store/renderer](../../test/unit/expression-visibility.test.ts), [session](../../test/unit/plot-renderer.test.ts). Повний UI A-03 із кількома визначеннями чекає списку E2.11.

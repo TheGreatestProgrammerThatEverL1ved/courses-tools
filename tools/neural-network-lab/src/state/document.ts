@@ -20,6 +20,7 @@ export type LabDocument = Readonly<{
   entities: readonly NumericEntity[];
   viewport: Viewport;
   expressionSource: string;
+  expressionVisible: boolean;
   curveStyle: CurveStyle;
   pointStyle: PointStyle;
 }>;
@@ -33,7 +34,7 @@ export function createNumericEntity(
 }
 
 export function createEmptyDocument(): LabDocument {
-  return copyDocument({ entities: [], viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, expressionSource: '', curveStyle: defaultCurveStyle, pointStyle: defaultPointStyle });
+  return copyDocument({ entities: [], viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, expressionSource: '', expressionVisible: true, curveStyle: defaultCurveStyle, pointStyle: defaultPointStyle });
 }
 
 function validateEntity(entity: NumericEntity): void {
@@ -49,6 +50,7 @@ function validateEntity(entity: NumericEntity): void {
 // Це перевірка внутрішнього типізованого API, не валідатор зовнішнього файла E5.
 export function copyDocument(document: LabDocument): LabDocument {
   if (typeof document.expressionSource !== 'string') throw new Error('Source виразу має бути текстом.');
+  if (typeof document.expressionVisible !== 'boolean') throw new Error('Видимість графіка має бути boolean.');
   const curveStyle = copyCurveStyle(document.curveStyle);
   const pointStyle = copyPointStyle(document.pointStyle);
   const ids = new Set<EntityId>();
@@ -67,6 +69,7 @@ export function copyDocument(document: LabDocument): LabDocument {
   return Object.freeze({
     entities: Object.freeze(entities), viewport: Object.freeze({ xMin, xMax, yMin, yMax }),
     expressionSource: document.expressionSource,
+    expressionVisible: document.expressionVisible,
     curveStyle, pointStyle,
   });
 }
@@ -91,7 +94,8 @@ export function compareDocuments(before: LabDocument, after: LabDocument) {
   };
   const viewport = (['xMin', 'xMax', 'yMin', 'yMax'] as const)
     .some(key => !Object.is(before.viewport[key], after.viewport[key]));
-  const changed = !samePointStyle(before.pointStyle, after.pointStyle) || viewport || !sameCurveStyle(before.curveStyle, after.curveStyle)
+  const changed = before.expressionVisible !== after.expressionVisible
+    || !samePointStyle(before.pointStyle, after.pointStyle) || viewport || !sameCurveStyle(before.curveStyle, after.curveStyle)
     || before.expressionSource !== after.expressionSource || before.entities.length !== after.entities.length
     || after.entities.some((entity, index) => {
       const old = before.entities[index];

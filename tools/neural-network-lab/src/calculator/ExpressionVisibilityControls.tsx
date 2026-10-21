@@ -1,0 +1,25 @@
+import { useState } from 'react';
+import type { DocumentStore, StoreSnapshot } from '../state/index.ts';
+import { selectCanRedo, selectCanUndo } from '../state/index.ts';
+
+export function ExpressionVisibilityControls({ store, snapshot }: { store: DocumentStore; snapshot: StoreSnapshot }) {
+  const [error, setError] = useState('');
+  return <div className="expression-visibility-controls">
+    <fieldset disabled={snapshot.history.transactionActive}>
+      <legend className="visually-hidden">Видимість поточного виразу</legend>
+      <div className="expression-visibility-row">
+        <label><input type="checkbox" checked={snapshot.document.expressionVisible} aria-describedby="expression-visibility-help"
+          onChange={event => {
+            try { store.dispatch({ type: 'set-expression-visible', visible: event.target.checked }); setError(''); }
+            catch (error) { setError((error as Error).message); }
+          }} />Показувати графік</label>
+        <div className="style-history">
+          <button type="button" aria-label="Скасувати зміну видимості" title="Скасувати зміну видимості" disabled={!selectCanUndo(snapshot)} onClick={() => store.undo()}>↶</button>
+          <button type="button" aria-label="Повторити зміну видимості" title="Повторити зміну видимості" disabled={!selectCanRedo(snapshot)} onClick={() => store.redo()}>↷</button>
+        </div>
+      </div>
+      <p id="expression-visibility-help">{snapshot.document.expressionVisible ? 'Графік увімкнено.' : 'Графік приховано.'} Вираз обчислюється.</p>
+    </fieldset>
+    {error && <p className="expression-message" role="alert">{error}</p>}
+  </div>;
+}

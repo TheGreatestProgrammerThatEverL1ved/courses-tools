@@ -144,3 +144,65 @@ test('E2.8c: accepted point references, pending/stale fences й latest style б�
   assert.deepEqual(current().point?.coordinates, [2, 4]); assert.equal(current().pointStyle.marker, 'filled');
   session.dispose(); assert.ok(workers[0].terminated); assert.equal(frames.size, 0);
 });
+
+for (const [source, next, latest] of [['1/x', 'x^2', '2x+1'], ['(2,4)', '(3,5)', '(4,6)']]) {
+  test(`E2.8d: ${source} hidden обчислення, publication/traffic, source/viewport/stale та visibility/style undo fences`, async () => {
+    const workers: Worker[] = [], displays: PlotDisplay[] = [];
+    const scheduler = createComputationScheduler({ createWorker: () => { const w = new Worker(); workers.push(w); return w; }, maxAutomaticRestarts: 0 });
+    const store = createDocumentStore({ ...createEmptyDocument(), viewport });
+    const frames = new Map<number, () => void>(); let id = 0;
+    const flush = () => { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach(fn => fn()); };
+    const session = createPlotSession(store, scheduler, value => displays.push(value), {
+      request(fn) { frames.set(++id, fn); return id; }, cancel(id) { frames.delete(id); },
+    });
+    const current = () => displays.at(-1)!;
+    const evaluate = createSnapshotEvaluator();
+    async function answer(request: ComputeRequest) {
+      const { snapshot, ...metadata } = request;
+      workers[0].reply({ ...metadata, type: 'result', ...await evaluate(snapshot, () => false) }); await turn();
+    }
+    const visible = (value: boolean) => store.dispatch({ type: 'set-expression-visible', visible: value });
+    const emptyGeometry = () => { assert.equal(current().curve, undefined); assert.equal(current().point, undefined); };
+    session.resize(800, 600); store.setExpressionSource(source); flush(); workers[0].ready();
+    await answer(workers[0].evaluations[0]);
+    const accepted = current(), publication = scheduler.getSnapshot(), versions = store.getSnapshot().versions;
+    const requests = workers[0].requests.length;
+    visible(false); assert.equal(current().visible, false); visible(true); store.undo(); store.redo();
+    assert.strictEqual(current().point, accepted.point); assert.strictEqual(current().curve, accepted.curve);
+    assert.strictEqual(current().viewport, accepted.viewport); assert.strictEqual(scheduler.getSnapshot(), publication);
+    assert.strictEqual(store.getSnapshot().versions, versions); assert.equal(workers[0].requests.length, requests); assert.equal(frames.size, 0);
+    visible(false); store.setExpressionSource(next); flush(); const stale = workers[0].evaluations.at(-1)!;
+    store.setExpressionSource(latest); // before the next submit, an old reply must already be fenced
+    const pendingTraffic = workers[0].requests.length;
+    visible(true); store.undo(); store.redo();
+    store.dispatch({ type: 'set-curve-style', style: { ...current().style, width: 8 } });
+    store.dispatch({ type: 'set-point-style', style: { ...current().pointStyle, size: 11 } });
+    store.undo(); store.redo(); emptyGeometry(); assert.equal(current().phase, 'waiting');
+    assert.equal(workers[0].requests.length, pendingTraffic);
+    await answer(stale); emptyGeometry(); assert.equal(current().phase, 'waiting');
+    visible(false); flush(); await answer(workers[0].evaluations.at(-1)!);
+    assert.equal(current().visible, false); assert.equal(current().style.width, 8); assert.equal(current().pointStyle.size, 11);
+    if (current().point) assert.deepEqual(current().point!.coordinates, [4, 6]); else assert.ok(current().curve!.segments.length);
+    const hidden = current(), traffic = workers[0].requests.length;
+    visible(true); assert.strictEqual(current().curve, hidden.curve); assert.strictEqual(current().point, hidden.point);
+    assert.equal(workers[0].requests.length, traffic);
+    visible(false); store.dispatch({ type: 'set-viewport', viewport: { ...store.getSnapshot().document.viewport, xMax: 8 } });
+    emptyGeometry(); session.resize(900, 600); flush();
+    const resized = workers[0].evaluations.at(-1)!;
+    assert.equal(resized.snapshot.plot!.viewport.width, 900); assert.equal(resized.snapshot.plot!.viewport.xMax, 8);
+    await answer(resized); assert.equal(current().visible, false); assert.ok(current().curve || current().point);
+    store.setExpressionSource('1+'); flush(); await answer(workers[0].evaluations.at(-1)!);
+    const error = current().message, errorTraffic = workers[0].requests.length;
+    visible(true); store.undo(); store.redo();
+    store.dispatch({ type: 'set-point-style', style: { ...current().pointStyle, opacity: 0 } }); store.undo(); store.redo();
+    assert.equal(current().phase, 'error'); assert.equal(current().message, error); emptyGeometry();
+    assert.equal(workers[0].requests.length, errorTraffic);
+    visible(false); store.setExpressionSource(source); flush(); await answer(workers[0].evaluations.at(-1)!);
+    assert.equal(current().visible, false); assert.ok(current().curve || current().point);
+    const final = current(), finalTraffic = workers[0].requests.length;
+    visible(true); assert.strictEqual(current().curve, final.curve); assert.strictEqual(current().point, final.point);
+    assert.equal(workers[0].requests.length, finalTraffic);
+    session.dispose(); assert.ok(workers[0].terminated); assert.equal(frames.size, 0);
+    const count = displays.length; visible(false); assert.equal(displays.length, count);
+  });
+}

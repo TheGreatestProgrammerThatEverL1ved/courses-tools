@@ -58,6 +58,7 @@ const api = {
         x: c.dataX, y: c.dataY, d: c.rendNode.getAttribute('d'),
         screen: c.points.slice(0, c.numberPoints).map((p: any) => p.scrCoords.slice(1)),
         stroke: getComputedStyle(c.rendNode).stroke,
+        visible: getComputedStyle(c.rendNode).visibility,
         width: parseFloat(getComputedStyle(c.rendNode).strokeWidth), opacity: Number(getComputedStyle(c.rendNode).strokeOpacity),
         dash: getComputedStyle(c.rendNode).strokeDasharray, cap: getComputedStyle(c.rendNode).strokeLinecap,
         attributes: Object.fromEntries(['stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-linecap'].map(key => [key, c.rendNode.getAttribute(key)])),

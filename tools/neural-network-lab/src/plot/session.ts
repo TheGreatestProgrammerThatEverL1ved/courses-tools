@@ -10,6 +10,7 @@ import type { CurveStyle } from './styles.ts';
 
 export const EDITOR_CURVE_ID = 'editor-expression';
 export interface PlotDisplay {
+  visible: boolean;
   style: CurveStyle;
   pointStyle: PointStyle;
   phase: 'empty' | 'waiting' | 'ready' | 'partial' | 'domain' | 'error';
@@ -29,8 +30,9 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   clock = frameClock) {
   let width = 0, height = 0, wanted = '', frame: number | undefined, disposed = false;
   let lastDisplay: PlotDisplay | undefined;
-  function show(next: Omit<PlotDisplay, 'style' | 'pointStyle'>) {
-    lastDisplay = { ...next, style: store.getSnapshot().document.curveStyle, pointStyle: store.getSnapshot().document.pointStyle };
+  function show(next: Omit<PlotDisplay, 'style' | 'pointStyle' | 'visible'>) {
+    const { document } = store.getSnapshot();
+    lastDisplay = { ...next, style: document.curveStyle, pointStyle: document.pointStyle, visible: document.expressionVisible };
     display(lastDisplay);
   }
   const target = () => {
@@ -79,9 +81,10 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     const current = target();
     if (wanted === current.key) {
       // Reuse only the currently displayed state, including waiting/error.
-      // A style edit can never resurrect geometry fenced by a source/extent edit.
+      // Style/visibility edits can never resurrect geometry fenced by a source/extent edit.
       if (lastDisplay && (!sameCurveStyle(lastDisplay.style, store.getSnapshot().document.curveStyle)
-        || !samePointStyle(lastDisplay.pointStyle, store.getSnapshot().document.pointStyle))) show(lastDisplay);
+        || !samePointStyle(lastDisplay.pointStyle, store.getSnapshot().document.pointStyle)
+        || lastDisplay.visible !== store.getSnapshot().document.expressionVisible)) show(lastDisplay);
       return;
     }
     wanted = current.key;

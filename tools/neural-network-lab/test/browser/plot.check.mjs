@@ -147,7 +147,7 @@ test('E2.7c: продуктовий renderer, числові координат�
   evidence.chrome = browser.version();
   async function open(t, url = origin, delay = false) {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } }); page.setDefaultTimeout(15000);
-    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    const errors = []; page.on('pageerror', e => errors.push({ message: e.message, stack: e.stack, url: page.url() }));
     t.after(async () => { assert.deepEqual(errors, []); await page.close(); });
     await observeWorkers(page);
     if (delay) await page.addInitScript(() => {
@@ -172,7 +172,7 @@ test('E2.7c: продуктовий renderer, числові координат�
   await t.test('production: keyboard → snapshot → module Worker → видима крива; CSP без unsafe-eval', async t => {
     const page = await browser.newPage(); page.setDefaultTimeout(15000); t.after(() => page.close());
     const errors = [], violations = [];
-    page.on('pageerror', e => errors.push(e.message));
+    page.on('pageerror', e => errors.push({ message: e.message, stack: e.stack, url: page.url() }));
     await page.addInitScript(() => { window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(e.violatedDirective)); });
     await page.route('**/*', async route => {
       const response = await route.fetch();
@@ -312,6 +312,175 @@ test('E2.7c: продуктовий renderer, числові координат�
       assert.equal((await page.evaluate(() => window.__plot.stats())).active, 1);
       renderedPoint(await page.evaluate(() => window.__plot.stats()), (await publication(page)).geometry, [2, 4]);
     }
+  });
+
+  await t.test('E2.8d: keyboard, всі SVG-сегменти/точка, opacity=0/offscreen і toggle без Worker traffic', async t => {
+    const page = await open(t);
+    const toggle = page.getByRole('checkbox', { name: 'Показувати графік', exact: true });
+    for (const source of ['1/x', '(2,4)', '(200,400)']) {
+      await input(page, source); await finish(page);
+      const baseline = await plotSnapshot(page), pub = await publication(page);
+      const traffic = await page.evaluate(() => window.__workerTraffic.map(w => w.requests));
+      await page.evaluate(() => {
+        window.__geometryNodes = [...document.querySelectorAll('.plot-board svg path, .plot-board svg ellipse')];
+      });
+      const original = source === '1/x' ? baseline.stats.curves : baseline.stats.points;
+      if (source === '1/x') {
+        assert.ok(original.length >= 2); renderedGeometry(baseline.stats, pub.geometry.curves[0].result.value, pub.geometry.viewport);
+        for (const c of original) assert.ok(c.x.at(-1) < 0 || c.x[0] > 0);
+      } else renderedPoint(baseline.stats, pub.geometry, source === '(2,4)' ? [2, 4] : [200, 400]);
+      for (const visible of [false, true, false, true]) {
+        await toggle.focus(); await page.keyboard.press('Space');
+        await page.waitForFunction(visible => document.querySelector('.plot-panel').dataset.visible === String(visible), visible);
+        assert.equal(await toggle.isChecked(), visible);
+        assert.equal(await toggle.evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
+        assert.ok(await toggle.evaluate(el => parseFloat(getComputedStyle(el).outlineWidth)) >= 2);
+        const now = await plotSnapshot(page), items = source === '1/x' ? now.stats.curves : now.stats.points;
+        assert.deepEqual(items, original.map(item => ({ ...item, visible: visible ? 'visible' : 'hidden' })));
+        assert.deepEqual(now.snapshot.document, { ...baseline.snapshot.document, expressionVisible: visible });
+        assert.deepEqual(now.snapshot.versions, baseline.snapshot.versions); assert.equal(now.stats.created, baseline.stats.created);
+        assert.deepEqual(await publication(page), pub);
+        assert.deepEqual(await page.evaluate(() => window.__workerTraffic.map(w => w.requests)), traffic);
+        assert.equal(await page.evaluate(() => window.__geometryNodes.every(node => node.isConnected)), true);
+        assert.equal((await page.locator('.plot-notice').innerText()).includes('Графік приховано.'), !visible);
+      }
+      // Opacity is independent: showing an opacity-zero object must preserve zero.
+      await page.evaluate(() => {
+        const s = window.__plot.store, d = s.getSnapshot().document;
+        s.dispatch({ type: 'set-curve-style', style: { ...d.curveStyle, opacity: 0 } });
+        s.dispatch({ type: 'set-point-style', style: { ...d.pointStyle, opacity: 0 } });
+      });
+      await toggle.uncheck(); await toggle.check();
+      const now = await plotSnapshot(page), items = source === '1/x' ? now.stats.curves : now.stats.points;
+      assert.ok(items.every(item => item.opacity === 0 && item.visible === 'visible'));
+      assert.equal(now.requests, baseline.requests); assert.deepEqual(await publication(page), pub);
+      if (source === '(200,400)') assert.match(await page.locator('.plot-notice').innerText(), /Точка поза видимою областю/);
+    }
+  });
+
+  await t.test('E2.8d: hidden source/viewport/styles, pending/stale та invalid→valid з visibility/style undo', async t => {
+    const page = await open(t, origin, true), toggle = page.getByRole('checkbox', { name: 'Показувати графік', exact: true });
+    await input(page, '(2,4)'); await finish(page); await toggle.uncheck();
+    await page.evaluate(() => { window.__hold = true; }); await input(page, '(3,5)');
+    await page.waitForFunction(() => window.__delayed.length > 0);
+    await input(page, '1/x');
+    await page.evaluate(() => {
+      const s = window.__plot.store, d = s.getSnapshot().document;
+      s.dispatch({ type: 'set-viewport', viewport: { ...d.viewport, xMax: 8 } });
+      s.dispatch({ type: 'set-curve-style', style: { color: '#336699', width: 5, opacity: 0.6, line: 'dotted' } });
+      s.dispatch({ type: 'set-point-style', style: { color: '#c74440', size: 9, opacity: 0.4, marker: 'open' } });
+    });
+    const pending = await plotSnapshot(page);
+    await toggle.check();
+    const visibility = page.locator('.expression-visibility-controls');
+    await visibility.getByRole('button', { name: 'Скасувати зміну видимості', exact: true }).click();
+    await visibility.getByRole('button', { name: 'Повторити зміну видимості', exact: true }).click();
+    await page.evaluate(() => { window.__plot.store.undo(); window.__plot.store.undo(); window.__plot.store.redo(); window.__plot.store.redo(); });
+    let now = await plotSnapshot(page);
+    assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'waiting');
+    assert.equal(now.stats.points.length + now.stats.curves.length, 0);
+    assert.deepEqual(now.snapshot.versions, pending.snapshot.versions);
+    await toggle.uncheck();
+    // Deliver the old point and any older viewport result through the real scheduler.
+    await page.evaluate(() => { window.__hold = false; window.__delayed.splice(0).forEach(deliver => deliver()); });
+    await finish(page);
+    now = await plotSnapshot(page); const pub = await publication(page);
+    assert.equal(pub.geometry.curves[0].source, '1/x'); assert.equal(pub.geometry.viewport.xMax, 8);
+    renderedGeometry(now.stats, pub.geometry.curves[0].result.value, pub.geometry.viewport);
+    assert.ok(now.stats.curves.every(c => c.visible === 'hidden'));
+    const requests = now.requests;
+    await toggle.check(); now = await plotSnapshot(page); assert.equal(now.requests, requests);
+    curveStyle(now.stats, now.snapshot.document.curveStyle, 'rgb(51, 102, 153)');
+    assert.ok(now.stats.curves.every(c => c.visible === 'visible'));
+    await toggle.uncheck(); await input(page, '(2,)'); await finish(page);
+    const error = await page.locator('.plot-notice').innerText(), errorRequests = (await plotSnapshot(page)).requests;
+    assert.match(error, /Графік приховано/); assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'error');
+    await toggle.check(); await page.evaluate(() => { window.__plot.store.undo(); window.__plot.store.redo(); });
+    now = await plotSnapshot(page); assert.equal(now.stats.points.length + now.stats.curves.length, 0);
+    assert.equal(now.requests, errorRequests); assert.equal(await page.locator('.plot-notice').innerText(), error.replace('Графік приховано. ', ''));
+    await toggle.uncheck(); await input(page, '(4,6)'); await finish(page);
+    now = await plotSnapshot(page); assert.deepEqual(now.stats.points[0].coordinates, [4, 6]); assert.equal(now.stats.points[0].visible, 'hidden');
+    pointStyle(now.stats, now.snapshot.document.pointStyle, 'rgb(199, 68, 64)');
+    const hiddenRequests = now.requests; await toggle.check(); now = await plotSnapshot(page);
+    renderedPoint(now.stats, (await publication(page)).geometry, [4, 6]); assert.equal(now.requests, hiddenRequests);
+    evidence.scenarios.push({ name: 'visibility-hidden-transitions', snapshot: now.snapshot, stats: now.stats, requests: now.requests });
+  });
+
+  await t.test('E2.8d: дві теми, narrow/resize/remount, hidden styles і числовий transaction UI', async t => {
+    const page = await open(t), toggle = page.getByRole('checkbox', { name: 'Показувати графік', exact: true });
+    for (const [kind, source] of [['curve', '1/x'], ['point', '(2,4)']]) {
+      await input(page, source); await finish(page); await toggle.uncheck();
+      for (const [name, width, height, desktop] of [['desktop', 1366, 768, true], ['narrow', 390, 844, false], ['desktop-return', 1366, 768, true]]) {
+        await page.setViewportSize({ width, height }); await page.waitForFunction(plotLayoutReady, { width, height, desktop, kind });
+        for (const theme of ['light', 'dark']) {
+          await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+          const baseline = await plotSnapshot(page);
+          assert.equal(baseline.snapshot.document.expressionVisible, false);
+          const items = kind === 'curve' ? baseline.stats.curves : baseline.stats.points;
+          assert.ok(items.length > 0 && items.every(item => item.visible === 'hidden'));
+          await toggle.focus(); await page.keyboard.press('Space');
+          let now = await plotSnapshot(page); assert.equal(now.requests, baseline.requests);
+          assert.ok((kind === 'curve' ? now.stats.curves : now.stats.points).every(item => item.visible === 'visible'));
+          await page.keyboard.press('Space');
+          assert.equal(await toggle.evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+          await toggle.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: join(artifacts, `visibility-${kind}-${name}-${theme}.png`), fullPage: true });
+          evidence.scenarios.push({ name: `visibility-${kind}-${name}-${theme}`, snapshot: now.snapshot, requests: now.requests });
+        }
+      }
+      // Style edits while hidden are applied to the same accepted geometry.
+      await page.evaluate(() => {
+        const s = window.__plot.store, d = s.getSnapshot().document;
+        s.dispatch({ type: 'set-curve-style', style: { ...d.curveStyle, width: 6, opacity: 0.5 } });
+        s.dispatch({ type: 'set-point-style', style: { ...d.pointStyle, size: 8, marker: 'open' } });
+      });
+      const before = await plotSnapshot(page);
+      await page.evaluate(() => window.__plot.unmount());
+      await page.waitForFunction(() => window.__plot.stats().active === 0 && window.__workerTraffic.every(w => w.terminated));
+      assert.equal(await page.locator('.plot-board svg').count(), 0);
+      await page.evaluate(() => window.__plot.mount()); await page.locator('math-field').waitFor();
+      await page.waitForFunction(plotLayoutReady, { width: 1366, height: 768, desktop: true, kind });
+      let now = await plotSnapshot(page); assert.equal(now.stats.active, 1);
+      assert.deepEqual(now.snapshot.document, before.snapshot.document);
+      assert.ok((kind === 'curve' ? now.stats.curves : now.stats.points).every(item => item.visible === 'hidden'));
+      const requests = now.requests; await toggle.check(); now = await plotSnapshot(page); assert.equal(now.requests, requests);
+      if (kind === 'point') { renderedPoint(now.stats, (await publication(page)).geometry, [2, 4]); pointStyle(now.stats, now.snapshot.document.pointStyle, await themeColor(page)); }
+      else curveStyle(now.stats, now.snapshot.document.curveStyle, await themeColor(page));
+    }
+    await page.evaluate(() => window.__plot.store.beginTransaction()); assert.equal(await toggle.isDisabled(), true);
+    assert.equal(await page.locator('.expression-visibility-controls button:enabled').count(), 0);
+    await page.evaluate(() => window.__plot.store.cancelTransaction()); assert.equal(await toggle.isEnabled(), true);
+  });
+
+  await t.test('E2.8d: production keyboard/focus, document undo/redo зберігає MathLive source/undo', async t => {
+    const page = await open(t, productOrigin), field = page.locator('math-field');
+    await field.focus(); await page.keyboard.type('x'); await finish(page);
+    await field.focus(); await page.keyboard.press('Control+A');
+    await field.evaluate(element => {
+      const clipboardData = new DataTransfer(); clipboardData.setData('text/plain', '(2,4)');
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    });
+    await finish(page);
+    const source = await field.evaluate(f => f.value), undo = await field.evaluate(f => ({ undo: f.canUndo(), redo: f.canRedo() }));
+    assert.equal(undo.undo, true);
+    await page.keyboard.press('Tab'); await page.waitForFunction(() => document.activeElement?.classList.contains('keypad-toggle'));
+    await page.keyboard.press('Tab'); const toggle = page.getByRole('checkbox', { name: 'Показувати графік', exact: true });
+    assert.equal(await toggle.evaluate(el => el === document.activeElement), true); await page.keyboard.press('Space');
+    await page.locator('.plot-panel[data-visible="false"]').waitFor();
+    assert.match(await page.locator('.plot-notice').innerText(), /Графік приховано/);
+    await page.keyboard.press('Tab'); const controls = page.locator('.expression-visibility-controls');
+    assert.equal(await controls.getByRole('button', { name: 'Скасувати зміну видимості', exact: true }).evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Enter'); await page.locator('.plot-panel[data-visible="true"]').waitFor();
+    await controls.getByRole('button', { name: 'Повторити зміну видимості', exact: true }).press('Enter');
+    await page.locator('.plot-panel[data-visible="false"]').waitFor();
+    assert.equal(await field.evaluate(f => f.value), source);
+    assert.deepEqual(await field.evaluate(f => ({ undo: f.canUndo(), redo: f.canRedo() })), undo);
+    await field.focus(); await page.keyboard.press('Control+Z'); await finish(page); assert.equal(await field.evaluate(f => f.value), 'x');
+    await page.keyboard.press('Control+Y'); await finish(page); assert.equal(await field.evaluate(f => f.value), source);
+    assert.equal(await toggle.isChecked(), false); await toggle.check();
+    await page.waitForFunction(() => document.querySelector('.plot-panel').dataset.visible === 'true'
+      && [...document.querySelectorAll('.numeric-plot-point')].some(el => getComputedStyle(el).visibility === 'visible'));
   });
 
   await t.test('E2.8c: keyboard/SVG, marker identity, theme/custom, transparent centre, resize/narrow і cleanup', async t => {

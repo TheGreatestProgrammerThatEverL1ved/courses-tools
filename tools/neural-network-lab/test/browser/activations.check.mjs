@@ -91,6 +91,8 @@ test('E2.6: штатна довідка, MathLive source та справжній
     await field.focus(); await page.keyboard.press('Tab');
     await page.waitForFunction(() => document.activeElement?.classList.contains('keypad-toggle'));
     await page.keyboard.press('Tab');
+    assert.equal(await page.getByRole('checkbox', { name: 'Показувати графік', exact: true }).evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
+    await page.keyboard.press('Tab');
     assert.equal(await page.locator('.curve-style-controls summary').evaluate(el => el === document.activeElement), true);
     await page.keyboard.press('Tab');
     assert.equal(await page.locator('.point-style-controls summary').evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
@@ -128,6 +130,8 @@ test('E2.6: штатна довідка, MathLive source та справжній
     assert.equal(await page.locator('.point-style-controls summary').evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
     await page.keyboard.press('Shift+Tab');
     assert.equal(await page.locator('.curve-style-controls summary').evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await page.getByRole('checkbox', { name: 'Показувати графік', exact: true }).evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
     await page.keyboard.press('Shift+Tab');
     assert.equal(await page.getByRole('button', { name: 'Математична клавіатура' }).evaluate(el => el === document.activeElement), true);
   });

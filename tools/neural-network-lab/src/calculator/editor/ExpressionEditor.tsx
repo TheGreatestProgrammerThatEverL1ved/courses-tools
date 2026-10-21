@@ -103,11 +103,11 @@ export function ExpressionEditor({ store, source }: { store: DocumentStore; sour
 
   return <div className="expression-editor">
     <div className="expression-line"><span className="expression-number" aria-hidden="true">1</span><div ref={host} /></div>
-    <button className="keypad-toggle" type="button" onClick={() => {
+    <button className="keypad-toggle" type="button" aria-label="Математична клавіатура" title="Математична клавіатура" onClick={() => {
       fieldRef.current?.focus();
       if (window.mathVirtualKeyboard.visible) window.mathVirtualKeyboard.hide(); else window.mathVirtualKeyboard.show();
-    }}>Математична клавіатура</button>
-    <p className="expression-help">Один вираз. Enter підтверджує ввід; Escape виходить із поля; Tab переходить до наступного керування.</p>
+    }}>Клавіатура</button>
+    <p className="expression-help">Один вираз. Enter: ввід; Esc: вихід; Tab: далі.</p>
     {message && <p className="expression-message" role="alert">{message}</p>}
   </div>;
 }

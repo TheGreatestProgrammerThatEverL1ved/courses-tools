@@ -31,11 +31,14 @@ async function beginDrag(page, handle) {
   return { x, y };
 }
 async function noClipping(page) {
+  const overflow = await page.locator('.panel-heading, .panel-content').evaluateAll(elements => elements
+    .filter(e => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight)
+    .map(e => ({ panel: e.closest('.panel').id, width: e.clientWidth, scrollWidth: e.scrollWidth, height: e.clientHeight, scrollHeight: e.scrollHeight })));
   assert.deepEqual(await page.evaluate(() => ({
     horizontal: document.documentElement.scrollWidth > innerWidth,
     clipped: [...document.querySelectorAll('.panel-heading, .panel-content')].some(element =>
       element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight),
-  })), { horizontal: false, clipped: false });
+  })), { horizontal: false, clipped: false }, JSON.stringify({ viewport: page.viewportSize(), overflow }));
 }
 
 // Окрема production-збірка лише test entry у /tmp, з тим самим App та CSS.
@@ -139,6 +142,8 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
     await page.keyboard.press('Tab');
     await page.waitForFunction(() => document.activeElement?.tagName !== 'MATH-FIELD');
     assert.equal(await page.getByRole('button', { name: 'Математична клавіатура' }).evaluate(element => element === document.activeElement), true);
+    await page.keyboard.press('Tab');
+    assert.equal(await page.getByRole('checkbox', { name: 'Показувати графік', exact: true }).evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
     await page.keyboard.press('Tab');
     assert.equal(await page.locator('.curve-style-controls summary').evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
     await page.keyboard.press('Tab');

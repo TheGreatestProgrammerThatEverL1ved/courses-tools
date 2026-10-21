@@ -25,7 +25,7 @@ h2 { margin: 0; font-size: 15px; line-height: 1.4; font-weight: 650; }
 .panel-content { min-height: 0; overflow: auto; padding: 18px 14px; }
 .panel-functions .panel-content { padding-block: 10px; }
 .empty-state { margin: 0; font-size: 14px; line-height: 1.6; color: var(--color-text-muted); overflow-wrap: anywhere; }
-.expression-editor { display: grid; gap: 12px; min-width: 0; }
+.expression-editor { display: grid; gap: 6px; min-width: 0; }
 .expression-line { display: flex; align-items: start; gap: 8px; min-width: 0; }
 .expression-line > div { min-width: 0; flex: 1; }
 .expression-number { padding-top: 9px; color: var(--color-text-muted); font-size: 13px; }
@@ -55,6 +55,15 @@ h2 { margin: 0; font-size: 15px; line-height: 1.4; font-weight: 650; }
 .style-history { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .style-history button { font-size: 13px; }
 .style-history button:disabled { opacity: 0.55; cursor: default; }
+.expression-visibility-controls { margin: 0; }
+.expression-visibility-controls fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.expression-visibility-row { display: flex; align-items: center; gap: 8px; }
+.expression-visibility-controls label { display: flex; align-items: center; gap: 6px; font-size: 14px; flex: 1; min-width: 0; }
+.expression-visibility-controls input { accent-color: var(--color-focus); width: 18px; height: 18px; flex: none; }
+.expression-visibility-controls input:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; }
+.expression-visibility-controls p { font-size: 12px; line-height: 1.4; color: var(--color-text-muted); margin: 4px 0; }
+.expression-visibility-controls .style-history { margin: 0; gap: 4px; flex-wrap: nowrap; }
+.expression-visibility-controls button { padding: 4px; min-width: 28px; min-height: 28px; font-size: 18px; line-height: 1; }
 .activation-help dl { margin: 16px 0; }
 .activation-help dl > div + div { margin-top: 16px; }
 .activation-help dt { font-weight: 700; }

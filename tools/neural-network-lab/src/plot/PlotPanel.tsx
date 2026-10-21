@@ -9,11 +9,11 @@ import { defaultCurveStyle, defaultPointStyle } from './styles.ts';
 export function PlotPanel({ store }: { store: DocumentStore }) {
   const host = useRef<HTMLDivElement>(null);
   const session = useRef<ReturnType<typeof createPlotSession> | null>(null);
-  const [state, setState] = useState<PlotDisplay>({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', style: defaultCurveStyle, pointStyle: defaultPointStyle });
+  const [state, setState] = useState<PlotDisplay>({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', style: defaultCurveStyle, pointStyle: defaultPointStyle, visible: store.getSnapshot().document.expressionVisible });
   useLayoutEffect(() => {
     const renderer = mountPlotBoard(host.current!);
     const current = createPlotSession(store, createComputationScheduler(), next => {
-      renderer.render(next.point ?? next.curve?.segments ?? [], next.viewport, next.style, next.pointStyle);
+      renderer.render(next.point ?? next.curve?.segments ?? [], next.viewport, next.style, next.pointStyle, next.visible);
       setState(next);
     });
     session.current = current;
@@ -24,10 +24,10 @@ export function PlotPanel({ store }: { store: DocumentStore }) {
     observer.observe(host.current!);
     return () => { observer.disconnect(); current.dispose(); renderer.dispose(); session.current = null; };
   }, [store]);
-  return <div className="plot-panel" data-phase={state.phase} aria-busy={state.phase === 'waiting'}>
+  return <div className="plot-panel" data-phase={state.phase} data-visible={state.visible} aria-busy={state.phase === 'waiting'}>
     <div className="plot-board" ref={host} role="img" aria-label="Координатна площина графіка" />
     <div className="plot-notice">
-      <p role="status">{state.message}</p>
+      <p role="status">{!state.visible && 'Графік приховано. '}{state.message}</p>
       {state.phase === 'error' && <button onClick={() => session.current?.retry()}>Повторити побудову</button>}
     </div>
   </div>;

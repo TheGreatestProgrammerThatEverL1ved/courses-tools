@@ -11,6 +11,7 @@ export type DocumentCommand =
   | { readonly type: 'set-visible'; readonly id: EntityId; readonly visible: boolean }
   | { readonly type: 'reorder'; readonly ids: readonly EntityId[] }
   | { readonly type: 'set-viewport'; readonly viewport: Viewport }
+  | { readonly type: 'set-expression-visible'; readonly visible: boolean }
   | { readonly type: 'set-curve-style'; readonly style: CurveStyle }
   | { readonly type: 'set-point-style'; readonly style: PointStyle };
 
@@ -20,6 +21,7 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
   let viewport = document.viewport;
   let curveStyle = document.curveStyle;
   let pointStyle = document.pointStyle;
+  let expressionVisible = document.expressionVisible;
   switch (command.type) {
     case 'add':
       entities = [...entities, command.entity];
@@ -57,6 +59,9 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
     case 'set-viewport':
       viewport = command.viewport;
       break;
+    case 'set-expression-visible':
+      expressionVisible = command.visible;
+      break;
     case 'set-point-style':
       pointStyle = command.style;
       break;
@@ -68,5 +73,5 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
       throw new Error(`Невідома команда: ${String(unreachable)}`);
     }
   }
-  return copyDocument({ ...document, entities, viewport, curveStyle, pointStyle });
+  return copyDocument({ ...document, entities, viewport, curveStyle, pointStyle, expressionVisible });
 }

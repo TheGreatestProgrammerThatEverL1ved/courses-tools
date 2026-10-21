@@ -215,6 +215,13 @@ test('E1.4: теми на production build', { timeout: 90000 }, async t => {
       await page.keyboard.press('Tab');
       await page.waitForFunction(() => document.activeElement?.tagName !== 'MATH-FIELD');
       await page.keyboard.press('Tab');
+      const visibility = page.getByRole('checkbox', { name: 'Показувати графік', exact: true });
+      assert.equal(await visibility.evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
+      const visibilityFocus = await visibleFocus(visibility);
+      check(theme, 'видимість фокус', visibilityFocus.outline, surface.background, 3);
+      check(theme, 'видимість текст', (await colors(page.locator('.expression-visibility-controls label'))).color, surface.background, 4.5);
+      check(theme, 'видимість пояснення', (await colors(page.locator('#expression-visibility-help'))).color, surface.background, 4.5);
+      await page.keyboard.press('Tab');
       assert.equal(await page.locator('.curve-style-controls summary').evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
       await visibleFocus(page.locator('.curve-style-controls summary'));
       await page.keyboard.press('Tab');

@@ -30,20 +30,25 @@ export function createNumericRenderer<T extends NumericObject>(board: NumericBoa
   let objects: T[] = [], disposed = false;
   let currentGeometry: readonly (readonly Point[])[] | NumericPoint | undefined, currentViewport: PlotViewport | undefined;
   let currentStyle = defaultCurveStyle, currentPointStyle = defaultPointStyle;
+  let currentVisible = true;
   function clear() { for (const object of objects) board.removeObject(object); objects = []; }
   return {
-    render(geometry: readonly (readonly Point[])[] | NumericPoint, viewport?: PlotViewport, style: CurveStyle = defaultCurveStyle, pointStyle: PointStyle = defaultPointStyle) {
+    render(geometry: readonly (readonly Point[])[] | NumericPoint, viewport?: PlotViewport, style: CurveStyle = defaultCurveStyle, pointStyle: PointStyle = defaultPointStyle, visible = true) {
       if (disposed) return;
+      if (typeof visible !== 'boolean') throw new TypeError('Видимість графіка має бути boolean.');
       const validatedStyle = copyCurveStyle(style);
       const validatedPointStyle = copyPointStyle(pointStyle);
       if (geometry === currentGeometry && viewport === currentViewport) {
         const isPoint = 'kind' in geometry;
-        if (isPoint ? !samePointStyle(currentPointStyle, validatedPointStyle) : !sameCurveStyle(currentStyle, validatedStyle)) {
+        const styleChanged = isPoint ? !samePointStyle(currentPointStyle, validatedPointStyle) : !sameCurveStyle(currentStyle, validatedStyle);
+        if (styleChanged || currentVisible !== visible) {
+          const attributes: Record<string, unknown> = styleChanged ? (isPoint ? pointAttributes(validatedPointStyle) : curveAttributes(validatedStyle)) : {};
+          if (currentVisible !== visible) attributes.visible = visible;
           board.suspendUpdate();
-          try { for (const object of objects) object.setAttribute(isPoint ? pointAttributes(validatedPointStyle) : curveAttributes(validatedStyle)); }
+          try { for (const object of objects) object.setAttribute(attributes); }
           finally { board.unsuspendUpdate(); }
         }
-        currentStyle = validatedStyle; currentPointStyle = validatedPointStyle;
+        currentStyle = validatedStyle; currentPointStyle = validatedPointStyle; currentVisible = visible;
         return;
       }
       const point = 'kind' in geometry ? geometry : undefined;
@@ -58,16 +63,17 @@ export function createNumericRenderer<T extends NumericObject>(board: NumericBoa
           board.setBoundingBox([viewport.xMin, viewport.yMax, viewport.xMax, viewport.yMin], false);
         }
         for (const parents of data) objects.push(board.create('curve', parents, {
-          name: '', ...curveAttributes(validatedStyle),
+          name: '', ...curveAttributes(validatedStyle), visible,
           highlight: false, fixed: true, withLabel: false,
           doAdvancedPlot: false, doAdvancedPlotOld: false, RDPsmoothing: false,
         }));
         if (point) objects.push(board.create('point', [...point.coordinates], {
           // Setting face again makes JSXGraph replace the SVG node, even for the same face.
-          name: '', face: 'o', sizeUnit: 'screen', cssClass: 'numeric-plot-point', ...pointAttributes(validatedPointStyle),
+          name: '', face: 'o', sizeUnit: 'screen', cssClass: 'numeric-plot-point', ...pointAttributes(validatedPointStyle), visible,
           highlight: false, fixed: true, withLabel: false, showInfobox: false,
         }));
         currentGeometry = geometry; currentViewport = viewport; currentStyle = validatedStyle; currentPointStyle = validatedPointStyle;
+        currentVisible = visible;
       } finally { board.unsuspendUpdate(); }
     },
     dispose() { if (disposed) return; disposed = true; clear(); free(); },

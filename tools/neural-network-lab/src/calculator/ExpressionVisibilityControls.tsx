@@ -14,8 +14,8 @@ export function ExpressionVisibilityControls({ store, snapshot }: { store: Docum
             catch (error) { setError((error as Error).message); }
           }} />Показувати графік</label>
         <div className="style-history">
-          <button type="button" aria-label="Скасувати зміну видимості" title="Скасувати зміну видимості" disabled={!selectCanUndo(snapshot)} onClick={() => store.undo()}>↶</button>
-          <button type="button" aria-label="Повторити зміну видимості" title="Повторити зміну видимості" disabled={!selectCanRedo(snapshot)} onClick={() => store.redo()}>↷</button>
+          <button type="button" aria-label="Скасувати останню зміну документа" title="Скасувати останню зміну документа" disabled={!selectCanUndo(snapshot)} onClick={() => store.undo()}>↶</button>
+          <button type="button" aria-label="Повторити останню зміну документа" title="Повторити останню зміну документа" disabled={!selectCanRedo(snapshot)} onClick={() => store.redo()}>↷</button>
         </div>
       </div>
       <p id="expression-visibility-help">{snapshot.document.expressionVisible ? 'Графік увімкнено.' : 'Графік приховано.'} Вираз обчислюється.</p>

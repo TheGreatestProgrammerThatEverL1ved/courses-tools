@@ -27,8 +27,8 @@ export function CurveStyleControls({ store, snapshot }: { store: DocumentStore; 
         <option value="solid">Суцільна</option><option value="dashed">Штрихова</option><option value="dotted">Крапкова</option>
       </select></label>
       <div className="style-history">
-        <button type="button" disabled={!selectCanUndo(snapshot)} onClick={() => store.undo()}>Скасувати зміну</button>
-        <button type="button" disabled={!selectCanRedo(snapshot)} onClick={() => store.redo()}>Повторити зміну</button>
+        <button type="button" aria-label="Скасувати останню зміну документа" title="Скасувати останню зміну документа" disabled={!selectCanUndo(snapshot)} onClick={() => store.undo()}>Скасувати</button>
+        <button type="button" aria-label="Повторити останню зміну документа" title="Повторити останню зміну документа" disabled={!selectCanRedo(snapshot)} onClick={() => store.redo()}>Повторити</button>
       </div>
     </fieldset>
     {error && <p className="expression-message" role="alert">{error}</p>}

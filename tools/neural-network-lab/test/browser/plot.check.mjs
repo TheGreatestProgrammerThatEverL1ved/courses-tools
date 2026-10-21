@@ -373,8 +373,8 @@ test('E2.7c: продуктовий renderer, числові координат�
     const pending = await plotSnapshot(page);
     await toggle.check();
     const visibility = page.locator('.expression-visibility-controls');
-    await visibility.getByRole('button', { name: 'Скасувати зміну видимості', exact: true }).click();
-    await visibility.getByRole('button', { name: 'Повторити зміну видимості', exact: true }).click();
+    await visibility.getByRole('button', { name: 'Скасувати останню зміну документа', exact: true }).click();
+    await visibility.getByRole('button', { name: 'Повторити останню зміну документа', exact: true }).click();
     await page.evaluate(() => { window.__plot.store.undo(); window.__plot.store.undo(); window.__plot.store.redo(); window.__plot.store.redo(); });
     let now = await plotSnapshot(page);
     assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'waiting');
@@ -453,6 +453,90 @@ test('E2.7c: продуктовий renderer, числові координат�
     await page.evaluate(() => window.__plot.store.cancelTransaction()); assert.equal(await toggle.isEnabled(), true);
   });
 
+  await t.test('E2.8d refinement: спільні назви й хронологія visibility → style → undo/redo через controls', async t => {
+    const page = await open(t);
+    const undoName = 'Скасувати останню зміну документа', redoName = 'Повторити останню зміну документа';
+    for (const [layout, width, height, desktop] of [['desktop', 1366, 768, true], ['narrow', 390, 844, false]]) {
+      await page.setViewportSize({ width, height });
+      for (const theme of ['light', 'dark']) {
+        await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+        // Start each scenario with empty document history; source is still owned by MathLive.
+        await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
+          expressionSource: 'x', expressionVisible: true,
+          curveStyle: { color: 'theme', width: 2, opacity: 1, line: 'solid' },
+          pointStyle: { color: 'theme', size: 4, opacity: 1, marker: 'filled' } }));
+        await finish(page);
+        const field = page.locator('math-field');
+        await field.focus(); await page.keyboard.press('Control+A');
+        await field.evaluate(element => {
+          const clipboardData = new DataTransfer(); clipboardData.setData('text/plain', 'x^2');
+          element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+        });
+        await page.waitForFunction(plotLayoutReady, { width, height, desktop, kind: 'curve' });
+        for (const selector of ['.curve-style-controls', '.point-style-controls']) {
+          const details = page.locator(selector);
+          if (!await details.evaluate(el => el.open)) await details.locator('summary').press('Enter');
+        }
+        const visibility = page.locator('.expression-visibility-controls'), curve = page.locator('.curve-style-controls'), point = page.locator('.point-style-controls');
+        const scopes = [visibility, curve, point];
+        for (const [index, controls] of scopes.entries()) {
+          for (const [name, text] of [[undoName, index === 0 ? '↶' : 'Скасувати'], [redoName, index === 0 ? '↷' : 'Повторити']]) {
+            const button = controls.getByRole('button', { name, exact: true });
+            assert.equal(await button.getAttribute('aria-label'), name); assert.equal(await button.getAttribute('title'), name);
+            assert.equal(await button.innerText(), text); assert.equal(await button.isDisabled(), true);
+          }
+        }
+        const baseline = await plotSnapshot(page), accepted = await publication(page);
+        const source = await field.evaluate(f => f.value), mathHistory = await field.evaluate(f => ({ undo: f.canUndo(), redo: f.canRedo() }));
+        assert.equal(mathHistory.undo, true);
+        const traffic = await page.evaluate(() => window.__workerTraffic.flatMap(w => w.requests));
+        const toggle = page.getByRole('checkbox', { name: 'Показувати графік', exact: true });
+        async function state(visible, thickness, size = 4) {
+          await page.waitForFunction(({ visible, thickness, size }) => {
+            const d = window.__plot.store.getSnapshot().document, stats = window.__plot.stats();
+            return d.expressionVisible === visible && d.curveStyle.width === thickness && d.pointStyle.size === size
+              // JSXGraph defers painting hidden objects; inspect the accepted board style too.
+              && stats.curves.length > 0 && stats.curves.every(c => c.configuredWidth === thickness
+                && (!visible || c.width === thickness) && c.visible === (visible ? 'visible' : 'hidden'));
+          }, { visible, thickness, size });
+          const now = await plotSnapshot(page);
+          assert.deepEqual(now.snapshot.document, { ...baseline.snapshot.document, expressionVisible: visible,
+            curveStyle: { ...baseline.snapshot.document.curveStyle, width: thickness }, pointStyle: { ...baseline.snapshot.document.pointStyle, size } });
+          assert.deepEqual(now.snapshot.versions, baseline.snapshot.versions); assert.equal(await field.evaluate(f => f.value), source);
+          assert.equal(await curve.getByRole('spinbutton', { name: 'Товщина лінії (px)' }).inputValue(), String(thickness));
+          assert.equal(await point.getByRole('spinbutton', { name: 'Розмір точки (px)' }).inputValue(), String(size));
+          assert.deepEqual(await field.evaluate(f => ({ undo: f.canUndo(), redo: f.canRedo() })), mathHistory);
+          assert.deepEqual(await page.evaluate(() => window.__workerTraffic.flatMap(w => w.requests)), traffic);
+          assert.deepEqual(await publication(page), accepted);
+          assert.deepEqual(now.stats.curves.map(c => ({ id: c.id, x: c.x, y: c.y })), baseline.stats.curves.map(c => ({ id: c.id, x: c.x, y: c.y })));
+          for (const controls of scopes) {
+            assert.equal(await controls.getByRole('button', { name: undoName, exact: true }).isDisabled(), now.snapshot.history.undoDepth === 0);
+            assert.equal(await controls.getByRole('button', { name: redoName, exact: true }).isDisabled(), now.snapshot.history.redoDepth === 0);
+          }
+        }
+        await toggle.uncheck(); await state(false, 2);
+        await curve.getByRole('spinbutton', { name: 'Товщина лінії (px)' }).fill('6'); await state(false, 6);
+        const undo = visibility.getByRole('button', { name: undoName, exact: true });
+        await undo.press('Enter'); await state(false, 2);
+        assert.equal(await undo.evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
+        assert.ok(await undo.evaluate(el => parseFloat(getComputedStyle(el).outlineWidth)) >= 2);
+        await point.getByRole('button', { name: redoName, exact: true }).press('Enter'); await state(false, 6);
+        await curve.getByRole('button', { name: undoName, exact: true }).press('Enter'); await state(false, 2);
+        await point.getByRole('button', { name: undoName, exact: true }).press('Enter'); await state(true, 2);
+        await visibility.getByRole('button', { name: redoName, exact: true }).press('Enter'); await state(false, 2);
+        await curve.getByRole('button', { name: redoName, exact: true }).press('Enter'); await state(false, 6);
+        await point.getByRole('spinbutton', { name: 'Розмір точки (px)' }).fill('9'); await state(false, 6, 9);
+        await visibility.getByRole('button', { name: undoName, exact: true }).press('Enter'); await state(false, 6, 4);
+        await curve.getByRole('button', { name: redoName, exact: true }).press('Enter'); await state(false, 6, 9);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+        for (const controls of scopes) assert.equal(await controls.evaluate(el => el.scrollWidth > el.clientWidth), false);
+        await visibility.getByRole('button', { name: undoName, exact: true }).focus();
+        await page.screenshot({ path: join(artifacts, `document-history-${layout}-${theme}.png`), fullPage: true });
+        evidence.scenarios.push({ name: `document-history-${layout}-${theme}`, snapshot: (await plotSnapshot(page)).snapshot, requests: traffic });
+      }
+    }
+  });
+
   await t.test('E2.8d: production keyboard/focus, document undo/redo зберігає MathLive source/undo', async t => {
     const page = await open(t, productOrigin), field = page.locator('math-field');
     await field.focus(); await page.keyboard.type('x'); await finish(page);
@@ -470,9 +554,9 @@ test('E2.7c: продуктовий renderer, числові координат�
     await page.locator('.plot-panel[data-visible="false"]').waitFor();
     assert.match(await page.locator('.plot-notice').innerText(), /Графік приховано/);
     await page.keyboard.press('Tab'); const controls = page.locator('.expression-visibility-controls');
-    assert.equal(await controls.getByRole('button', { name: 'Скасувати зміну видимості', exact: true }).evaluate(el => el === document.activeElement), true);
+    assert.equal(await controls.getByRole('button', { name: 'Скасувати останню зміну документа', exact: true }).evaluate(el => el === document.activeElement), true);
     await page.keyboard.press('Enter'); await page.locator('.plot-panel[data-visible="true"]').waitFor();
-    await controls.getByRole('button', { name: 'Повторити зміну видимості', exact: true }).press('Enter');
+    await controls.getByRole('button', { name: 'Повторити останню зміну документа', exact: true }).press('Enter');
     await page.locator('.plot-panel[data-visible="false"]').waitFor();
     assert.equal(await field.evaluate(f => f.value), source);
     assert.deepEqual(await field.evaluate(f => ({ undo: f.canUndo(), redo: f.canRedo() })), undo);
@@ -571,9 +655,9 @@ test('E2.7c: продуктовий renderer, числові координат�
     const controls = page.locator('.point-style-controls'), before = await plotSnapshot(page);
     await controls.getByRole('spinbutton', { name: 'Розмір точки (px)' }).fill('9');
     await controls.getByRole('combobox', { name: 'Маркер точки' }).selectOption('open');
-    await controls.getByRole('button', { name: 'Скасувати зміну точки', exact: true }).click();
+    await controls.getByRole('button', { name: 'Скасувати останню зміну документа', exact: true }).click();
     assert.equal((await plotSnapshot(page)).snapshot.document.pointStyle.marker, 'filled');
-    await controls.getByRole('button', { name: 'Повторити зміну точки', exact: true }).click();
+    await controls.getByRole('button', { name: 'Повторити останню зміну документа', exact: true }).click();
     let now = await plotSnapshot(page); const chosen = now.snapshot.document.pointStyle;
     assert.equal(chosen.marker, 'open'); assert.equal(chosen.size, 9);
     assert.equal(now.requests, before.requests); assert.deepEqual(now.snapshot.versions, before.snapshot.versions);
@@ -692,9 +776,9 @@ test('E2.7c: продуктовий renderer, числові координат�
     const before = await plotSnapshot(page);
     await controls.getByRole('spinbutton', { name: 'Товщина лінії (px)' }).fill('5');
     await controls.getByRole('combobox', { name: 'Стиль лінії' }).selectOption('dashed');
-    await controls.getByRole('button', { name: 'Скасувати зміну' }).click();
+    await controls.getByRole('button', { name: 'Скасувати останню зміну документа' }).click();
     assert.equal((await plotSnapshot(page)).snapshot.document.curveStyle.line, 'solid');
-    await controls.getByRole('button', { name: 'Повторити зміну' }).click();
+    await controls.getByRole('button', { name: 'Повторити останню зміну документа' }).click();
     const styled = await plotSnapshot(page), chosen = styled.snapshot.document.curveStyle;
     assert.equal(chosen.line, 'dashed'); assert.equal(chosen.width, 5);
     assert.equal(styled.requests, before.requests); assert.deepEqual(styled.snapshot.versions, before.snapshot.versions);

@@ -2,6 +2,8 @@ import { copyCurveStyle, defaultCurveStyle, sameCurveStyle } from '../plot/style
 import { copyPointStyle, defaultPointStyle, samePointStyle } from '../plot/styles.ts';
 import type { PointStyle } from '../plot/styles.ts';
 import type { CurveStyle } from '../plot/styles.ts';
+import { copyPointLabel, defaultPointLabel, samePointLabel } from '../plot/point-label.ts';
+import type { PointLabel } from '../plot/point-label.ts';
 
 declare const entityIdBrand: unique symbol;
 export type EntityId = string & { readonly [entityIdBrand]: true };
@@ -23,6 +25,7 @@ export type LabDocument = Readonly<{
   expressionVisible: boolean;
   curveStyle: CurveStyle;
   pointStyle: PointStyle;
+  pointLabel: PointLabel;
 }>;
 
 export function createNumericEntity(
@@ -34,7 +37,7 @@ export function createNumericEntity(
 }
 
 export function createEmptyDocument(): LabDocument {
-  return copyDocument({ entities: [], viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, expressionSource: '', expressionVisible: true, curveStyle: defaultCurveStyle, pointStyle: defaultPointStyle });
+  return copyDocument({ entities: [], viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, expressionSource: '', expressionVisible: true, curveStyle: defaultCurveStyle, pointStyle: defaultPointStyle, pointLabel: defaultPointLabel });
 }
 
 function validateEntity(entity: NumericEntity): void {
@@ -53,6 +56,7 @@ export function copyDocument(document: LabDocument): LabDocument {
   if (typeof document.expressionVisible !== 'boolean') throw new Error('Видимість графіка має бути boolean.');
   const curveStyle = copyCurveStyle(document.curveStyle);
   const pointStyle = copyPointStyle(document.pointStyle);
+  const pointLabel = copyPointLabel(document.pointLabel);
   const ids = new Set<EntityId>();
   const entities = document.entities.map(entity => {
     validateEntity(entity);
@@ -70,7 +74,7 @@ export function copyDocument(document: LabDocument): LabDocument {
     entities: Object.freeze(entities), viewport: Object.freeze({ xMin, xMax, yMin, yMax }),
     expressionSource: document.expressionSource,
     expressionVisible: document.expressionVisible,
-    curveStyle, pointStyle,
+    curveStyle, pointStyle, pointLabel,
   });
 }
 
@@ -95,6 +99,7 @@ export function compareDocuments(before: LabDocument, after: LabDocument) {
   const viewport = (['xMin', 'xMax', 'yMin', 'yMax'] as const)
     .some(key => !Object.is(before.viewport[key], after.viewport[key]));
   const changed = before.expressionVisible !== after.expressionVisible
+    || !samePointLabel(before.pointLabel, after.pointLabel)
     || !samePointStyle(before.pointStyle, after.pointStyle) || viewport || !sameCurveStyle(before.curveStyle, after.curveStyle)
     || before.expressionSource !== after.expressionSource || before.entities.length !== after.entities.length
     || after.entities.some((entity, index) => {

@@ -206,3 +206,65 @@ for (const [source, next, latest] of [['1/x', 'x^2', '2x+1'], ['(2,4)', '(3,5)',
     const count = displays.length; visible(false); assert.equal(displays.length, count);
   });
 }
+
+
+test('E2.8e: label-only publications preserve accepted references/traffic; pending/stale/hidden/source/error/epoch fences', async () => {
+  const workers: Worker[] = [], displays: PlotDisplay[] = [];
+  const scheduler = createComputationScheduler({ createWorker: () => { const w = new Worker(); workers.push(w); return w; }, maxAutomaticRestarts: 0 });
+  const store = createDocumentStore({ ...createEmptyDocument(), viewport });
+  const frames = new Map<number, () => void>(); let id = 0;
+  const flush = () => { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach(fn => fn()); };
+  const session = createPlotSession(store, scheduler, value => displays.push(value), {
+    request(fn) { frames.set(++id, fn); return id; }, cancel(id) { frames.delete(id); },
+  });
+  const current = () => displays.at(-1)!;
+  const evaluate = createSnapshotEvaluator(); let evaluations = 0;
+  async function answer(request: ComputeRequest) {
+    const { snapshot, ...metadata } = request; evaluations++;
+    workers[0].reply({ ...metadata, type: 'result', ...await evaluate(snapshot, () => false) }); await turn();
+  }
+  const label = (text: string, visible = true) => store.dispatch({ type: 'set-point-label', label: { text, visible } });
+  session.resize(800, 600); store.setExpressionSource('(2,4)'); flush(); workers[0].ready();
+  await answer(workers[0].evaluations[0]); const accepted = current(), versions = store.getSnapshot().versions;
+  const requests = [...workers[0].requests], publication = scheduler.getSnapshot();
+  for (const text of ['A', 'Точка 🧠 <b>x</b>', '']) {
+    label(text); assert.equal(current().pointLabel.text, text);
+    assert.strictEqual(current().point, accepted.point); assert.strictEqual(current().viewport, accepted.viewport);
+    assert.strictEqual(store.getSnapshot().versions, versions);
+  }
+  label('B', false); store.undo(); store.redo();
+  assert.deepEqual(current().pointLabel, { text: 'B', visible: false });
+  assert.strictEqual(scheduler.getSnapshot(), publication);
+  assert.deepEqual(workers[0].requests, requests); assert.equal(evaluations, 1); assert.equal(frames.size, 0);
+  store.setExpressionSource('(3,5)'); flush(); const stale = workers[0].evaluations.at(-1)!;
+  store.setExpressionSource('(4,6)'); label('Latest'); store.undo(); store.redo();
+  assert.equal(current().phase, 'waiting'); assert.equal(current().point, undefined);
+  const pendingRequests = [...workers[0].requests];
+  store.dispatch({ type: 'set-expression-visible', visible: false }); label('Hidden');
+  assert.deepEqual(workers[0].requests, pendingRequests);
+  await answer(stale); assert.equal(current().point, undefined); assert.equal(current().phase, 'waiting');
+  flush(); await answer(workers[0].evaluations.at(-1)!);
+  assert.deepEqual(current().point?.coordinates, [4, 6]); assert.equal(current().visible, false);
+  assert.deepEqual(current().pointLabel, { text: 'Hidden', visible: true });
+  store.dispatch({ type: 'set-expression-visible', visible: true });
+  const count = workers[0].requests.length;
+  label('Shown'); assert.equal(workers[0].requests.length, count);
+  store.setExpressionSource('(2,)'); flush(); await answer(workers[0].evaluations.at(-1)!);
+  assert.equal(current().phase, 'error'); label('Error'); store.undo(); store.redo();
+  assert.equal(current().point, undefined); assert.equal(current().phase, 'error');
+  store.setExpressionSource('x^2'); flush(); await answer(workers[0].evaluations.at(-1)!);
+  assert.ok(current().curve); assert.equal(current().point, undefined); label('Curve');
+  assert.equal(current().point, undefined); assert.ok(current().curve);
+  store.setExpressionSource('(2,4)'); flush(); await answer(workers[0].evaluations.at(-1)!);
+  assert.deepEqual(current().point?.coordinates, [2, 4]); assert.equal(current().pointLabel.text, 'Curve');
+  session.resize(900, 600); assert.equal(current().point, undefined); label('Resize');
+  flush(); await answer(workers[0].evaluations.at(-1)!);
+  assert.equal(current().viewport?.width, 900); assert.equal(current().pointLabel.text, 'Resize');
+  store.replaceDocument({ ...store.getSnapshot().document, pointLabel: { text: 'New epoch', visible: true } });
+  assert.equal(current().point, undefined); await answer(stale); assert.equal(current().point, undefined);
+  flush(); await answer(workers[0].evaluations.at(-1)!); assert.equal(current().pointLabel.text, 'New epoch');
+  assert.deepEqual(Object.keys(workers[0].evaluations.at(-1)!.snapshot.plot!).sort(), ['curves', 'viewport']);
+  session.dispose(); const displayCount = displays.length;
+  label('Disposed'); session.resize(800, 600); flush();
+  assert.equal(displays.length, displayCount); assert.equal(frames.size, 0); assert.ok(workers[0].terminated);
+});

@@ -100,6 +100,30 @@ async function plotSnapshot(page) {
     requests: window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length,
   }));
 }
+async function pointLabelGeometry(page, text) {
+  const label = page.locator('.plot-point-label');
+  await label.waitFor();
+  assert.equal(await label.textContent(), text);
+  const result = await label.evaluate(el => {
+    const rect = el.getBoundingClientRect(), surface = el.closest('.plot-surface').getBoundingClientRect();
+    const marker = window.__plot.stats().points[0], style = getComputedStyle(el);
+    return { x: rect.x - surface.x, y: rect.y - surface.y, w: rect.width, h: rect.height,
+      sw: surface.width, sh: surface.height, marker, children: el.childElementCount,
+      color: style.color, background: style.backgroundColor, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight };
+  });
+  const { x, y, w, h, sw, sh, marker } = result, [sx, sy] = marker.screen, gap = marker.size + 8;
+  assert.equal(result.children, 0, 'literal text node, no HTML elements');
+  assert.ok(x >= 0 && y >= 0 && x + w <= sw + 1 && y + h <= sh + 1, JSON.stringify(result));
+  assert.ok(Math.abs((sx > sw / 2 ? sx - x - w : x - sx) - gap) < 1, JSON.stringify(result));
+  assert.ok(Math.abs((sy > sh / 2 ? sy - y - h : y - sy) - gap) < 1, JSON.stringify(result));
+  assert.ok(result.scrollHeight <= result.clientHeight + 1, 'all label lines fit');
+  const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(n => Number(n) / 255)
+    .map(n => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, n, i) => sum + n * [0.2126, 0.7152, 0.0722][i], 0);
+  const a = luminance(result.color), b = luminance(result.background);
+  assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5);
+  return result;
+}
 function curveStyle(stats, style, color) {
   assert.ok(stats.curves.length > 0);
   for (const curve of stats.curves) {
@@ -565,6 +589,125 @@ test('E2.7c: продуктовий renderer, числові координат�
     assert.equal(await toggle.isChecked(), false); await toggle.check();
     await page.waitForFunction(() => document.querySelector('.plot-panel').dataset.visible === 'true'
       && [...document.querySelectorAll('.numeric-plot-point')].some(el => getComputedStyle(el).visibility === 'visible'));
+  });
+
+  await t.test('E2.8e: literal Unicode/HTML/math text, keyboard/focus, history без зміни SVG/styles/Worker traffic', async t => {
+    const page = await open(t); await input(page, '(2,4)'); await finish(page);
+    await page.getByText('Вигляд точки', { exact: true }).press('Enter');
+    const controls = page.locator('.point-style-controls'), text = controls.getByRole('textbox', { name: 'Текст підпису точки' });
+    const toggle = controls.getByRole('checkbox', { name: 'Показувати підпис точки' });
+    const undo = controls.getByRole('button', { name: 'Скасувати останню зміну документа', exact: true });
+    const redo = controls.getByRole('button', { name: 'Повторити останню зміну документа', exact: true });
+    const before = await plotSnapshot(page), accepted = await publication(page);
+    const traffic = await page.evaluate(() => window.__workerTraffic.map(w => w.requests));
+    const fieldHistory = await page.locator('math-field').evaluate(f => ({ source: f.value, undo: f.canUndo(), redo: f.canRedo() }));
+    await page.evaluate(() => { window.__labelMarker = document.querySelector('.numeric-plot-point'); });
+    const literal = '  Точка 🧠 e\u0301 <img src=x onerror="throw 1"> & $x$ \\sqrt{x}  ';
+    await text.fill(literal); await pointLabelGeometry(page, literal);
+    await text.focus(); await page.keyboard.press('End'); await page.keyboard.type('!');
+    await pointLabelGeometry(page, literal + '!');
+    assert.equal(await text.evaluate(el => el.matches(':focus-visible') && parseFloat(getComputedStyle(el).outlineWidth) >= 2), true);
+    await page.keyboard.press('Tab'); assert.equal(await toggle.evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Space'); assert.equal(await page.locator('.plot-point-label').count(), 0);
+    await undo.press('Enter'); await pointLabelGeometry(page, literal + '!');
+    await undo.press('Enter'); await pointLabelGeometry(page, literal);
+    await redo.press('Enter'); await pointLabelGeometry(page, literal + '!');
+    await redo.press('Enter'); assert.equal(await page.locator('.plot-point-label').count(), 0);
+    await toggle.check(); await text.fill(''); assert.equal(await page.locator('.plot-point-label').count(), 0);
+    await text.fill('x'.repeat(120)); await text.press('End'); await page.keyboard.type('y');
+    assert.equal(await text.inputValue(), 'x'.repeat(120)); await pointLabelGeometry(page, 'x'.repeat(120));
+    const now = await plotSnapshot(page);
+    assert.deepEqual(now.snapshot.document, { ...before.snapshot.document, pointLabel: { text: 'x'.repeat(120), visible: true } });
+    assert.deepEqual(now.snapshot.versions, before.snapshot.versions);
+    assert.deepEqual(now.stats, before.stats); assert.deepEqual(await publication(page), accepted);
+    assert.deepEqual(await page.evaluate(() => window.__workerTraffic.map(w => w.requests)), traffic);
+    assert.equal(await page.evaluate(() => window.__labelMarker === document.querySelector('.numeric-plot-point')), true);
+    assert.deepEqual(await page.locator('math-field').evaluate(f => ({ source: f.value, undo: f.canUndo(), redo: f.canRedo() })), fieldHistory);
+    await page.evaluate(() => window.__plot.store.beginTransaction());
+    assert.equal(await text.isDisabled(), true); assert.equal(await toggle.isDisabled(), true);
+    await page.evaluate(() => window.__plot.store.cancelTransaction()); assert.equal(await text.isEnabled(), true);
+    evidence.scenarios.push({ name: 'point-label-literal-history', snapshot: now.snapshot, traffic });
+  });
+
+  await t.test('E2.8e: pending/stale, hidden/source/error/curve/epoch transitions ніколи не повертають старий підпис', async t => {
+    const page = await open(t, origin, true); await input(page, '(2,4)'); await finish(page);
+    await page.getByText('Вигляд точки', { exact: true }).press('Enter');
+    const controls = page.locator('.point-style-controls'), text = controls.getByRole('textbox', { name: 'Текст підпису точки' });
+    const toggle = page.getByRole('checkbox', { name: 'Показувати графік', exact: true });
+    await text.fill('A'); await pointLabelGeometry(page, 'A');
+    await page.evaluate(() => { window.__hold = true; }); await input(page, '(3,5)');
+    await page.waitForFunction(() => window.__delayed.length > 0);
+    assert.equal(await page.locator('.plot-point-label').count(), 0);
+    await input(page, '(4,6)'); await text.fill('Latest');
+    const pending = await plotSnapshot(page);
+    await controls.getByRole('button', { name: 'Скасувати останню зміну документа', exact: true }).click();
+    await controls.getByRole('button', { name: 'Повторити останню зміну документа', exact: true }).click();
+    await toggle.uncheck();
+    assert.equal(await page.locator('.plot-point-label').count(), 0);
+    assert.equal((await plotSnapshot(page)).requests, pending.requests);
+    await page.evaluate(() => { window.__hold = false; window.__delayed.splice(0).forEach(deliver => deliver()); });
+    await finish(page); assert.equal(await page.locator('.plot-point-label').count(), 0);
+    assert.deepEqual((await plotSnapshot(page)).stats.points[0].coordinates, [4, 6]);
+    const accepted = await plotSnapshot(page); await toggle.check(); await pointLabelGeometry(page, 'Latest');
+    assert.equal((await plotSnapshot(page)).requests, accepted.requests);
+    await page.evaluate(() => window.__delayed.splice(0).forEach(deliver => deliver()));
+    await pointLabelGeometry(page, 'Latest');
+    for (const source of ['(2,)', 'x^2', '', '(200,400)']) {
+      await input(page, source);
+      if (source) await finish(page); else await page.locator('.plot-panel[data-phase="empty"]').waitFor();
+      await text.fill('Stored'); assert.equal(await page.locator('.plot-point-label').count(), 0);
+    }
+    await input(page, '(-1,0)'); await finish(page); await pointLabelGeometry(page, 'Stored');
+    await toggle.uncheck(); await input(page, '(1,2)'); await finish(page); await text.fill('Hidden latest');
+    assert.equal(await page.locator('.plot-point-label').count(), 0);
+    await toggle.check(); await pointLabelGeometry(page, 'Hidden latest');
+    assert.deepEqual((await plotSnapshot(page)).stats.points[0].coordinates, [1, 2]);
+    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
+      expressionSource: '(0,0)', pointLabel: { text: 'New epoch', visible: true } }));
+    await finish(page); await pointLabelGeometry(page, 'New epoch');
+    assert.deepEqual((await plotSnapshot(page)).stats.points[0].coordinates, [0, 0]);
+  });
+
+  await t.test('E2.8e: реальне положення, дві теми/narrow/resize, edge points, remount та cleanup', async t => {
+    const page = await open(t); await input(page, '(2,4)'); await finish(page);
+    await page.getByText('Вигляд точки', { exact: true }).press('Enter');
+    const text = page.getByRole('textbox', { name: 'Текст підпису точки' }), literal = 'Точка 🧠 <b>A</b>';
+    await text.fill(literal);
+    for (const [layout, width, height, desktop] of [['desktop', 1366, 768, true], ['narrow', 390, 844, false], ['return', 1366, 768, true]]) {
+      await page.setViewportSize({ width, height }); await page.waitForFunction(plotLayoutReady, { width, height, desktop });
+      for (const theme of ['light', 'dark']) {
+        const before = await plotSnapshot(page), traffic = await page.evaluate(() => window.__workerTraffic.map(w => w.requests));
+        await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+        await pointLabelGeometry(page, literal);
+        assert.deepEqual((await plotSnapshot(page)).snapshot, before.snapshot);
+        assert.deepEqual(await page.evaluate(() => window.__workerTraffic.map(w => w.requests)), traffic);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+        await text.focus(); await page.keyboard.press('End');
+        // Focus can scroll the narrow document and trigger another extent update.
+        await page.waitForFunction(plotLayoutReady, { width, height, desktop });
+        await pointLabelGeometry(page, literal);
+        if (layout !== 'return') {
+          await page.screenshot({ path: join(artifacts, `point-label-${layout}-${theme}.png`), fullPage: true });
+          await page.waitForFunction(plotLayoutReady, { width, height, desktop });
+          await pointLabelGeometry(page, literal);
+          await page.locator('.plot-surface').screenshot({ path: join(artifacts, `point-label-plot-${layout}-${theme}.png`) });
+          evidence.scenarios.push({ name: `point-label-${layout}-${theme}`, placement: await pointLabelGeometry(page, literal) });
+        }
+      }
+      await text.fill('🧠'.repeat(60)); await pointLabelGeometry(page, '🧠'.repeat(60)); await text.fill(literal);
+    }
+    for (const source of ['(-10,10)', '(10,-10)', '(0,0)']) {
+      await input(page, source); await finish(page); await pointLabelGeometry(page, literal);
+    }
+    const before = await plotSnapshot(page);
+    await page.evaluate(() => window.__plot.unmount());
+    await page.waitForFunction(() => window.__plot.stats().active === 0 && window.__workerTraffic.every(w => w.terminated));
+    assert.equal(await page.locator('.plot-point-label, .plot-board svg').count(), 0);
+    await page.evaluate(() => window.__plot.mount()); await page.locator('math-field').waitFor();
+    await page.waitForFunction(plotLayoutReady, { width: 1366, height: 768, desktop: true });
+    await pointLabelGeometry(page, literal);
+    assert.deepEqual((await plotSnapshot(page)).snapshot.document, before.snapshot.document);
+    assert.equal((await plotSnapshot(page)).stats.active, 1);
   });
 
   await t.test('E2.8c: keyboard/SVG, marker identity, theme/custom, transparent centre, resize/narrow і cleanup', async t => {

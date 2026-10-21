@@ -2,6 +2,7 @@ import { copyDocument, requireEntity } from './document.ts';
 import type { EntityId, LabDocument, NumericEntity, Viewport } from './document.ts';
 import type { PointStyle } from '../plot/styles.ts';
 import type { CurveStyle } from '../plot/styles.ts';
+import type { PointLabel } from '../plot/point-label.ts';
 
 export type DocumentCommand =
   | { readonly type: 'add'; readonly entity: NumericEntity }
@@ -12,6 +13,7 @@ export type DocumentCommand =
   | { readonly type: 'reorder'; readonly ids: readonly EntityId[] }
   | { readonly type: 'set-viewport'; readonly viewport: Viewport }
   | { readonly type: 'set-expression-visible'; readonly visible: boolean }
+  | { readonly type: 'set-point-label'; readonly label: PointLabel }
   | { readonly type: 'set-curve-style'; readonly style: CurveStyle }
   | { readonly type: 'set-point-style'; readonly style: PointStyle };
 
@@ -22,6 +24,7 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
   let curveStyle = document.curveStyle;
   let pointStyle = document.pointStyle;
   let expressionVisible = document.expressionVisible;
+  let pointLabel = document.pointLabel;
   switch (command.type) {
     case 'add':
       entities = [...entities, command.entity];
@@ -62,6 +65,9 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
     case 'set-expression-visible':
       expressionVisible = command.visible;
       break;
+    case 'set-point-label':
+      pointLabel = command.label;
+      break;
     case 'set-point-style':
       pointStyle = command.style;
       break;
@@ -73,5 +79,5 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
       throw new Error(`Невідома команда: ${String(unreachable)}`);
     }
   }
-  return copyDocument({ ...document, entities, viewport, curveStyle, pointStyle, expressionVisible });
+  return copyDocument({ ...document, entities, viewport, curveStyle, pointStyle, expressionVisible, pointLabel });
 }

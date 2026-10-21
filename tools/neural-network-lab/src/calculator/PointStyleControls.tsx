@@ -2,12 +2,18 @@ import { useState } from 'react';
 import type { DocumentStore, StoreSnapshot } from '../state/index.ts';
 import { selectCanRedo, selectCanUndo } from '../state/index.ts';
 import type { PointStyle } from '../plot/styles.ts';
+import { POINT_LABEL_MAX_LENGTH } from '../plot/point-label.ts';
+import type { PointLabel } from '../plot/point-label.ts';
 
 export function PointStyleControls({ store, snapshot }: { store: DocumentStore; snapshot: StoreSnapshot }) {
   const style = snapshot.document.pointStyle;
   const [error, setError] = useState('');
   function change(patch: Partial<PointStyle>) {
     try { store.dispatch({ type: 'set-point-style', style: { ...store.getSnapshot().document.pointStyle, ...patch } }); setError(''); }
+    catch (error) { setError((error as Error).message); }
+  }
+  function changeLabel(patch: Partial<PointLabel>) {
+    try { store.dispatch({ type: 'set-point-label', label: { ...store.getSnapshot().document.pointLabel, ...patch } }); setError(''); }
     catch (error) { setError((error as Error).message); }
   }
   return <details className="point-style-controls">
@@ -26,6 +32,11 @@ export function PointStyleControls({ store, snapshot }: { store: DocumentStore; 
       <label>Маркер точки<select value={style.marker} onChange={event => change({ marker: event.target.value as PointStyle['marker'] })}>
         <option value="filled">Заповнений круг</option><option value="open">Порожній круг</option>
       </select></label>
+      <label>Текст підпису точки<input type="text" value={snapshot.document.pointLabel.text} maxLength={POINT_LABEL_MAX_LENGTH}
+        aria-describedby="point-label-help" onChange={event => changeLabel({ text: event.target.value })} /></label>
+      <label><input type="checkbox" checked={snapshot.document.pointLabel.visible}
+        onChange={event => changeLabel({ visible: event.target.checked })} />Показувати підпис точки</label>
+      <p id="point-label-help" className="curve-style-help">До {POINT_LABEL_MAX_LENGTH} символів (емодзі може займати два місця). Порожній підпис не показується.</p>
       <div className="style-history">
         <button type="button" aria-label="Скасувати останню зміну документа" title="Скасувати останню зміну документа" disabled={!selectCanUndo(snapshot)} onClick={() => store.undo()}>Скасувати</button>
         <button type="button" aria-label="Повторити останню зміну документа" title="Повторити останню зміну документа" disabled={!selectCanRedo(snapshot)} onClick={() => store.redo()}>Повторити</button>

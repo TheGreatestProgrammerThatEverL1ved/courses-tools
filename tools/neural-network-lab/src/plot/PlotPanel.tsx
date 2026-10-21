@@ -5,11 +5,12 @@ import { mountPlotBoard } from './board.ts';
 import { createPlotSession } from './session.ts';
 import type { PlotDisplay } from './session.ts';
 import { defaultCurveStyle, defaultPointStyle } from './styles.ts';
+import { PointLabelOverlay } from './PointLabelOverlay.tsx';
 
 export function PlotPanel({ store }: { store: DocumentStore }) {
   const host = useRef<HTMLDivElement>(null);
   const session = useRef<ReturnType<typeof createPlotSession> | null>(null);
-  const [state, setState] = useState<PlotDisplay>({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', style: defaultCurveStyle, pointStyle: defaultPointStyle, visible: store.getSnapshot().document.expressionVisible });
+  const [state, setState] = useState<PlotDisplay>({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', style: defaultCurveStyle, pointStyle: defaultPointStyle, visible: store.getSnapshot().document.expressionVisible, pointLabel: store.getSnapshot().document.pointLabel });
   useLayoutEffect(() => {
     const renderer = mountPlotBoard(host.current!);
     const current = createPlotSession(store, createComputationScheduler(), next => {
@@ -25,7 +26,10 @@ export function PlotPanel({ store }: { store: DocumentStore }) {
     return () => { observer.disconnect(); current.dispose(); renderer.dispose(); session.current = null; };
   }, [store]);
   return <div className="plot-panel" data-phase={state.phase} data-visible={state.visible} aria-busy={state.phase === 'waiting'}>
-    <div className="plot-board" ref={host} role="img" aria-label="Координатна площина графіка" />
+    <div className="plot-surface">
+      <div className="plot-board" ref={host} role="img" aria-label="Координатна площина графіка" />
+      <PointLabelOverlay display={state} />
+    </div>
     <div className="plot-notice">
       <p role="status">{!state.visible && 'Графік приховано. '}{state.message}</p>
       {state.phase === 'error' && <button onClick={() => session.current?.retry()}>Повторити побудову</button>}

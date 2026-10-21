@@ -78,6 +78,22 @@ NNLAB_CHROMIUM=/path/to/chromium NNLAB_ARTIFACTS=/tmp/nnlab-e2.2 npm run test:br
 - Візуально переглянуто всі чотири `point-label-{desktop,narrow}-{light,dark}.png` та окремі знімки площини у `/tmp/nnlab-e28e/browser-final/`: правильна близькість до точки, буквальні `<b>A</b>`, обидві теми, focus/controls і narrow без горизонтального overflow. `plot-browser.json` зберігає числові placement/traffic докази. Тимчасові артефакти не комітяться.
 
 **Межі:** лише один редакторний вираз і одна числова точка. Підписи кривих, залежні математичні підписи E7.4, drag, список E2.11, persistence E5 й навігація E2.9 не реалізовані. Повний E2.8 не закрито; нових великих підсистем, залежностей, змін workspace/build/server contract немає. E0 не повторювався. Чинні sampler/Float64/budget, O-04 та build-попередження про JSXGraph JessieCode eval і великий chunk залишаються.
+### Числова стійкість підпису E2.8e
+
+**Refinement реалізовано, очікує review; база `46b98f37b84f2b9cac4d159742eb732366250698`, гілка `plan/neural-network-lab`, початкове дерево чисте.** За повідомленням користувача reviewer незалежно підтвердив для бази **4 серверні + 185 unit/integration**, typecheck/build і повний паралельний browser suite **89/89**. Повторний повний baseline не запускався: використано ці докази в межах бази, як прямо доручено користувачем.
+
+[Чисте перетворення](src/plot/point-label-position.ts) усуває проміжне переповнення X/Y: для viewport ±1e307 і точки `[5e306,-5e306]` початкові обчислення давали `[Infinity,Infinity]`, виправлені дають `[600,450]` при 800×600 px. [Алгоритм і межі перевірки](src/plot/README.md#статичний-підпис-точки-e28e). Viewport validator, координати точки, вибір боку/відступи/обмеження площиною, literal text, history, accepted-result fences і Worker path не змінюються. Самі екстремальні числа перевіряються через helper; UI — через чинні browser-сценарії, без розширення до JSXGraph/sampler/runtime чи наступних етапів.
+
+Нові [незалежні числові регресії](test/unit/point-label-position.test.ts) — **3/3** (`/tmp/e28e-refinement-position.log`): обидві осі, великі скінченні діапазони/зміщення, endpoints, навчальні масштаби, малі допустимі spans і subnormal screen distances. Усі fixtures проходять незмінний `isViewport`; перевіряються скінченність/положення в screen extent, числові еталони й незмінність входів. Довільний clamp чи приховування підпису не використовуються.
+
+Фінальні перевірки 21.10.2026: Linux x64, Node **24.22.0**, npm **11.21.1**, Chrome **156.0.8078.47**; той самий наявний npm cache (`PATH=/home/olexandr/.npm/_npx/17533ff5f2b7389f/node_modules/.bin:$PATH`).
+
+- `npm test` — **4 серверні + 188 unit/integration**, без fail/cancel/skip; `/tmp/e28e-refinement-npm-test.log`.
+- `npm run build` — усі три typecheck-конфігурації й Vite успішні; `/tmp/e28e-refinement-build.log`. Чинні попередження про JSXGraph JessieCode eval та великий chunk збережені.
+- `NNLAB_ARTIFACTS=/tmp/nnlab-e28e-refinement/browser-final npm run test:browser -w @courses-tools/neural-network-lab` — **89/89**, plot **23/23**, штатний паралельний запуск, без fail/cancel/skip; `/tmp/e28e-refinement-browser.log`. Placement/resize/visibility, literal text/history, accepted-result fences, Worker traffic/координати й cleanup пройшли через наявні сценарії; жодних assertions або budgets не послаблено.
+- Переглянуто всі чотири `point-label-plot-{desktop,narrow}-{light,dark}.png` у `/tmp/nnlab-e28e-refinement/browser-final/`: близькість до точки, буквальний текст і читабельність обох тем збережені. Тимчасові артефакти не комітяться.
+
+Нових регресій у цьому прогоні немає. Refinement не змінює решту обсягу E2.8 і не завершує сукупний E2.8; наступні етапи не починалися.
 ## Видимість графіка E2.8d
 
 **Реалізовано, очікує review; початковий HEAD `b1476a05134b884cd8bb03c4e513b444049bfe85`, гілка `plan/neural-network-lab`, початкове дерево чисте.** За повідомленням користувача code review E2.8c не знайшло блокерів; reviewer не мав незалежного browser-повтору. Власні перевірки виконання E2.8d нижче не є зовнішнім затвердженням.

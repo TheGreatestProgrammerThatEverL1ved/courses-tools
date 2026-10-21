@@ -1,4 +1,5 @@
 import type { PlotDisplay } from './session.ts';
+import { pointLabelScreenPosition } from './point-label-position.ts';
 
 export function PointLabelOverlay({ display }: { display: PlotDisplay }) {
   const { point, viewport: v, pointLabel: label, pointStyle, visible } = display;
@@ -7,8 +8,7 @@ export function PointLabelOverlay({ display }: { display: PlotDisplay }) {
   if (x < v.xMin || x > v.xMax || y < v.yMin || y > v.yMax) return null;
   // Linear axes, keepAspect=false, no navigation: same transform as JSXGraph
   // 1.13.3 Coords.usr2screen. Use only the accepted point AND its viewport.
-  const sx = (x - v.xMin) * v.width / (v.xMax - v.xMin);
-  const sy = (v.yMax - y) * v.height / (v.yMax - v.yMin);
+  const [sx, sy] = pointLabelScreenPosition(point.coordinates, v);
   const gap = pointStyle.size + 8;
   const right = sx > v.width / 2, above = sy > v.height / 2;
   return <span className="plot-point-label" style={{

@@ -1,9 +1,53 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { zoomViewport } from '../../src/plot/viewport.ts';
-import { createDocumentStore, createEmptyDocument, createNumericEntity } from '../../src/state/index.ts';
+import { createDocumentStore, createEmptyDocument, createNumericEntity, defaultViewport } from '../../src/state/index.ts';
 
 const extent = { width: 800, height: 600 };
+test('E2.9b: Home має спільні immutable defaults, одну history/revision й зберігає решту документа та актуальний source', () => {
+  assert.deepEqual(defaultViewport, { xMin: -10, xMax: 10, yMin: -10, yMax: 10 });
+  assert.deepEqual(createEmptyDocument().viewport, defaultViewport);
+  assert.ok(Object.isFrozen(defaultViewport));
+  const store = createDocumentStore({ ...createEmptyDocument(),
+    viewport: { xMin: 2, xMax: 14, yMin: -12, yMax: 4 }, expressionSource: '(3,5)', expressionVisible: false,
+    entities: [createNumericEntity({ kind: 'parameter', label: 'w', value: 3 }), createNumericEntity({ kind: 'input', label: 'x', value: 2 })],
+    curveStyle: { color: '#123456', width: 6, opacity: 0.5, line: 'dashed' },
+    pointStyle: { color: '#654321', size: 8, opacity: 0.7, marker: 'open' },
+    pointLabel: { text: 'Точка', visible: true }, curveLabel: { text: 'Крива', visible: false } });
+  const entity = store.getSnapshot().document.entities[0];
+  store.select(entity.id); store.setNumericDraft(entity.id, '-');
+  const before = store.getSnapshot(); let notifications = 0;
+  store.subscribe(() => notifications++);
+  assert.equal(store.dispatch({ type: 'set-viewport', viewport: defaultViewport }), true);
+  const after = store.getSnapshot();
+  assert.deepEqual(after.document, { ...before.document, viewport: defaultViewport });
+  assert.deepEqual(after.versions, { ...before.versions, viewportRevision: 1 });
+  assert.deepEqual(after.session, before.session);
+  assert.deepEqual(after.history, { undoDepth: 1, redoDepth: 0, transactionActive: false });
+  assert.equal(notifications, 1);
+  store.setExpressionSource('x+1');
+  assert.equal(store.undo(), true);
+  assert.deepEqual(store.getSnapshot().document, { ...before.document, expressionSource: 'x+1' });
+  assert.equal(store.redo(), true);
+  assert.deepEqual(store.getSnapshot().document, { ...after.document, expressionSource: 'x+1' });
+  assert.deepEqual(store.getSnapshot().versions, { ...before.versions, mathRevision: 1, viewportRevision: 3 });
+});
+
+test('E2.9b: стандартний Home — no-op зі стабільним snapshot/redo/revisions без повідомлень; transaction guard', () => {
+  const store = createDocumentStore();
+  store.dispatch({ type: 'set-viewport', viewport: { xMin: 2, xMax: 14, yMin: -12, yMax: 4 } });
+  store.undo();
+  const before = store.getSnapshot(); let notifications = 0;
+  store.subscribe(() => notifications++);
+  for (let i = 0; i < 3; i++) assert.equal(store.dispatch({ type: 'set-viewport', viewport: defaultViewport }), false);
+  assert.strictEqual(store.getSnapshot(), before); assert.equal(notifications, 0);
+  assert.equal(store.redo(), true);
+  assert.deepEqual(store.getSnapshot().document.viewport, { xMin: 2, xMax: 14, yMin: -12, yMax: 4 });
+  store.beginTransaction(); const locked = store.getSnapshot();
+  assert.throws(() => store.dispatch({ type: 'set-viewport', viewport: defaultViewport }));
+  assert.strictEqual(store.getSnapshot(), locked); store.cancelTransaction();
+});
+
 test('E2.9a: незалежні bounds обох осей, центр і зворотний крок', () => {
   const fixtures = [
     { before: [-10, 10, -10, 10], inside: [-5, 5, -5, 5], outside: [-20, 20, -20, 20], center: [0, 0] },

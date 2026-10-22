@@ -637,6 +637,226 @@ test('E2.7c: продуктовий renderer, числові координат�
   });
 
 
+  await t.test('E2.9b: production Home/zoom/history зберігає source і власне MathLive undo', async t => {
+    const page = await open(t, productOrigin), field = page.locator('math-field');
+    const home = page.getByRole('button', { name: 'Початковий вид', exact: true });
+    await field.click();
+    await page.waitForFunction(() => document.querySelector('math-field').shadowRoot.activeElement?.matches('[part="keyboard-sink"]'));
+    await page.keyboard.type('x'); await finish(page);
+    await page.getByRole('button', { name: 'Збільшити масштаб', exact: true }).click(); await finish(page);
+    await home.focus(); await home.press('Enter'); await finish(page);
+    assert.equal((await publication(page)).geometry.viewport.xMin, -10);
+    await field.click();
+    await page.waitForFunction(() => document.querySelector('math-field').shadowRoot.activeElement?.matches('[part="keyboard-sink"]'));
+    await page.keyboard.press('End'); await page.keyboard.type('+1'); await finish(page);
+    const source = await field.evaluate(f => f.value);
+    const history = page.locator('.expression-visibility-controls');
+    await history.getByRole('button', { name: 'Скасувати останню зміну документа', exact: true }).click(); await finish(page);
+    assert.equal((await publication(page)).geometry.viewport.xMax, 5); assert.equal(await field.evaluate(f => f.value), source);
+    await history.getByRole('button', { name: 'Повторити останню зміну документа', exact: true }).click(); await finish(page);
+    assert.equal((await publication(page)).geometry.viewport.xMax, 10); assert.equal(await field.evaluate(f => f.value), source);
+    await field.click();
+    await page.waitForFunction(() => document.querySelector('math-field').shadowRoot.activeElement?.matches('[part="keyboard-sink"]'));
+    await page.keyboard.press('Control+z'); await finish(page);
+    assert.notEqual(await field.evaluate(f => f.value), source);
+    assert.equal((await publication(page)).geometry.viewport.xMax, 10);
+  });
+
+  await t.test('E2.9b: стандартні bounds замість mount snapshot; атомарна history, point/curve labels та no-op з redo без Worker', async t => {
+    const page = await open(t), defaults = { xMin: -10, xMax: 10, yMin: -10, yMax: 10 };
+    const home = page.getByRole('button', { name: 'Початковий вид', exact: true });
+    const plus = page.getByRole('button', { name: 'Збільшити масштаб', exact: true });
+    const history = page.locator('.expression-visibility-controls');
+    const undo = history.getByRole('button', { name: 'Скасувати останню зміну документа', exact: true });
+    const redo = history.getByRole('button', { name: 'Повторити останню зміну документа', exact: true });
+    for (const kind of ['point', 'curve']) {
+      await page.evaluate(() => {
+        const s = window.__plot.store;
+        s.replaceDocument({ ...s.getSnapshot().document, expressionSource: '', viewport: { xMin: -6, xMax: 10, yMin: -4, yMax: 12 },
+          pointLabel: { text: 'Home P', visible: true }, curveLabel: { text: 'Home C', visible: true },
+          pointStyle: { color: '#123456', size: 7, opacity: 0.7, marker: 'open' },
+          curveStyle: { color: '#654321', width: 4, opacity: 0.7, line: 'dashed' } });
+        window.__plot.unmount(); window.__plot.mount();
+      });
+      await input(page, kind === 'point' ? '(3,5)' : 'x+1'); await finish(page);
+      const before = await plotSnapshot(page);
+      async function check(bounds) {
+        await finish(page);
+        const now = await plotSnapshot(page), pub = await publication(page), v = pub.geometry.viewport;
+        assert.deepEqual(now.snapshot.document.viewport, bounds);
+        assert.deepEqual([v.xMin, v.xMax, v.yMin, v.yMax], [bounds.xMin, bounds.xMax, bounds.yMin, bounds.yMax]);
+        for (const key of Object.keys(now.snapshot.versions)) assert.equal(pub[key], now.snapshot.versions[key]);
+        if (kind === 'point') { renderedPoint(now.stats, pub.geometry, [3, 5]); await pointLabelGeometry(page, 'Home P'); }
+        else {
+          renderedGeometry(now.stats, pub.geometry.curves[0].result.value, v);
+          for (const segment of pub.geometry.curves[0].result.value.segments) for (const [x, y] of segment) assert.ok(Math.abs(y - x - 1) < 1e-10);
+          await curveLabelGeometry(page, 'Home C');
+        }
+        return now;
+      }
+      await home.click(); let now = await check(defaults);
+      assert.deepEqual(now.snapshot.document, { ...before.snapshot.document, viewport: defaults });
+      assert.deepEqual(now.snapshot.versions, { ...before.snapshot.versions, viewportRevision: before.snapshot.versions.viewportRevision + 1 });
+      assert.equal(now.snapshot.history.undoDepth, before.snapshot.history.undoDepth + 1);
+      await undo.click(); await check(before.snapshot.document.viewport);
+      await redo.click(); await check(defaults);
+      await plus.click(); await check({ xMin: -5, xMax: 5, yMin: -5, yMax: 5 });
+      await undo.click(); await check(defaults);
+      const noOp = await plotSnapshot(page);
+      assert.equal(noOp.snapshot.history.redoDepth, 1);
+      assert.equal(await page.evaluate(() => {
+        const s = window.__plot.store, before = s.getSnapshot();
+        for (let i = 0; i < 3; i++) document.querySelector('[aria-label="Початковий вид"]').click();
+        return s.getSnapshot() === before;
+      }), true);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      now = await plotSnapshot(page);
+      assert.deepEqual(now.snapshot, noOp.snapshot); assert.equal(now.requests, noOp.requests); assert.deepEqual(now.stats, noOp.stats);
+      await redo.click(); await check({ xMin: -5, xMax: 5, yMin: -5, yMax: 5 });
+      evidence.scenarios.push({ name: `home-history-noop-${kind}`, snapshot: now.snapshot, requests: now.requests });
+    }
+  });
+
+  await t.test('E2.9b: Home pending/burst і hidden — latest-only та delayed/duplicate fences обох підписів', async t => {
+    const page = await open(t, origin, true);
+    const home = page.getByRole('button', { name: 'Початковий вид', exact: true });
+    for (const kind of ['point', 'curve']) {
+      await page.evaluate(() => {
+        const s = window.__plot.store;
+        s.replaceDocument({ ...s.getSnapshot().document, expressionSource: '', expressionVisible: true,
+          viewport: { xMin: -6, xMax: 10, yMin: -4, yMax: 12 },
+          pointLabel: { text: 'Latest P', visible: true }, curveLabel: { text: 'Latest C', visible: true } });
+      });
+      await input(page, kind === 'point' ? '(2,4)' : 'x^2'); await finish(page);
+      await page.evaluate(() => { window.__hold = true; });
+      await page.getByRole('button', { name: 'Збільшити масштаб', exact: true }).click();
+      await page.waitForFunction(() => window.__delayed.length > 0);
+      const before = await plotSnapshot(page);
+      await page.evaluate(() => {
+        window.__oldHome = window.__delayed.slice();
+        const home = document.querySelector('[aria-label="Початковий вид"]');
+        home.click(); home.click(); home.click();
+      });
+      let now = await plotSnapshot(page);
+      assert.deepEqual(now.snapshot.document.viewport, { xMin: -10, xMax: 10, yMin: -10, yMax: 10 });
+      assert.deepEqual(now.snapshot.versions, { ...before.snapshot.versions, viewportRevision: before.snapshot.versions.viewportRevision + 1 });
+      assert.equal(now.snapshot.history.undoDepth, before.snapshot.history.undoDepth + 1);
+      assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'waiting');
+      assert.equal(now.stats.curves.length + now.stats.points.length, 0);
+      assert.equal(await page.locator('.plot-point-label, .plot-curve-label').count(), 0);
+      await page.evaluate(() => { window.__hold = false; window.__delayed.splice(0).forEach(deliver => deliver()); });
+      await finish(page); now = await plotSnapshot(page);
+      const pub = await publication(page);
+      assert.equal(pub.viewportRevision, now.snapshot.versions.viewportRevision);
+      assert.equal(pub.geometry.viewport.xMax, 10);
+      if (kind === 'point') { renderedPoint(now.stats, pub.geometry, [2, 4]); await pointLabelGeometry(page, 'Latest P'); }
+      else { renderedGeometry(now.stats, pub.geometry.curves[0].result.value, pub.geometry.viewport); await curveLabelGeometry(page, 'Latest C'); }
+      assert.equal(now.requests, before.requests + 1, 'one latest Home request for repeated presses');
+      await page.evaluate(() => window.__oldHome.forEach(deliver => deliver()));
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.deepEqual((await plotSnapshot(page)).stats, now.stats);
+      assert.deepEqual((await plotSnapshot(page)).snapshot, now.snapshot);
+      if (kind === 'point') await pointLabelGeometry(page, 'Latest P'); else await curveLabelGeometry(page, 'Latest C', pub);
+      await page.evaluate(() => window.__plot.store.dispatch({ type: 'set-expression-visible', visible: false }));
+      await page.getByRole('button', { name: 'Зменшити масштаб', exact: true }).click(); await finish(page);
+      const hidden = await plotSnapshot(page);
+      await home.click(); await finish(page);
+      now = await plotSnapshot(page);
+      assert.deepEqual(now.snapshot.document, { ...hidden.snapshot.document, viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 } });
+      assert.equal(await page.locator('.plot-panel').getAttribute('data-visible'), 'false');
+      assert.equal(await page.locator('.plot-point-label, .plot-curve-label').count(), 0);
+      assert.ok([...now.stats.points, ...now.stats.curves].every(o => o.visible === 'hidden'));
+      assert.match(await page.locator('.plot-notice [role="status"]').textContent(), /Графік приховано/);
+      evidence.scenarios.push({ name: `home-pending-hidden-${kind}`, snapshot: now.snapshot, requests: now.requests });
+    }
+  });
+
+  await t.test('E2.9b: Home keyboard/focus, теми/narrow/resize, transaction disabled та remount/cleanup', async t => {
+    const page = await open(t);
+    const home = page.getByRole('button', { name: 'Початковий вид', exact: true });
+    const minus = page.getByRole('button', { name: 'Зменшити масштаб', exact: true });
+    for (const [kind, source] of [['point', '(2,4)'], ['curve', 'x^2']]) {
+      await page.evaluate(() => {
+        const s = window.__plot.store;
+        s.replaceDocument({ ...s.getSnapshot().document, expressionSource: '', viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 },
+          pointLabel: { text: 'Home P', visible: true }, curveLabel: { text: 'Home C', visible: true } });
+      });
+      await input(page, source); await finish(page);
+      for (const [layout, width, height, desktop] of [['desktop', 1366, 768, true], ['narrow', 390, 844, false], ['return', 1366, 768, true]]) {
+        const beforeResize = (await plotSnapshot(page)).snapshot;
+        await page.setViewportSize({ width, height }); await page.waitForFunction(plotLayoutReady, { width, height, desktop, kind });
+        assert.deepEqual((await plotSnapshot(page)).snapshot, beforeResize);
+        for (const theme of ['light', 'dark']) {
+          const beforeTheme = await plotSnapshot(page);
+          await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+          assert.deepEqual((await plotSnapshot(page)).snapshot, beforeTheme.snapshot);
+          assert.equal((await plotSnapshot(page)).requests, beforeTheme.requests);
+          await minus.focus(); await minus.press('Enter'); await finish(page);
+          await page.keyboard.press('Tab'); assert.equal(await home.evaluate(el => el === document.activeElement), true);
+          await home.press(theme === 'light' ? 'Space' : 'Enter'); await finish(page);
+          assert.deepEqual((await plotSnapshot(page)).snapshot.document.viewport, { xMin: -10, xMax: 10, yMin: -10, yMax: 10 });
+          assert.equal(await home.evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
+          if (kind === 'point') { renderedPoint((await plotSnapshot(page)).stats, (await publication(page)).geometry, [2, 4]); await pointLabelGeometry(page, 'Home P'); }
+          else { const pub = await publication(page); renderedGeometry((await plotSnapshot(page)).stats, pub.geometry.curves[0].result.value, pub.geometry.viewport); await curveLabelGeometry(page, 'Home C'); }
+          await page.screenshot({ path: join(artifacts, `home-${kind}-${layout}-${theme}.png`), fullPage: true });
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+          const r = await home.boundingBox(); assert.ok(r.width >= 32 && r.height >= 32);
+          assert.equal(await home.evaluate(el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), true);
+          await page.keyboard.press('Shift+Tab'); assert.equal(await minus.evaluate(el => el === document.activeElement), true);
+        }
+      }
+    }
+    await minus.click(); await finish(page);
+    await page.evaluate(() => window.__plot.store.beginTransaction());
+    assert.equal(await home.isDisabled(), true);
+    const locked = await plotSnapshot(page);
+    await page.evaluate(() => document.querySelector('[aria-label="Початковий вид"]').click());
+    assert.deepEqual((await plotSnapshot(page)).snapshot, locked.snapshot);
+    assert.equal((await plotSnapshot(page)).requests, locked.requests);
+    await page.evaluate(() => window.__plot.store.cancelTransaction());
+    assert.equal(await home.isEnabled(), true);
+    const before = (await plotSnapshot(page)).snapshot;
+    await page.evaluate(() => window.__plot.unmount());
+    await page.waitForFunction(() => window.__plot.stats().active === 0 && window.__workerTraffic.every(w => w.terminated));
+    assert.equal(await home.count(), 0);
+    await page.evaluate(() => window.__plot.mount()); await finish(page);
+    assert.deepEqual((await plotSnapshot(page)).snapshot, before);
+    await home.press('Enter'); await finish(page); await curveLabelGeometry(page, 'Home C');
+    assert.deepEqual((await plotSnapshot(page)).snapshot.document.viewport, { xMin: -10, xMax: 10, yMin: -10, yMax: 10 });
+    assert.equal((await plotSnapshot(page)).stats.active, 1);
+    // JSXGraph creates an empty navigation container even with showNavigation:false.
+    assert.equal(await page.locator('.JXG_navigation > *').count(), 0);
+  });
+
+  await t.test('E2.9b: Home прибирає zoom error і зберігає діагностику неправильної формули', async t => {
+    const page = await open(t), home = page.getByRole('button', { name: 'Початковий вид', exact: true });
+    await input(page, 'z+1'); await finish(page);
+    assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'error');
+    const diagnostic = await page.locator('.plot-notice [role="status"]').textContent();
+    await page.evaluate(() => {
+      const s = window.__plot.store;
+      s.replaceDocument({ ...s.getSnapshot().document, viewport: { xMin: -10, xMax: 10, yMin: 1, yMax: 1 + Number.EPSILON } });
+    });
+    await finish(page);
+    await page.getByRole('button', { name: 'Збільшити масштаб', exact: true }).click();
+    assert.equal(await page.locator('.plot-zoom-error').count(), 1);
+    const before = await plotSnapshot(page);
+    await home.click(); await finish(page);
+    const after = await plotSnapshot(page);
+    assert.equal(await page.locator('.plot-zoom-error').count(), 0);
+    assert.deepEqual(after.snapshot.document, { ...before.snapshot.document, viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 } });
+    assert.equal(after.snapshot.history.undoDepth, before.snapshot.history.undoDepth + 1);
+    assert.equal(after.snapshot.versions.viewportRevision, before.snapshot.versions.viewportRevision + 1);
+    assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'error');
+    assert.equal(await page.locator('.plot-notice [role="status"]').textContent(), diagnostic);
+    const noOp = await plotSnapshot(page);
+    await home.click();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.deepEqual((await plotSnapshot(page)).snapshot, noOp.snapshot);
+    assert.equal((await plotSnapshot(page)).requests, noOp.requests);
+    assert.equal(await page.locator('.plot-notice [role="status"]').textContent(), diagnostic);
+  });
+
   await t.test('E2.9a: production keyboard zoom/history зберігає MathLive source та власне undo редактора', async t => {
     const page = await open(t, productOrigin), field = page.locator('math-field');
     const plus = page.getByRole('button', { name: 'Збільшити масштаб', exact: true });

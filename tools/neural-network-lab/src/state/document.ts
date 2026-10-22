@@ -20,6 +20,7 @@ export type NumericEntity = Readonly<{
 }>;
 
 export type Viewport = Readonly<{ xMin: number; xMax: number; yMin: number; yMax: number }>;
+export const defaultViewport: Viewport = Object.freeze({ xMin: -10, xMax: 10, yMin: -10, yMax: 10 });
 export type LabDocument = Readonly<{
   entities: readonly NumericEntity[];
   viewport: Viewport;
@@ -40,7 +41,7 @@ export function createNumericEntity(
 }
 
 export function createEmptyDocument(): LabDocument {
-  return copyDocument({ entities: [], viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, expressionSource: '', expressionVisible: true, curveStyle: defaultCurveStyle, pointStyle: defaultPointStyle, pointLabel: defaultPointLabel, curveLabel: defaultCurveLabel });
+  return copyDocument({ entities: [], viewport: defaultViewport, expressionSource: '', expressionVisible: true, curveStyle: defaultCurveStyle, pointStyle: defaultPointStyle, pointLabel: defaultPointLabel, curveLabel: defaultCurveLabel });
 }
 
 function validateEntity(entity: NumericEntity): void {

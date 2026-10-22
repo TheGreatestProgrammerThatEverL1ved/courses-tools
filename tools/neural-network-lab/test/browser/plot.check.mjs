@@ -43,11 +43,12 @@ function plotLayoutReady({ width, height, desktop, kind = 'point' }) {
     && result.geometry.curves[0]?.source === snapshot.document.expressionSource
     && (kind === 'point' ? stats.points.length === 1 && stats.curves.length === 0 : stats.curves.length > 0 && stats.points.length === 0);
 }
-function renderedGeometry(stats, g, v) {
+function renderedGeometry(stats, g, v, panned = false) {
   assert.deepEqual(stats.curves.map(c => c.x.map((x, i) => [x, c.y[i]])), g.segments);
   assert.deepEqual(stats.plotting, []);
   assert.equal(stats.width, v.width); assert.equal(stats.height, v.height);
-  assert.deepEqual(stats.box.map(n => Math.round(n * 1e9) / 1e9), [v.xMin, v.yMax, v.xMax, v.yMin]);
+  if (panned) closeBounds({ xMin: stats.box[0], yMax: stats.box[1], xMax: stats.box[2], yMin: stats.box[3] }, v);
+  else assert.deepEqual(stats.box.map(n => Math.round(n * 1e9) / 1e9), [v.xMin, v.yMax, v.xMax, v.yMin]);
   for (const c of stats.curves) {
     assert.equal(c.advanced, false); assert.equal(c.smoothing, false);
     assert.equal(c.degree, 1);
@@ -59,7 +60,7 @@ function renderedGeometry(stats, g, v) {
   }
 }
 
-function renderedPoint(stats, geometry, expected) {
+function renderedPoint(stats, geometry, expected, panned = false) {
   const value = geometry.curves[0].result;
   assert.deepEqual(value, { ok: true, value: { kind: 'point', coordinates: expected } });
   assert.equal(stats.curves.length, 0); assert.equal(stats.points.length, 1, JSON.stringify(stats));
@@ -71,7 +72,8 @@ function renderedPoint(stats, geometry, expected) {
   assert.equal(marker.visible, 'visible'); assert.ok(marker.radius >= marker.size);
   assert.deepEqual(stats.plotting, []);
   assert.equal(stats.width, v.width); assert.equal(stats.height, v.height);
-  assert.deepEqual(stats.box.map(n => Math.round(n * 1e9) / 1e9), [v.xMin, v.yMax, v.xMax, v.yMin]);
+  if (panned) closeBounds({ xMin: stats.box[0], yMax: stats.box[1], xMax: stats.box[2], yMin: stats.box[3] }, v);
+  else assert.deepEqual(stats.box.map(n => Math.round(n * 1e9) / 1e9), [v.xMin, v.yMax, v.xMax, v.yMin]);
 }
 
 function pointStyle(stats, style, color) {
@@ -143,7 +145,7 @@ function firstVisibleChord(segments, v) {
     return [(x - v.xMin) / (v.xMax - v.xMin) * v.width, (v.yMax - y) / (v.yMax - v.yMin) * v.height];
   }
 }
-async function curveLabelGeometry(page, text, acceptedPublication) {
+async function curveLabelGeometry(page, text, acceptedPublication, panned = false) {
   const label = page.locator('.plot-curve-label'); await label.waitFor();
   assert.equal(await label.count(), 1); assert.equal(await label.textContent(), text);
   const accepted = acceptedPublication ?? await publication(page), v = accepted.geometry.viewport, g = accepted.geometry.curves[0].result.value;
@@ -165,7 +167,7 @@ async function curveLabelGeometry(page, text, acceptedPublication) {
     .reduce((sum, n, i) => sum + n * [0.2126, 0.7152, 0.0722][i], 0);
   const a = luminance(result.color), b = luminance(result.background);
   assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5);
-  renderedGeometry((await plotSnapshot(page)).stats, g, v);
+  renderedGeometry((await plotSnapshot(page)).stats, g, v, panned);
   return { ...result, anchor };
 }
 
@@ -194,6 +196,25 @@ async function settledCurveStyle(page, color) {
   // rather than asserting on an intermediate animation frame.
   await page.waitForFunction(({ style, color }) => window.__plot.stats().curves.length > 0
     && window.__plot.stats().curves.every(c => c.stroke === color && c.width === style.width && c.opacity === style.opacity), { style, color });
+}
+
+// Real browser mouse coordinates, independent of the production pan helper.
+async function beginPan(page) {
+  const rect = await page.locator('.plot-board').boundingBox();
+  const x = Math.round(rect.x + rect.width / 2), y = Math.round(rect.y + rect.height / 2);
+  await page.mouse.move(x, y); await page.mouse.down();
+  return { x, y, rect };
+}
+function panBounds(v, dx, dy) {
+  const sx = dx * (v.xMax - v.xMin) / v.width, sy = dy * (v.yMax - v.yMin) / v.height;
+  return { xMin: v.xMin - sx, xMax: v.xMax - sx, yMin: v.yMin + sy, yMax: v.yMax + sy };
+}
+function closeBounds(actual, expected) {
+  for (const key of ['xMin', 'xMax', 'yMin', 'yMax']) assert.ok(Math.abs(actual[key] - expected[key]) < 1e-11, `${key}: ${actual[key]} ≠ ${expected[key]}`);
+}
+async function mousePan(page, dx, dy) {
+  const start = await beginPan(page);
+  await page.mouse.move(start.x + dx, start.y + dy, { steps: 6 }); await page.mouse.up();
 }
 
 test('E2.7c: продуктовий renderer, числові координати та lifecycle', { timeout: 180000 }, async t => {
@@ -636,6 +657,221 @@ test('E2.7c: продуктовий renderer, числові координат�
       && [...document.querySelectorAll('.numeric-plot-point')].some(el => getComputedStyle(el).visibility === 'visible'));
   });
 
+
+  await t.test('E2.9c.1: production real mouse drag, document undo/redo and independent MathLive source/history', async t => {
+    const page = await open(t, productOrigin), field = page.locator('math-field');
+    await field.click();
+    await page.waitForFunction(() => document.querySelector('math-field').shadowRoot.activeElement?.matches('[part="keyboard-sink"]'));
+    await page.keyboard.type('x'); await finish(page);
+    const before = (await publication(page)).geometry.viewport;
+    const drag = await beginPan(page); await page.mouse.move(drag.x + 60, drag.y + 40);
+    // pointerdown preserves editor focus; MathLive can still edit during pan.
+    await page.keyboard.press('End'); await page.keyboard.type('+1');
+    const during = await field.evaluate(f => f.value);
+    await page.mouse.up(); await finish(page); assert.equal(await field.evaluate(f => f.value), during);
+    const after = (await publication(page)).geometry.viewport;
+    closeBounds(after, panBounds(before, 60, 40));
+    await field.click();
+    await page.waitForFunction(() => document.querySelector('math-field').shadowRoot.activeElement?.matches('[part="keyboard-sink"]'));
+    await page.keyboard.press('End'); await page.keyboard.type('+1'); await finish(page);
+    const source = await field.evaluate(f => f.value), controls = page.locator('.expression-visibility-controls');
+    await controls.getByRole('button', { name: 'Скасувати останню зміну документа', exact: true }).click(); await finish(page);
+    closeBounds((await publication(page)).geometry.viewport, before); assert.equal(await field.evaluate(f => f.value), source);
+    assert.ok(await controls.getByRole('button', { name: 'Скасувати останню зміну документа', exact: true }).isDisabled());
+    await controls.getByRole('button', { name: 'Повторити останню зміну документа', exact: true }).click(); await finish(page);
+    closeBounds((await publication(page)).geometry.viewport, after); assert.equal(await field.evaluate(f => f.value), source);
+    await field.click();
+    await page.waitForFunction(() => document.querySelector('math-field').shadowRoot.activeElement?.matches('[part="keyboard-sink"]'));
+    await page.keyboard.press('Control+z'); await finish(page);
+    assert.notEqual(await field.evaluate(f => f.value), source); closeBounds((await publication(page)).geometry.viewport, after);
+  });
+
+  await t.test('E2.9c.1: real horizontal/vertical/diagonal point/curve drag, labels, single undo/redo, click/return preserve redo and controls', async t => {
+    const page = await open(t);
+    for (const kind of ['point', 'curve']) {
+      await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
+        expressionSource: kind === 'point' ? '(3,0)' : 'x', viewport: { xMin: -4, xMax: 12, yMin: -6, yMax: 10 },
+        pointLabel: { text: 'Pan P', visible: true }, curveLabel: { text: 'Pan C', visible: true } }), kind);
+      await finish(page);
+      for (const [dx, dy] of [[40, 0], [0, -30], [50, 35]]) {
+        const before = await plotSnapshot(page), v = (await publication(page)).geometry.viewport;
+        const expected = panBounds(v, dx, dy);
+        await mousePan(page, dx, dy); await finish(page);
+        let now = await plotSnapshot(page), pub = await publication(page);
+        closeBounds(now.snapshot.document.viewport, expected);
+        assert.deepEqual(now.snapshot.document, { ...before.snapshot.document, viewport: now.snapshot.document.viewport });
+        assert.deepEqual(now.snapshot.history, { undoDepth: before.snapshot.history.undoDepth + 1, redoDepth: 0, transactionActive: false });
+        assert.equal(now.snapshot.versions.mathRevision, before.snapshot.versions.mathRevision);
+        assert.equal(now.snapshot.versions.inputRevision, before.snapshot.versions.inputRevision);
+        if (kind === 'point') {
+          renderedPoint(now.stats, pub.geometry, [3, 0], true); await pointLabelGeometry(page, 'Pan P');
+          const previousScreen = before.stats.points[0].screen, screen = now.stats.points[0].screen;
+          assert.ok(Math.abs(screen[0] - previousScreen[0] - dx) < 1e-7);
+          assert.ok(Math.abs(screen[1] - previousScreen[1] - dy) < 1e-7);
+        } else {
+          const g = pub.geometry.curves[0].result.value; renderedGeometry(now.stats, g, pub.geometry.viewport, true);
+          for (const segment of g.segments) for (const [x, y] of segment) assert.ok(Math.abs(y - x) < 1e-10);
+          await curveLabelGeometry(page, 'Pan C', undefined, true);
+        }
+        const controls = page.locator('.expression-visibility-controls');
+        await controls.getByRole('button', { name: 'Скасувати останню зміну документа', exact: true }).click(); await finish(page);
+        closeBounds((await plotSnapshot(page)).snapshot.document.viewport, before.snapshot.document.viewport);
+        const redoBefore = await plotSnapshot(page);
+        await mousePan(page, 0, 0);
+        const start = await beginPan(page);
+        await page.mouse.move(start.x + 25, start.y + 20); await page.mouse.move(start.x, start.y); await page.mouse.up(); await finish(page);
+        now = await plotSnapshot(page); closeBounds(now.snapshot.document.viewport, before.snapshot.document.viewport);
+        assert.deepEqual(now.snapshot.history, redoBefore.snapshot.history);
+        await controls.getByRole('button', { name: 'Повторити останню зміну документа', exact: true }).click(); await finish(page);
+        closeBounds((await plotSnapshot(page)).snapshot.document.viewport, expected);
+      }
+    }
+    // Only the coordinate plane starts pan. Right/middle mouse and controls do not.
+    const before = await plotSnapshot(page), rect = await page.locator('.plot-board').boundingBox();
+    for (const button of ['right', 'middle']) {
+      await page.mouse.move(rect.x + 30, rect.y + 30); await page.mouse.down({ button });
+      await page.mouse.move(rect.x + 60, rect.y + 60); await page.mouse.up({ button });
+    }
+    assert.deepEqual((await plotSnapshot(page)).snapshot, before.snapshot);
+    await page.getByRole('button', { name: 'Початковий вид', exact: true }).click(); await finish(page);
+    assert.equal(await page.locator('.plot-board[data-panning]').count(), 0);
+    const start = await beginPan(page); await page.mouse.move(start.x + 20, start.y + 20);
+    assert.ok(await page.getByRole('button', { name: 'Початковий вид', exact: true }).isDisabled());
+    assert.ok(await page.locator('.expression-visibility-controls input').isDisabled());
+    await page.keyboard.press('Escape'); await page.mouse.up();
+    assert.ok(await page.getByRole('button', { name: 'Початковий вид', exact: true }).isEnabled());
+    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
+      expressionSource: '', viewport: { xMin: -10, xMax: 10, yMin: 0, yMax: 1 } }));
+    await page.locator('.plot-board').evaluate(host => host.addEventListener('pointerdown', e => { window.__panPointer = e.pointerId; }, { once: true }));
+    const invalidBefore = (await plotSnapshot(page)).snapshot;
+    const invalidStart = await beginPan(page);
+    await page.evaluate(({ x, y }) => window.dispatchEvent(new PointerEvent('pointermove', {
+      pointerId: window.__panPointer, pointerType: 'mouse', buttons: 1, clientX: x + 30, clientY: y + 1e20,
+    })), invalidStart);
+    const alert = page.locator('.plot-pan-error'); await alert.waitFor(); assert.match(await alert.textContent(), /Не вдалося зсунути графік/);
+    assert.deepEqual((await plotSnapshot(page)).snapshot.document, invalidBefore.document);
+    await page.keyboard.press('Escape'); await page.mouse.up();
+    assert.deepEqual((await plotSnapshot(page)).snapshot.history, invalidBefore.history);
+  });
+
+  await t.test('E2.9c.1: pending/burst mouse navigation, final pointerup, delayed duplicate response fences geometry and both labels', async t => {
+    const page = await open(t, origin, true);
+    for (const kind of ['point', 'curve']) {
+      await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
+        expressionSource: kind === 'point' ? '(2,4)' : 'x', viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 },
+        pointLabel: { text: 'Burst P', visible: true }, curveLabel: { text: 'Burst C', visible: true } }), kind);
+      await finish(page);
+      await page.evaluate(() => { window.__hold = true; window.__plot.store.setExpressionSource('x+1'); });
+      await page.waitForFunction(() => window.__delayed.length > 0);
+      await page.evaluate(() => { window.__oldPan = window.__delayed.slice(); });
+      // Restore the tested source while its computations remain pending.
+      await page.evaluate(kind => window.__plot.store.setExpressionSource(kind === 'point' ? '(2,4)' : 'x'), kind);
+      const before = await plotSnapshot(page);
+      await page.locator('.plot-board').evaluate(host => {
+        host.addEventListener('pointerdown', e => { window.__panPointer = e.pointerId; }, { once: true });
+      });
+      const start = await beginPan(page);
+      const burst = await page.evaluate(({ x, y }) => {
+        const store = window.__plot.store, rev = store.getSnapshot().versions.viewportRevision;
+        for (let i = 1; i <= 100; i++) window.dispatchEvent(new PointerEvent('pointermove', {
+          pointerId: window.__panPointer, pointerType: 'mouse', buttons: 1, clientX: x + i / 2, clientY: y + i / 4,
+        }));
+        const unchanged = store.getSnapshot().versions.viewportRevision === rev;
+        // Final coordinates deliberately differ from the latest move, before rAF.
+        window.dispatchEvent(new PointerEvent('pointerup', { pointerId: window.__panPointer, pointerType: 'mouse', button: 0, clientX: x + 60, clientY: y + 40 }));
+        return { unchanged, revision: store.getSnapshot().versions.viewportRevision - rev };
+      }, start);
+      assert.deepEqual(burst, { unchanged: true, revision: 1 }); await page.mouse.up();
+      assert.equal(await page.locator('.plot-point-label, .plot-curve-label').count(), 0);
+      assert.deepEqual((await plotSnapshot(page)).stats.points, []); assert.deepEqual((await plotSnapshot(page)).stats.curves, []);
+      await page.evaluate(() => { window.__hold = false; window.__delayed.splice(0).forEach(deliver => deliver()); });
+      await finish(page);
+      const latest = await publication(page), now = await plotSnapshot(page);
+      closeBounds(now.snapshot.document.viewport, panBounds({ ...before.snapshot.document.viewport, width: before.stats.width, height: before.stats.height }, 60, 40));
+      assert.equal(now.snapshot.history.undoDepth, before.snapshot.history.undoDepth + 1);
+      assert.ok(now.requests <= before.requests + 2, 'one latest pan submit, existing pending source may already be submitted');
+      if (kind === 'point') { renderedPoint(now.stats, latest.geometry, [2, 4], true); await pointLabelGeometry(page, 'Burst P'); }
+      else { renderedGeometry(now.stats, latest.geometry.curves[0].result.value, latest.geometry.viewport, true); await curveLabelGeometry(page, 'Burst C', latest, true); }
+      await page.evaluate(() => window.__oldPan.forEach(deliver => deliver()));
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.deepEqual((await plotSnapshot(page)).stats, now.stats);
+      if (kind === 'point') await pointLabelGeometry(page, 'Burst P'); else await curveLabelGeometry(page, 'Burst C', latest, true);
+    }
+  });
+
+  await t.test('E2.9c.1: real capture Escape/cancel/lost/resize/unmount/replace cleanup and foreign transaction protection', async t => {
+    const page = await open(t);
+    await input(page, '(2,4)'); await finish(page);
+    for (const reason of ['Escape', 'pointercancel', 'lost', 'resize', 'splitter', 'unmount', 'replace', 'external']) {
+      t.diagnostic(`pan lifecycle: ${reason}`);
+      await page.waitForFunction(plotLayoutReady, { width: 1366, height: 768, desktop: true, kind: (await page.locator('math-field').evaluate(f => f.value)).includes('x') ? 'curve' : 'point' });
+      await page.locator('.plot-board').evaluate(host => host.addEventListener('pointerdown', e => { window.__panPointer = e.pointerId; }, { once: true }));
+      const before = await plotSnapshot(page), start = await beginPan(page);
+      await page.mouse.move(start.x + 30, start.y + 20);
+      await page.waitForFunction(v => window.__plot.store.getSnapshot().document.viewport.xMin !== v.xMin, before.snapshot.document.viewport);
+      assert.equal(await page.locator('.plot-board').evaluate((h) => h.hasPointerCapture(window.__panPointer)), true);
+      if (reason === 'Escape') {
+        await page.mouse.move(start.rect.x - 40, start.rect.y - 20);
+        assert.equal(await page.locator('.plot-board').evaluate(h => h.hasPointerCapture(window.__panPointer)), true);
+        await page.keyboard.press('Escape');
+      }
+      else if (reason === 'pointercancel') await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: window.__panPointer })));
+      else if (reason === 'lost') {
+        await page.locator('.plot-board').evaluate(h => h.releasePointerCapture(window.__panPointer));
+        await page.mouse.move(start.x + 31, start.y + 20);
+      } else if (reason === 'resize') await page.setViewportSize({ width: 1280, height: 800 });
+      else if (reason === 'splitter') await page.evaluate(() => window.__plot.store.setWorkspaceLayout({ ...window.__plot.store.getSnapshot().workspace, columns: [0.35, 0.3, 0.35] }));
+      else if (reason === 'unmount') await page.evaluate(() => window.__plot.unmount());
+      else if (reason === 'replace') await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, expressionSource: 'x+1', viewport: { xMin: -4, xMax: 12, yMin: -6, yMax: 10 } }));
+      else await page.evaluate(() => window.__plot.store.cancelTransaction());
+      await page.waitForFunction(() => !window.__plot.store.getSnapshot().history.transactionActive);
+      const after = (await plotSnapshot(page)).snapshot;
+      if (reason !== 'replace') {
+        assert.deepEqual(after.document, before.snapshot.document, reason); assert.deepEqual(after.history, before.snapshot.history, reason);
+      }
+      await page.evaluate(() => window.__plot.store.beginTransaction());
+      const foreign = (await plotSnapshot(page)).snapshot;
+      await page.mouse.move(start.x + 80, start.y + 50); await page.mouse.up(); await page.keyboard.press('Escape');
+      assert.deepEqual((await plotSnapshot(page)).snapshot, foreign, reason);
+      await page.evaluate(() => window.__plot.store.cancelTransaction());
+      if (reason === 'unmount') await page.evaluate(() => window.__plot.mount());
+      await finish(page);
+      await page.setViewportSize({ width: 1366, height: 768 }); await finish(page);
+    }
+    await page.evaluate(() => window.__plot.store.beginTransaction());
+    const locked = (await plotSnapshot(page)).snapshot;
+    await mousePan(page, 60, 40);
+    assert.deepEqual((await plotSnapshot(page)).snapshot, locked);
+    await page.evaluate(() => window.__plot.store.cancelTransaction());
+  });
+
+  await t.test('E2.9c.1: both themes, desktop/narrow/resize return, point/curve screenshots and lifecycle', async t => {
+    const page = await open(t);
+    for (const theme of ['light', 'dark']) {
+      await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+      for (const kind of ['point', 'curve']) {
+        await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
+          expressionSource: kind === 'point' ? '(2,4)' : 'x', viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 },
+          pointLabel: { text: 'Pan P', visible: true }, curveLabel: { text: 'Pan C', visible: true } }), kind);
+        for (const [layout, width, height] of [['desktop', 1366, 768], ['narrow', 390, 844], ['return', 1366, 768]]) {
+          await page.setViewportSize({ width, height });
+          await page.waitForFunction(plotLayoutReady, { width, height, desktop: layout !== 'narrow', kind });
+          await page.locator('.plot-board').scrollIntoViewIfNeeded();
+          const before = await plotSnapshot(page), v = (await publication(page)).geometry.viewport;
+          await mousePan(page, 20, 15); await finish(page);
+          const now = await plotSnapshot(page), pub = await publication(page);
+          closeBounds(now.snapshot.document.viewport, panBounds(v, 20, 15));
+          assert.equal(now.snapshot.history.undoDepth, before.snapshot.history.undoDepth + 1);
+          if (kind === 'point') { renderedPoint(now.stats, pub.geometry, [2, 4], true); await pointLabelGeometry(page, 'Pan P'); }
+          else { renderedGeometry(now.stats, pub.geometry.curves[0].result.value, pub.geometry.viewport, true); await curveLabelGeometry(page, 'Pan C', undefined, true); }
+          await page.screenshot({ path: join(artifacts, `pan-${kind}-${layout}-${theme}.png`), fullPage: true });
+        }
+      }
+    }
+    await page.evaluate(() => window.__plot.unmount());
+    const stats = await page.evaluate(() => window.__plot.stats()); assert.equal(stats.active, 0); assert.equal(stats.created, stats.freed);
+    assert.equal(await page.evaluate(() => window.__workerTraffic.filter(w => !w.terminated).length), 0);
+  });
 
   await t.test('E2.9b: production Home/zoom/history зберігає source і власне MathLive undo', async t => {
     const page = await open(t, productOrigin), field = page.locator('math-field');
@@ -1488,6 +1724,7 @@ test('E2.7c: продуктовий renderer, числові координат�
       assert.equal((await stable()).snapshot.document.curveStyle.width, 4);
       await thickness.fill('4.5');
       await thickness.fill('4');
+      await settledCurveStyle(page, 'rgb(199, 68, 64)');
       assert.equal(await controls.getByRole('alert').count(), 0);
       for (const theme of ['light', 'dark']) {
         await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
@@ -1660,9 +1897,13 @@ test('E2.7c: продуктовий renderer, числові координат�
     const box = (await page.evaluate(() => window.__plot.stats())).box;
     const host = page.locator('.plot-board'); await host.hover(); await page.mouse.wheel(0, -600);
     await host.dblclick(); const rect = await host.boundingBox();
+    // Block the owned pan gesture while testing that native JSXGraph pan stays disabled.
+    // Primary mouse pan through store is covered separately by E2.9c.1.
+    await page.evaluate(() => window.__plot.store.beginTransaction());
     await page.mouse.move(rect.x + 30, rect.y + 30); await page.mouse.down(); await page.mouse.move(rect.x + 130, rect.y + 90); await page.mouse.up();
     assert.deepEqual((await page.evaluate(() => window.__plot.stats())).box, box);
     assert.equal(await page.evaluate(() => window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length), requests);
+    await page.evaluate(() => window.__plot.store.cancelTransaction());
     await input(page, '\\sqrt{-1}'); await finish(page); assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'domain');
     await input(page, ''); await page.waitForFunction(() => document.querySelector('.plot-panel').dataset.phase === 'empty');
     assert.equal((await page.evaluate(() => window.__plot.stats())).curves.length, 0);

@@ -57,6 +57,119 @@ test('E2.9d.1: fit поточної окремої точки, accepted geometry
     closeBounds((await publication(page)).geometry.viewport, { xMin: 90, xMax: 110, yMin: 190, yMax: 210 });
   });
 
+  await t.test('refinement production: real ArrowRight pan → fit, source/history and no-op with redo', async t => {
+    const page = await open(t, productOrigin), field = page.locator('math-field');
+    await field.click();
+    await page.waitForFunction(() => document.querySelector('math-field').shadowRoot.activeElement?.matches('[part="keyboard-sink"]'));
+    await page.keyboard.type('(100,200)'); await finish(page);
+    async function ready(revision) {
+      await page.waitForFunction(revision => {
+        const request = window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').at(-1);
+        const response = window.__workerTraffic.flatMap(w => w.responses).filter(m => m.type === 'result' && m.geometry).at(-1);
+        return document.querySelector('.plot-panel').dataset.phase === 'ready'
+          && request?.requestId === response?.requestId && response?.viewportRevision === revision
+          && response.geometry.curves[0]?.source === document.querySelector('math-field').value;
+      }, revision);
+      return publication(page);
+    }
+    const source = await field.evaluate(f => f.value);
+    let revision = (await publication(page)).viewportRevision, presses = 0;
+    await page.getByRole('application', { name: 'Координатна площина графіка', exact: true }).focus();
+    for (; presses < 24; presses++) { await page.keyboard.press('ArrowRight'); revision++; }
+    let panned = await ready(revision);
+    // The first rounding event depends on the actual integer renderer extent.
+    // Keep real key presses; require the regression precondition explicitly.
+    while (panned.geometry.viewport.xMax - panned.geometry.viewport.xMin === 20 && presses < 64) {
+      await page.keyboard.press('ArrowRight'); presses++; panned = await ready(++revision);
+    }
+    const v = panned.geometry.viewport;
+    assert.notEqual(v.xMax - v.xMin, 20, `no rounded span after ${presses} real keys at width ${v.width}`);
+    assert.ok(Math.abs((v.xMax - v.xMin) / 20 - 1) < 1e-14);
+    await fit(page).click(); const fitted = await ready(++revision);
+    closeBounds(fitted.geometry.viewport, { xMin: 90, xMax: 110, yMin: 190, yMax: 210 });
+    const marker = page.locator('.plot-board svg ellipse:visible');
+    for (const [attribute, size] of [['cx', fitted.geometry.viewport.width], ['cy', fitted.geometry.viewport.height]])
+      assert.ok(Math.abs(Number(await marker.getAttribute(attribute)) - size / 2) < 0.01);
+    assert.equal(await page.locator('.plot-zoom-error').count(), 0);
+    await undo(page).click(); assert.deepEqual((await ready(++revision)).geometry.viewport, v);
+    await redo(page).click(); assert.deepEqual((await ready(++revision)).geometry.viewport, fitted.geometry.viewport);
+    await page.getByRole('button', { name: 'Збільшити масштаб', exact: true }).click(); await ready(++revision);
+    await undo(page).click(); await ready(++revision);
+    assert.ok(await redo(page).isEnabled());
+    const before = await publication(page), requests = await page.evaluate(() => window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length);
+    await fit(page).focus(); await page.keyboard.press('Enter'); await page.keyboard.press('Space'); await frame(page);
+    assert.deepEqual(await publication(page), before); assert.ok(await redo(page).isEnabled());
+    assert.equal(await page.evaluate(() => window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length), requests);
+    await redo(page).click(); closeBounds((await ready(++revision)).geometry.viewport, { xMin: 95, xMax: 105, yMin: 195, yMax: 205 });
+    assert.equal(await field.evaluate(f => f.value), source);
+    evidence.scenarios.push({ name: t.name, presses, panned: v, fitted: fitted.geometry.viewport });
+  });
+
+  await t.test('refinement: counterexample, real fractional zoom/mouse pan → fit, label and exact undo/redo/no-op', async t => {
+    const page = await open(t);
+    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
+      expressionSource: '(100,200)', viewport: { xMin: -17.30593607305937, xMax: 2.6940639269406312, yMin: -10, yMax: 10 } }));
+    await currentPlot(page, 'point', 'review counterexample');
+    await fit(page).click(); await centered(page, [100, 200], { xMin: 90, xMax: 110, yMin: 190, yMax: 210 }, 'counterexample fitted');
+    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
+      expressionSource: '(1,2)', viewport: { xMin: -0.1, xMax: 0.2, yMin: -0.1, yMax: 0.2 },
+      pointLabel: { text: 'Дробова точка', visible: true } }));
+    await currentPlot(page, 'point', 'fractional initial');
+    await page.getByRole('button', { name: 'Збільшити масштаб', exact: true }).click(); await currentPlot(page, 'point', 'fractional zoom');
+    const zoomed = await plotSnapshot(page);
+    const drag = await beginPan(page); await page.mouse.move(drag.x + 37, drag.y + 19); await page.mouse.up();
+    await currentPlot(page, 'point', 'fractional mouse pan');
+    const before = await plotSnapshot(page);
+    assert.ok(before.snapshot.document.viewport.xMin < zoomed.snapshot.document.viewport.xMin);
+    assert.ok(before.snapshot.document.viewport.yMin > zoomed.snapshot.document.viewport.yMin);
+    assert.deepEqual(before.snapshot.history, { undoDepth: 2, redoDepth: 0, transactionActive: false });
+    await fit(page).click(); await currentPlot(page, 'point', 'fractional fit');
+    const after = await plotSnapshot(page), pub = await publication(page), v = after.snapshot.document.viewport;
+    closeBounds(v, { xMin: 0.925, xMax: 1.075, yMin: 1.925, yMax: 2.075 });
+    renderedPoint(after.stats, pub.geometry, [1, 2], true);
+    async function fractionalLabel() {
+      const label = page.locator('.plot-point-label'); await label.waitFor();
+      assert.equal(await label.textContent(), 'Дробова точка');
+      const r = await label.evaluate(el => {
+        const a = el.getBoundingClientRect(), b = el.closest('.plot-surface').getBoundingClientRect();
+        return { x: a.x - b.x, y: a.y - b.y, w: a.width, h: a.height, width: b.width, height: b.height,
+          children: el.childElementCount, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight };
+      });
+      // At a rounded center, JSXGraph's screen coordinate can round to exactly
+      // half-size while label projection lies an ulp to either side. Choose
+      // the expected quadrant from distances in accepted mathematical bounds.
+      const left = 1 - v.xMin, right = v.xMax - 1, top = v.yMax - 2, bottom = 2 - v.yMin;
+      const sx = left / (v.xMax - v.xMin) * after.stats.width;
+      const sy = top / (v.yMax - v.yMin) * after.stats.height;
+      const gap = after.stats.points[0].size + 8;
+      assert.equal(r.children, 0); assert.ok(r.scrollHeight <= r.clientHeight + 1);
+      assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= r.width + 1 && r.y + r.h <= r.height + 1);
+      assert.ok(Math.abs((left > right ? sx - r.x - r.w : r.x - sx) - gap) < 1, JSON.stringify({ r, v }));
+      assert.ok(Math.abs((top > bottom ? sy - r.y - r.h : r.y - sy) - gap) < 1, JSON.stringify({ r, v }));
+    }
+    await fractionalLabel();
+    for (const [min, max, size, coordinate] of [['xMin', 'xMax', after.stats.width, 1], ['yMin', 'yMax', after.stats.height, 2]]) {
+      const oldSpan = before.snapshot.document.viewport[max] - before.snapshot.document.viewport[min];
+      assert.ok(Math.abs((v[max] - v[min]) / oldSpan - 1) < 1e-13);
+      assert.ok(Math.abs((coordinate - v[min]) / (v[max] - v[min]) * size - size / 2) < 1e-9);
+    }
+    assert.deepEqual(after.snapshot.document, { ...before.snapshot.document, viewport: v });
+    assert.deepEqual(after.snapshot.history, { undoDepth: 3, redoDepth: 0, transactionActive: false });
+    assert.deepEqual(after.snapshot.versions, { ...before.snapshot.versions, viewportRevision: before.snapshot.versions.viewportRevision + 1 });
+    await undo(page).click(); await currentPlot(page, 'point', 'fractional fit undo');
+    assert.deepEqual((await plotSnapshot(page)).snapshot.document, before.snapshot.document);
+    await redo(page).click(); await currentPlot(page, 'point', 'fractional fit redo');
+    assert.deepEqual((await plotSnapshot(page)).snapshot.document, after.snapshot.document);
+    await page.evaluate(() => { window.__fractionFit = window.__plot.store.getSnapshot(); });
+    const saved = await plotSnapshot(page);
+    await fit(page).click(); await fit(page).click(); await frame(page);
+    assert.equal(await page.evaluate(() => window.__fractionFit === window.__plot.store.getSnapshot()), true);
+    assert.deepEqual(await plotSnapshot(page), saved);
+    await fractionalLabel();
+    await page.screenshot({ path: join(artifacts, 'fit-point-refinement-fraction.png'), fullPage: true });
+    evidence.scenarios.push({ name: t.name, before: before.snapshot.document.viewport, after: v });
+  });
+
   await t.test('independent bounds, offscreen eligibility, one atomic history/revision, renderer center and label', async t => {
     const page = await open(t);
     for (const [source, point, beforeBounds, expected] of [

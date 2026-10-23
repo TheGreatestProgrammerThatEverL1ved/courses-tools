@@ -3,19 +3,27 @@ import { isViewport } from './sampling/contract.ts';
 
 export type ZoomDirection = 'in' | 'out';
 
-/** Center the accepted point without changing either span. Float64 rounding
- * may make a finite, ordered candidate change scale; reject that too. */
+/** Center the accepted point, allowing Float64 roundoff but rejecting visible
+ * scale/center loss. The error contract is documented in plot/README.md. */
 export function fitPointViewport(viewport: Viewport, point: readonly [number, number],
   extent: Readonly<{ width: number; height: number }>): Viewport {
   const invalid = () => new RangeError('Не вдалося підлаштувати вид до точки: межі або збереження масштабу неможливі з поточною точністю чисел.');
   if (!isViewport({ ...viewport, ...extent }) || !point.every(Number.isFinite)) throw invalid();
   function axis(min: number, max: number, center: number): readonly [number, number] {
     const span = max - min, half = span / 2;
-    // Preserve the original bounds for an already centered axis, including
-    // ordinary rounded midpoints, but never mistake an endpoint for a center.
-    if (center > min && center < max && min + half === center) return [min, max];
+    // A conservative envelope for half/endpoints/span/projection rounding;
+    // the absolute term also covers gradual underflow. Never use a tolerance
+    // based on large coordinates alone: retain at least 26 geometric bits.
+    const roundoff = 8 * Number.EPSILON * Math.max(span, Math.abs(center)) + 4 * Number.MIN_VALUE;
+    const tolerance = Math.min(Math.sqrt(Number.EPSILON), roundoff / span);
+    const centered = (lo: number, hi: number, width: number) => lo < center && center < hi
+      && Math.abs((center - lo) / width - 0.5) <= tolerance;
+    // Rounded decimal endpoints need not have an exactly representable
+    // midpoint. Recognize their center before recomputing and drifting bounds.
+    if (centered(min, max, span)) return [min, max];
     const lo = center - half, hi = center + half;
-    if (hi - lo !== span || !(lo < center && center < hi)) throw invalid();
+    const nextSpan = hi - lo;
+    if (!(Math.abs(nextSpan - span) / span <= tolerance) || !centered(lo, hi, nextSpan)) throw invalid();
     return [lo, hi];
   }
   const [xMin, xMax] = axis(viewport.xMin, viewport.xMax, point[0]);

@@ -124,7 +124,7 @@ html:has(.inspector[open]) { overflow: hidden; }
 .plot-notice button { margin-top: 8px; font-size: 13px; }
 .plot-zoom { float: right; display: flex; gap: 4px; border: 0; padding: 0; margin: 0 0 6px 8px; }
 .plot-zoom button { min-width: 32px; min-height: 32px; margin: 0; padding: 2px 8px; font-size: 20px; }
-.plot-zoom button:disabled { opacity: 0.55; cursor: default; }
+.plot-zoom button:disabled, .plot-zoom button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 .plot-zoom-error, .plot-pan-error { color: var(--color-error-text); }
 .plot-panel[data-phase="error"] .plot-notice, .plot-panel[data-phase="partial"] .plot-notice { color: var(--color-error-text); }
 @media (max-width: 959px) {

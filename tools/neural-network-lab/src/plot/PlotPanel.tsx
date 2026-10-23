@@ -18,6 +18,10 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
   const session = useRef<ReturnType<typeof createPlotSession> | null>(null);
   const [panError, setPanError] = useState('');
   const [state, setState] = useState<PlotDisplay>({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', style: defaultCurveStyle, pointStyle: defaultPointStyle, visible: store.getSnapshot().document.expressionVisible, pointLabel: store.getSnapshot().document.pointLabel, curveLabel: store.getSnapshot().document.curveLabel });
+  function extent() {
+    const rect = host.current?.getBoundingClientRect();
+    return { width: Math.floor(rect?.width ?? 0), height: Math.floor(rect?.height ?? 0) };
+  }
   useLayoutEffect(() => {
     // JSXGraph owns its host's ARIA attributes and removes described-by nodes
     // on disposal. Keep React's focus target/instructions outside that host.
@@ -47,10 +51,8 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
     </div>
     <div className="plot-notice">
       <p id={instructionsId} className="visually-hidden">Стрілки рухають графік на 10 пікселів, Shift зі стрілкою — на 40. Tab або Shift+Tab — вихід із площини.</p>
-      <ZoomControls store={store} disabled={transactionActive} extent={() => {
-        const { width, height } = host.current!.getBoundingClientRect();
-        return { width: Math.floor(width), height: Math.floor(height) };
-      }} />
+      <ZoomControls store={store} disabled={transactionActive} extent={extent}
+        canFitPoint={!!session.current?.canFitPoint(extent())} fitPoint={() => { session.current?.fitPoint(extent()); }} />
       {panError && <p className="plot-pan-error" role="alert">{panError}</p>}
       <p role="status">{!state.visible && 'Графік приховано. '}{state.message}</p>
       {state.phase === 'error' && <button onClick={() => session.current?.retry()}>Повторити побудову</button>}

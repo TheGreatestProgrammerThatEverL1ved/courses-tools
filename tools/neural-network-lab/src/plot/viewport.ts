@@ -3,6 +3,28 @@ import { isViewport } from './sampling/contract.ts';
 
 export type ZoomDirection = 'in' | 'out';
 
+/** Center the accepted point without changing either span. Float64 rounding
+ * may make a finite, ordered candidate change scale; reject that too. */
+export function fitPointViewport(viewport: Viewport, point: readonly [number, number],
+  extent: Readonly<{ width: number; height: number }>): Viewport {
+  const invalid = () => new RangeError('Не вдалося підлаштувати вид до точки: межі або збереження масштабу неможливі з поточною точністю чисел.');
+  if (!isViewport({ ...viewport, ...extent }) || !point.every(Number.isFinite)) throw invalid();
+  function axis(min: number, max: number, center: number): readonly [number, number] {
+    const span = max - min, half = span / 2;
+    // Preserve the original bounds for an already centered axis, including
+    // ordinary rounded midpoints, but never mistake an endpoint for a center.
+    if (center > min && center < max && min + half === center) return [min, max];
+    const lo = center - half, hi = center + half;
+    if (hi - lo !== span || !(lo < center && center < hi)) throw invalid();
+    return [lo, hi];
+  }
+  const [xMin, xMax] = axis(viewport.xMin, viewport.xMax, point[0]);
+  const [yMin, yMax] = axis(viewport.yMin, viewport.yMax, point[1]);
+  const candidate = { xMin, xMax, yMin, yMax };
+  if (!isViewport({ ...candidate, ...extent })) throw invalid();
+  return candidate;
+}
+
 /** Translate from the gesture's original bounds, never accumulated moves.
  * Screen Y grows down, so dragging down increases both Y bounds. */
 export function panViewport(viewport: Viewport, delta: Readonly<{ x: number; y: number }>,

@@ -11,6 +11,7 @@ import { sameCurveStyle } from './styles.ts';
 import type { CurveStyle } from './styles.ts';
 import { samePointLabel } from './point-label.ts';
 import type { PointLabel } from './point-label.ts';
+import { fitPointViewport } from './viewport.ts';
 
 export const EDITOR_CURVE_ID = 'editor-expression';
 export interface PlotDisplay {
@@ -36,6 +37,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   clock = frameClock) {
   let width = 0, height = 0, wanted = '', frame: number | undefined, disposed = false;
   let lastDisplay: PlotDisplay | undefined;
+  let acceptedPoint: { key: string; publication: ComputationPublication; point: NumericPoint } | undefined;
   function show(next: Omit<PlotDisplay, 'style' | 'pointStyle' | 'visible' | 'pointLabel' | 'curveLabel'>) {
     const { document } = store.getSnapshot();
     lastDisplay = { ...next, style: document.curveStyle, pointStyle: document.pointStyle, visible: document.expressionVisible, pointLabel: document.pointLabel, curveLabel: document.curveLabel };
@@ -57,6 +59,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     if (!curve.result.ok) { show({ phase: 'error', message: curve.result.diagnostic.message, viewport: current.viewport }); return; }
     const value = curve.result.value;
     if ('kind' in value) {
+      acceptedPoint = { key, publication, point: value };
       const [x, y] = value.coordinates, v = current.viewport;
       const visible = x >= v.xMin && x <= v.xMax && y >= v.yMin && y <= v.yMax;
       show({ phase: 'ready', viewport: v, point: value,
@@ -96,6 +99,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       return;
     }
     wanted = current.key;
+    acceptedPoint = undefined;
     if (frame !== undefined) clock.cancel(frame);
     frame = undefined;
     if (!current.source.trim()) {
@@ -111,9 +115,25 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   }
   const unsubscribe = store.subscribe(refresh);
   refresh();
+  function currentPoint(extent: Readonly<{ width: number; height: number }>) {
+    const snapshot = store.getSnapshot(), computation = scheduler.getSnapshot();
+    if (disposed || snapshot.history.transactionActive || !snapshot.document.expressionVisible
+      || !acceptedPoint || acceptedPoint.key !== target().key
+      || extent.width !== width || extent.height !== height
+      || computation.phase !== 'current' || computation.publication !== acceptedPoint.publication) return undefined;
+    return acceptedPoint.point;
+  }
   return {
+    canFitPoint: (extent: Readonly<{ width: number; height: number }>) => !!currentPoint(extent),
+    fitPoint(extent: Readonly<{ width: number; height: number }>) {
+      // Read through the session at execution time, never through React state.
+      const point = currentPoint(extent);
+      if (!point) return false;
+      const viewport = fitPointViewport(store.getSnapshot().document.viewport, point.coordinates, extent);
+      return store.dispatch({ type: 'set-viewport', viewport });
+    },
     resize(w: number, h: number) { width = Math.floor(w); height = Math.floor(h); refresh(); },
-    retry() { if (disposed) return; scheduler.restart(); wanted = ''; refresh(); },
+    retry() { if (disposed) return; acceptedPoint = undefined; scheduler.restart(); wanted = ''; refresh(); },
     dispose() { if (disposed) return; disposed = true; if (frame !== undefined) clock.cancel(frame); unsubscribe(); scheduler.dispose(); },
   };
 }

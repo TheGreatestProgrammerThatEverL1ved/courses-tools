@@ -3,14 +3,16 @@ import type { Limits, RealAst } from '../../math/contract.ts';
 import { createExponentProof } from '../../math/exact-exponent.ts';
 import { createRealRuntime } from '../../math/runtime.ts';
 import { symbolsIn } from '../../math/engine-adapter.ts';
-import type { CurveEnclosure, NumericalCurve, PlotViewport, SamplingRange } from './contract.ts';
+import type { DomainAnalysis, DomainInterval, DomainPiece, NumericalCurve, PlotViewport, RawCurveEnclosure, SamplingRange } from './contract.ts';
 import { ACTIVATIONS } from '../../math/activations.ts';
 
 type Range = SamplingRange;
-type Enclosure = CurveEnclosure;
+type Enclosure = RawCurveEnclosure;
+// Лише тотожне x, без алгебраїчного спрощення чи пошуку коренів.
+interface NodeEnclosure extends Enclosure { readonly parameter?: boolean }
 const unknown: Range = [-Infinity, Infinity];
 const containsZero = ([lo, hi]: Range) => lo <= 0 && hi >= 0;
-// Bounds are used only to exclude unsafe intervals, never to calculate f(x).
+// Widened Float64 estimates, not certified interval arithmetic or f(x).
 // Widen finite arithmetic bounds to avoid treating a rounded zero as a proof.
 const widen = (lo: number, hi: number): Range => Number.isFinite(lo) && Number.isFinite(hi)
   ? [lo - Math.max(Number.MIN_VALUE, Math.abs(lo) * Number.EPSILON * 8), hi + Math.max(Number.MIN_VALUE, Math.abs(hi) * Number.EPSILON * 8)] : unknown;
@@ -43,7 +45,7 @@ function powerSlope(a: Range, n: number, power: (x: number) => number): Range {
  * Every authored child participates, including WithArguments and cancelled
  * factors. Unsupported bounds stay uncertain and cannot certify a bridge.
  */
-export function createDomainCheck(ast: RealAst, check: () => void, viewport: PlotViewport, limits: Limits): NumericalCurve['enclose'] {
+export function createDomainAnalysis(ast: RealAst, check: () => void, limits: Limits): DomainAnalysis {
   let runtime: ReturnType<typeof createRealRuntime> | undefined;
   const numericExponents = new Map<RealAst, Enclosure | undefined>();
   // A constant exponent must use the same operation order/rounding and raw
@@ -67,6 +69,7 @@ export function createDomainCheck(ast: RealAst, check: () => void, viewport: Plo
     if (exponents.has(node)) return exponents.get(node);
     let exponent;
     if (symbolsIn(node).length === 0) {
+      check();
       try {
         const proof = createExponentProof(limits, performance.now() + limits.maxTimeMs);
         const rational = proof.get(node, new Map());
@@ -74,19 +77,25 @@ export function createDomainCheck(ast: RealAst, check: () => void, viewport: Plo
           <= rational.denominator * BigInt(limits.maxAbsExponent)) exponent = { value: proof.toFloat64(rational), oddDenominator: rational.denominator % 2n !== 0n,
           oddNumerator: rational.numerator % 2n !== 0n };
       } catch { /* Unproved/budget-limited bounds stay uncertain; actual points retain typed diagnostics. */ }
+      check();
     }
     exponents.set(node, exponent); return exponent;
   };
-  return (xMin, xMax) => {
-    function walk(node: RealAst): Enclosure {
+  const inspect = (interval: DomainInterval) => {
+    const { xMin, xMax, xMinClosed, xMaxClosed } = interval;
+    if (![xMin, xMax].every(Number.isFinite) || xMin > xMax
+      || typeof xMinClosed !== 'boolean' || typeof xMaxClosed !== 'boolean'
+      || (xMin === xMax && (!xMinClosed || !xMaxClosed))) throw new RangeError('Некоректний domain-інтервал.');
+    let zeroBoundary = false;
+    function walk(node: RealAst): NodeEnclosure {
       check();
       if (typeof node === 'number') return { range: [node, node], slope: [0, 0], domain: 'valid' };
-      if (typeof node === 'string') return node === 'x' ? { range: [xMin, xMax], slope: [1, 1], domain: 'valid' }
+      if (typeof node === 'string') return node === 'x' ? { range: [xMin, xMax], slope: [1, 1], domain: 'valid', parameter: true }
         : Object.hasOwn(REAL_CONSTANTS, node) ? { range: [REAL_CONSTANTS[node], REAL_CONSTANTS[node]], slope: [0, 0], domain: 'valid' }
         : { range: unknown, slope: unknown, domain: 'uncertain' };
       if (!Array.isArray(node)) { const n = Number((node as { num: string }).num); return { range: [n, n], slope: [0, 0], domain: 'valid' }; }
       const [op, ...args] = node;
-      const children = args.map((arg, i) => op === 'Power' && i === 1 ? numericExponent(arg) ?? walk(arg) : walk(arg));
+      const children: NodeEnclosure[] = args.map((arg, i) => op === 'Power' && i === 1 ? numericExponent(arg) ?? walk(arg) : walk(arg));
       let domain: Enclosure['domain'] = children.some(c => c.domain === 'invalid') ? 'invalid'
         : children.some(c => c.domain === 'uncertain') ? 'uncertain' : 'valid';
       const ranges = children.map(c => c.range), [a, b] = ranges;
@@ -123,7 +132,9 @@ export function createDomainCheck(ast: RealAst, check: () => void, viewport: Plo
           slope = product(add(da, negate(product(range, db))), inverse);
         }
       } else if (op === 'Sqrt') {
-        if (a[1] < 0) domain = 'invalid';
+        if (children[0].parameter) zeroBoundary = true;
+        // Supremum 0 на відкритій правій межі не є допустимим x=0.
+        if (a[1] < 0 || (children[0].parameter && xMax === 0 && !xMaxClosed)) domain = 'invalid';
         else if (a[0] < 0) domain = domain === 'invalid' ? domain : 'uncertain';
         else {
           range = widen(Math.sqrt(a[0]), Math.sqrt(a[1]));
@@ -172,9 +183,36 @@ export function createDomainCheck(ast: RealAst, check: () => void, viewport: Plo
         } else uncertain();
       } else domain = domain === 'invalid' ? domain : 'uncertain';
       if (domain === 'valid' && !range.every(Number.isFinite)) domain = 'uncertain';
-      return { range, slope, domain };
+      if (op === 'Divide' && children[1].parameter) zeroBoundary = true;
+      const parameter = (op === 'Delimiter' || op === 'identity') ? children[0].parameter
+        : op === 'WithArguments' ? children.at(-1)!.parameter : undefined;
+      return { range, slope, domain, parameter };
     }
-    const enclosed = walk(ast);
+    const { range, slope, domain } = walk(ast);
+    return { enclosure: { range, slope, domain }, zeroBoundary };
+  };
+  const closed = (xMin: number, xMax: number): DomainInterval => ({ xMin, xMax, xMinClosed: true, xMaxClosed: true });
+  return {
+    enclose: interval => inspect(interval).enclosure,
+    partition(xMin, xMax) {
+      const interval = closed(xMin, xMax), whole = inspect(interval);
+      if (!whole.zeroBoundary || xMin > 0 || xMax < 0 || xMin === xMax) return [{ interval, enclosure: whole.enclosure }];
+      const pieces: DomainPiece[] = [];
+      const append = (part: DomainInterval) => { pieces.push({ interval: part, enclosure: inspect(part).enclosure }); };
+      if (xMin < 0) append({ ...closed(xMin, 0), xMaxClosed: false });
+      append(closed(0, 0));
+      if (xMax > 0) append({ ...closed(0, xMax), xMinClosed: false });
+      return pieces;
+    },
+  };
+}
+
+/** Чинний render gate: лише Y-класифікація поверх спільного raw-AST ядра.
+ * Render не споживає partition і зберігає замкнені sampling-інтервали. */
+export function createDomainCheck(ast: RealAst, check: () => void, viewport: PlotViewport, limits: Limits): NumericalCurve['enclose'] {
+  const analysis = createDomainAnalysis(ast, check, limits);
+  return (xMin, xMax) => {
+    const enclosed = analysis.enclose({ xMin, xMax, xMinClosed: true, xMaxClosed: true });
     return { ...enclosed, domain: enclosed.domain === 'valid' && (enclosed.range[1] < viewport.yMin || enclosed.range[0] > viewport.yMax)
       ? 'outside' : enclosed.domain };
   };

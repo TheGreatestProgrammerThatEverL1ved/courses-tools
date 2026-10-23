@@ -26,12 +26,32 @@ export interface SampledCurve {
 }
 export interface SamplingControl { readonly cancelled?: () => boolean }
 export type SamplingRange = readonly [number, number];
-export interface CurveEnclosure {
-  readonly domain: 'valid' | 'invalid' | 'uncertain' | 'outside';
+/** Y-незалежні widened Float64 bounds; не сертифікована interval arithmetic.
+ * Нескінченна межа означає невідому оцінку, а не доказ необмеженості. */
+export interface RawCurveEnclosure {
+  readonly domain: 'valid' | 'invalid' | 'uncertain';
   readonly range: SamplingRange;
   /** Bounds on all secant slopes, including continuous corners such as ReLU.
    * Unknown/unbounded slopes must use [-Infinity, Infinity]. */
   readonly slope: SamplingRange;
+}
+export interface CurveEnclosure extends Omit<RawCurveEnclosure, 'domain'> {
+  readonly domain: RawCurveEnclosure['domain'] | 'outside';
+}
+/** Відкрита межа зберігає саму координату, без заміни на epsilon. */
+export interface DomainInterval {
+  readonly xMin: number; readonly xMax: number;
+  readonly xMinClosed: boolean; readonly xMaxClosed: boolean;
+}
+export interface DomainPiece {
+  readonly interval: DomainInterval;
+  readonly enclosure: RawCurveEnclosure;
+}
+export interface DomainAnalysis {
+  enclose(interval: DomainInterval): RawCurveEnclosure;
+  /** Повне покриття замкненого [xMin,xMax], включно з invalid/uncertain
+   * частинами. Лише підтримані raw-AST межі; не загальний domain solver. */
+  partition(xMin: number, xMax: number): readonly DomainPiece[];
 }
 /** Межа довіреного numerical kernel. Source ніколи не стає callback.
  * Використовується wrapper E2.7a та ізольованим test-only tan fixture.

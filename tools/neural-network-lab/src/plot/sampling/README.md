@@ -49,7 +49,7 @@ max(e0 + L*t, e1 - U*(h-t)) ≤ f(a+t) - chord(a+t)
 <a id="domain-analysis-e29d2b"></a>
 ## Y-незалежний domain/range E2.9d.2b
 
-**Реалізовано, очікує review.** `createDomainAnalysis(rawAst, check, limits)` у [domain.ts](domain.ts) працює з перевіреним розгорнутим AST та захопленими real-лімітами [E2.7a](../../calculator/README.md#explicit-curve-e27a). Y, screen extent, padding і критерій точності не є аргументами. Це спільне ядро чинного render gate, без другого AST-тлумача чи окремого обходу для пошуку меж.
+**Зовнішнє review пройдено для `cf48799` за повідомленням користувача.** `createDomainAnalysis(rawAst, check, limits)` у [domain.ts](domain.ts) працює з перевіреним розгорнутим AST та захопленими real-лімітами [E2.7a](../../calculator/README.md#explicit-curve-e27a). Y, screen extent, padding і критерій точності не є аргументами. Це спільне ядро чинного render gate, без другого AST-тлумача чи окремого обходу для пошуку меж.
 
 ```ts
 const domain = createDomainAnalysis(prepared.rawAst, check, prepared.limits);
@@ -71,6 +71,54 @@ const pieces = domain.partition(-2, 2); // DomainPiece[]: { interval, enclosure 
 `createDomainCheck(ast, check, viewport, limits)(a,b)` залишився чинною обгорткою: запитує в ядра замкнений `[a,b]` і лише перетворює valid на outside за Y. Range/slope не змінюються; render/sampler не використовує нове partition. Незмінні numerical/exact Power-гілки, кеші показників, real-бюджети й перевірки deadline; callback-відмова поширюється назовні також між частинами та після точного доказу. Primitive не створює власного meter або deadline: їх контролює caller, як у sampler. Адаптивний estimator, fit-черга, viewport-кандидат і UI до цього API не входять.
 
 Незалежні [перевірки](../../../test/unit/domain-analysis.test.ts) охоплюють ручні range й січні нахили, Y/outside, повноту та відкритість покриття включно з subnormal сусідами 0, endpoints/empty, poles/holes, WithArguments, lexical/exact Power, невідомі bounds/overflow і caller deadline. Чинні [sampling-регресії](../../../test/unit/explicit-sampling.test.ts) додатково перевіряють приховані sigmoid/ReLU-піки, геометрію й незмінні бюджети.
+<a id="curve-bounds-e29d2c"></a>
+## Estimator Y-bounds E2.9d.2c
+
+**Реалізовано, очікує review.** [bounds.ts](bounds.ts) експортує `estimateExplicitCurveBounds(prepared, interval, accuracy, budget?, control?)`. `prepared` — immutable snapshot E2.7a; parsing/preparation тут немає. Один `createDomainAnalysis` і один calculator runtime обслуговують весь виклик. Старий Y, полілінія, screen extent, padding та UI не є аргументами.
+
+```ts
+import { estimateExplicitCurveBounds } from './bounds.ts';
+
+const result = await estimateExplicitCurveBounds(prepared, { xMin: -2, xMax: 2 }, {
+  absoluteTolerance: 1e-22, relativeTolerance: 1e-4,
+});
+if (result.status === 'estimated') {
+  // bounds: outer [L,U]; sampleBounds: min/max проб [l,u]
+  // residuals: [l-L,U-u]; tolerance: a + r*(u-l)
+}
+```
+
+Інтервал — замкнений I з двома скінченними endpoints `xMin < xMax`; нульовий span відхиляється. Навіть якщо різниця endpoints overflow, midpoint обчислюється без overflow. `accuracy` обов'язкова: скінченні `absoluteTolerance=a ≥ 0`, `0 ≤ relativeTolerance=r < 1`, принаймні один додатний. Некоректні interval/accuracy/budget дають `RangeError`. Параметри копіюються до першого task yield; typed prepared snapshot, як у sampler, передається вже підготовленим, не є новою wire-схемою.
+
+Для успіху кожна частина I встановлена invalid або valid зі скінченним range. `[L,U]` — об'єднання range всіх valid частин; `[l,u]` — min/max усіх скінченних проб того самого E2.7a point runtime. Обов'язкові `L ≤ l ≤ u ≤ U` та обидві перевірки:
+
+```text
+δ = a + r * (u-l)
+0 ≤ l-L ≤ δ
+0 ≤ U-u ≤ δ
+```
+
+Формула використовує Float64-порядок вище без floor масштабу 1, pixel span або старого Y. Нескінченний/NaN `δ` дає `unresolved/nonfinite-arithmetic`; нескінченні залишки не проходять успіх. Нульовий span проб дає δ=a; relative-only конфігурація для такої кривої може не завершитися через widened округлення. Надто малий додатний добуток може округлитися до 0: допуск не збільшується мовчки. Проби поза outer bounds дають `unresolved/inconsistent-bounds`. Наприклад, `1e-12*(x-0.11)^2` на `[-2,2]` має range `[0,4.4521e-12]`; при `a=1e-22, r=1e-4` початкових проб недостатньо, estimator уточнює off-grid мінімум. Це математичні параметри виклику, без прийняття продуктових padding/minimum-span правил.
+
+Перший `partition` викликається лише на початковому замкненому I. Подальший поділ при внутрішньому m створює ліву частину з включеним m і праву з виключеним m; зовнішні прапорці успадковуються. Обидві частини проходять `enclose`, без повторного `partition` відкритого інтервалу. Ізольована допустима точка 0 семплюється окремо. Проби беруться на включених endpoints та строго внутрішньому midpoint; відкритий endpoint не підставляється навіть при злитті midpoint через округлення.
+
+Спочатку уточнюється ліва з uncertain-частин, інакше — частина з найбільшим `max(l−rangeMin, rangeMax−u)`; рівність вирішується за зростанням x. Усі valid частини беруть участь незалежно від того, де був Y. Проби не замінюють outer bounds: збіг проб із нулем не приховує peak. Невідомі частини, полюс, removable hole або відсутність представимого midpoint не доводять empty. Дочірні записи замінюють батьківський атомарно, тож зупинка між проходами залишає повне покриття батьком.
+
+| Outcome | Дані й умови |
+| --- | --- |
+| `estimated` | Повне встановлене покриття, хоча б одна допустима проба, скінченні bounds/sampleBounds/residuals/tolerance та виконаний критерій. |
+| `empty-domain` | Усі частини встановлено invalid, включно з endpoints. Відсутність проб сама по собі не достатня. |
+| `unresolved` | `resolution`, `nonfinite-arithmetic`, `inconsistent-bounds` або `point-runtime`; за наявності — початкова typed diagnostic. |
+| `budget-exhausted` | `evaluations`, `vertices`, `depth`, `time`, `intervals` або `point-budget` (із typed real diagnostic). |
+| `cancelled` | Cooperative cancel; дані лише діагностичні. |
+
+Усі outcomes містять `interval`, `accuracy`, `coverage: DomainPiece[]`, `coverageComplete`, допустимі `probes: [x,y][]` та `stats`. `coverage` завжди топологічно повне, впорядковане, неперетинне й зберігає uncertain. `coverageComplete` означає встановлені domain/скінченні bounds, але ще не виконану точність або завершення всіх проб; budget/cancel можуть мати true. Лише `estimated` має фінальні `bounds`; частковий результат не маскується під успіх. Дані plain/cloneable, readonly для споживача; окремого wire guard тут немає.
+
+Один meter виклику використовує незмінні верхні [SAMPLING_LIMITS](contract.ts); можна лише зменшувати ліміти. `maxEvaluations` рахує всі нові point-спроби, кеш спільний для всіх частин. `maxIntervals` тут обмежує **всі фактичні AST enclosure-проходи**, також початковий whole і частини `partition`; разом із captured real AST/operation/proof limits це обмежує обхід, без окремої необмеженої роботи. Callback `check(work?)` domain API з E2.9d.2c додатково отримує `'enclosure'` на початку кожного проходу, а без аргументу — AST/proof checks; старі callbacks без аргументів сумісні. `maxDepth` спільний (початкові partition-частини depth 0). `maxVertices` обмежує суму збережених leaf-записів покриття та кешованих point-спроб, включно з невдалими; перед поділом резервується додатковий leaf. Фіксовані scratch-дані одного поділу/partition (до трьох частин), AST-кеші та метадані мають окрему сталу/захоплену real-межу; масиви результату посилаються на ті самі записи.
+
+`stats` містить evaluations, enclosures, astChecks (виклики AST/proof check), records (пікові зарезервовані leaf+probe записи), depth, yields та elapsedMs. Є один deadline від початку виклику, з перевіркою в кожному вузлі та навколо point runtime. Він не охоплює попередню підготовку caller'ом; її спільний deadline із запитом належить майбутній E2.9d.2f. Реальний `setTimeout` task yield є перед роботою й між порціями за `maxChunkMs` або `maxChunkEvaluations` (для estimator також AST checks і кроки огляду покриття). Поріг перевіряється між атомарними bounded викликами: один синхронний point/enclose/partition не переривається timer-повідомленням. Cooperative cancel перевіряється в проходах та після yields; hard terminate/watchdog і Worker не додаються. За невичерпаних бюджетів математичний результат, покриття, проби й лічильники роботи детерміновані; elapsedMs/yields залежать також від часу виконання.
+
+[11 груп тестів](../../../test/unit/curve-bounds.test.ts) перевіряють незалежні range/extrema, tiny relative refinement, endpoints/open boundaries, повноту всіх outcomes, no-midpoint, holes/poles/unknown, бюджети включно з AST deadline, task cancel після початку роботи, відсутність parsing, завершений повтор без старого Y та lexical/exact/numerical Power. Наявні sigmoid/ReLU fixtures використовують зовнішній tanh/parabola oracle на extrema й плечах. Це widened Float64-оцінки без сертифікованого направленого округлення та глобального solver; не гарантія успіху для довільної формули. Продуктовий sampler/renderer не перемикаються на estimator. Viewport-кандидат, padding/no-op, fit-протокол/черга, store/history/session та UI лишаються E2.9d.2d–i.
 ## Статуси та дані
 
 | Поле | Контракт |

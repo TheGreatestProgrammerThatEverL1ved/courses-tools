@@ -45,7 +45,7 @@ function powerSlope(a: Range, n: number, power: (x: number) => number): Range {
  * Every authored child participates, including WithArguments and cancelled
  * factors. Unsupported bounds stay uncertain and cannot certify a bridge.
  */
-export function createDomainAnalysis(ast: RealAst, check: () => void, limits: Limits): DomainAnalysis {
+export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') => void, limits: Limits): DomainAnalysis {
   let runtime: ReturnType<typeof createRealRuntime> | undefined;
   const numericExponents = new Map<RealAst, Enclosure | undefined>();
   // A constant exponent must use the same operation order/rounding and raw
@@ -86,6 +86,8 @@ export function createDomainAnalysis(ast: RealAst, check: () => void, limits: Li
     if (![xMin, xMax].every(Number.isFinite) || xMin > xMax
       || typeof xMinClosed !== 'boolean' || typeof xMaxClosed !== 'boolean'
       || (xMin === xMax && (!xMinClosed || !xMaxClosed))) throw new RangeError('Некоректний domain-інтервал.');
+    // Caller can meter every actual AST pass, including partition's parts.
+    check('enclosure');
     let zeroBoundary = false;
     function walk(node: RealAst): NodeEnclosure {
       check();

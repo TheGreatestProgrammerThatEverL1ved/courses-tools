@@ -306,6 +306,9 @@ test('E2.7c: продуктовий renderer, числові координат�
         await page.setViewportSize({ width, height }); await page.waitForFunction(plotLayoutReady, { width, height, desktop, kind });
         for (const theme of ['light', 'dark']) {
           await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+          // Theme/previous visibility toggles may deliver a pending resize.
+          // Require the current accepted geometry before inspecting hidden items.
+          await page.waitForFunction(plotLayoutReady, { width, height, desktop, kind });
           const baseline = await plotSnapshot(page);
           assert.equal(baseline.snapshot.document.expressionVisible, false);
           const items = kind === 'curve' ? baseline.stats.curves : baseline.stats.points;

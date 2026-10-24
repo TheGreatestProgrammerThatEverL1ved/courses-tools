@@ -38,11 +38,13 @@ const frameClock: FrameClock = { request: cb => requestAnimationFrame(cb), cance
 export function createPlotSession(store: DocumentStore, scheduler: Scheduler, display: (state: PlotDisplay) => void,
   clock = frameClock, fitOptions?: CurveFitSessionOptions) {
   let width = 0, height = 0, wanted = '', frame: number | undefined, disposed = false;
+  let refreshGeneration = 0;
   let lastDisplay: PlotDisplay | undefined;
   let acceptedPoint: { key: string; publication: ComputationPublication; point: NumericPoint } | undefined;
   let acceptedCurve: { key: string; publication: ComputationPublication } | undefined;
   const curveFit = createCurveFitCommand(store, currentCurve, fitOptions?.createFitScheduler);
   function show(next: Omit<PlotDisplay, 'style' | 'pointStyle' | 'visible' | 'pointLabel' | 'curveLabel'>) {
+    if (disposed) return;
     const { document } = store.getSnapshot();
     lastDisplay = { ...next, style: document.curveStyle, pointStyle: document.pointStyle, visible: document.expressionVisible, pointLabel: document.pointLabel, curveLabel: document.curveLabel };
     display(lastDisplay);
@@ -92,7 +94,9 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   }
   function refresh() {
     if (disposed) return;
+    const previous = refreshGeneration;
     curveFit.revalidate();
+    if (disposed || previous !== refreshGeneration) return;
     const current = target();
     if (wanted === current.key) {
       // Reuse only the currently displayed state, including waiting/error.
@@ -104,6 +108,8 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
         || lastDisplay.visible !== store.getSnapshot().document.expressionVisible)) show(lastDisplay);
       return;
     }
+    const generation = ++refreshGeneration;
+    const live = () => !disposed && generation === refreshGeneration;
     wanted = current.key;
     acceptedPoint = undefined;
     acceptedCurve = undefined;
@@ -111,13 +117,13 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     frame = undefined;
     if (!current.source.trim()) {
       scheduler.cancel();
-      show({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', viewport: isViewport(current.viewport) ? current.viewport : undefined });
+      if (live()) show({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', viewport: isViewport(current.viewport) ? current.viewport : undefined });
     } else if (!isViewport(current.viewport)) {
       scheduler.cancel();
-      show({ phase: 'error', message: width && height ? 'Область графіка або розмір панелі поза допустимими межами.' : 'Очікування розміру панелі.' });
+      if (live()) show({ phase: 'error', message: width && height ? 'Область графіка або розмір панелі поза допустимими межами.' : 'Очікування розміру панелі.' });
     } else {
       show({ phase: 'waiting', message: 'Обчислення графіка…', viewport: current.viewport });
-      frame = clock.request(submit);
+      if (live()) frame = clock.request(submit);
     }
   }
   function currentCurve() {
@@ -159,7 +165,16 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       return store.dispatch({ type: 'set-viewport', viewport });
     },
     resize(w: number, h: number) { width = Math.floor(w); height = Math.floor(h); refresh(); },
-    retry() { if (disposed) return; curveFit.restart(); acceptedPoint = undefined; acceptedCurve = undefined; scheduler.restart(); wanted = ''; refresh(); },
+    retry() {
+      if (disposed) return;
+      const generation = ++refreshGeneration;
+      curveFit.restart();
+      if (disposed || generation !== refreshGeneration) return;
+      acceptedPoint = undefined; acceptedCurve = undefined;
+      scheduler.restart();
+      if (disposed || generation !== refreshGeneration) return;
+      wanted = ''; refresh();
+    },
     dispose() { if (disposed) return; disposed = true; curveFit.dispose(); if (frame !== undefined) clock.cancel(frame); unsubscribe(); unsubscribeScheduler(); scheduler.dispose(); },
   };
 }

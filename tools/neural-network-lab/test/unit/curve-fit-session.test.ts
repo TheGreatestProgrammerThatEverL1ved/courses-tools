@@ -24,8 +24,9 @@ function setup(t: { after(fn: () => void): void }, source = '2x+1', viewport = f
     entities: [createNumericEntity({ kind: 'parameter', label: 'a', value: 1 }), createNumericEntity({ kind: 'input', label: 'b', value: 2 })] });
   const workers: Worker[] = [], fits: Worker[] = [], frames = new Map<number, () => void>(), displays: PlotDisplay[] = [];
   let extent = { width: 800, height: 600 }, sequence = 0;
+  let onDisplay: (() => void) | undefined;
   const scheduler = createComputationScheduler({ createWorker: () => { const w = new Worker(); workers.push(w); return w; }, maxAutomaticRestarts: 0 });
-  const session = createPlotSession(store, scheduler, d => displays.push(d), {
+  const session = createPlotSession(store, scheduler, d => { displays.push(d); onDisplay?.(); }, {
     request(fn) { frames.set(++sequence, fn); return sequence; }, cancel(id) { frames.delete(id); },
   }, { readExtent: () => extent, createFitScheduler: () => createFitScheduler({
     createWorker: () => { const w = new Worker(); fits.push(w); return w; }, maxAutomaticRestarts: 0,
@@ -49,7 +50,7 @@ function setup(t: { after(fn: () => void): void }, source = '2x+1', viewport = f
     } };
   }
   return { store, session, scheduler, workers, fits, frames, displays, render, start,
-    extent: (v: typeof extent) => { extent = v; }, flush };
+    extent: (v: typeof extent) => { extent = v; }, flush, watchDisplay: (fn?: () => void) => { onDisplay = fn; } };
 }
 
 test('g: незалежний Y-only fit, authoritative capture, одна команда/revision/history, точні undo/redo і source', async t => {
@@ -224,4 +225,102 @@ test('g: partial render проходить незалежний bounds; рівн
   const { singleton: _, ...numeric } = (await fitEvaluator(job.request.snapshot, () => false))!;
   job.w.reply({ ...job.request, type: 'fit-result', ...numeric });
   assert.equal((await job.promise).status, 'failed'); assert.equal(constant.store.getSnapshot(), before);
+});
+
+test('g refinement: dispose зі store-слухача під час commit термінальний після execute', async t => {
+  const h = setup(t); await h.render(); const before = h.store.getSnapshot(), job = h.start();
+  let disposedState: ReturnType<typeof h.session.getCurveFitSnapshot> | undefined;
+  h.store.subscribe(() => { h.session.dispose(); disposedState = h.session.getCurveFitSnapshot(); });
+  const { done, response } = await job.finish();
+  assert.equal(done.status, 'applied'); // The completed atomic commit keeps its own completion.
+  assert.equal(disposedState?.status, 'disposed');
+  assert.strictEqual(h.session.getCurveFitSnapshot(), disposedState);
+  const after = h.store.getSnapshot();
+  assert.deepEqual(after.history, { undoDepth: before.history.undoDepth + 1, redoDepth: 0, transactionActive: false });
+  assert.deepEqual(after.versions, { ...before.versions, viewportRevision: before.versions.viewportRevision + 1 });
+  assert.ok(Math.abs(after.document.viewport.yMin + 3.4) < 1e-12);
+  assert.ok(Math.abs(after.document.viewport.yMax - 5.4) < 1e-12);
+  assert.equal(h.frames.size, 0); assert.ok([...h.workers, ...h.fits].every(w => w.terminated));
+  job.w.reply(response); await Promise.resolve();
+  assert.strictEqual(h.session.getCurveFitSnapshot(), disposedState); assert.strictEqual(h.store.getSnapshot(), after);
+});
+
+test('g refinement: dispose з cancelled notification зупиняє старий refresh до display/rAF', async t => {
+  const h = setup(t); await h.render(); const job = h.start();
+  let displaysAtDispose = -1, requestsAtDispose = -1;
+  h.session.subscribeCurveFit(() => {
+    if (h.session.getCurveFitSnapshot().status !== 'cancelled') return;
+    h.session.dispose(); displaysAtDispose = h.displays.length;
+    requestsAtDispose = [...h.workers, ...h.fits].reduce((sum, w) => sum + w.requests.length, 0);
+  });
+  h.store.setExpressionSource('x^2');
+  assert.equal(h.session.getCurveFitSnapshot().status, 'disposed');
+  t.diagnostic(`after disposal: extra displays=${h.displays.length - displaysAtDispose}, frames=${h.frames.size}`);
+  assert.equal(h.displays.length, displaysAtDispose);
+  assert.equal(h.frames.size, 0);
+  const after = h.store.getSnapshot(); assert.equal((await job.finish()).done.status, 'cancelled');
+  h.session.retry(); h.session.resize(801, 600); h.store.setExpressionSource('3'); h.flush(); await Promise.resolve();
+  assert.equal(h.displays.length, displaysAtDispose); assert.equal(h.frames.size, 0);
+  assert.equal([...h.workers, ...h.fits].reduce((sum, w) => sum + w.requests.length, 0), requestsAtDispose);
+  assert.ok([...h.workers, ...h.fits].every(w => w.terminated));
+  assert.deepEqual(h.store.getSnapshot().document.viewport, after.document.viewport);
+  assert.deepEqual(h.store.getSnapshot().history, after.history);
+});
+
+
+test('g refinement: retry зі store-слухача commit зберігає новіший idle, completion та одну history-зміну', async t => {
+  const h = setup(t); await h.render(); const before = h.store.getSnapshot(), job = h.start();
+  let retriedState: ReturnType<typeof h.session.getCurveFitSnapshot> | undefined;
+  const unsubscribe = h.store.subscribe(() => { h.session.retry(); retriedState = h.session.getCurveFitSnapshot(); });
+  assert.equal((await job.finish()).done.status, 'applied'); unsubscribe();
+  assert.equal(retriedState?.status, 'idle'); assert.strictEqual(h.session.getCurveFitSnapshot(), retriedState);
+  const after = h.store.getSnapshot();
+  assert.deepEqual(after.history, { undoDepth: before.history.undoDepth + 1, redoDepth: 0, transactionActive: false });
+  assert.deepEqual(after.versions, { ...before.versions, viewportRevision: before.versions.viewportRevision + 1 });
+  assert.equal(h.frames.size, 1); await h.render(); assert.equal(h.session.canFitCurve(), true);
+});
+
+test('g refinement: nested retry notification не доставляє наступному listener старий перехід повторно', async t => {
+  const h = setup(t); await h.render(); const job = h.start();
+  const observed: ReturnType<typeof h.session.getCurveFitSnapshot>[] = [];
+  h.session.subscribeCurveFit(() => { if (h.session.getCurveFitSnapshot().status === 'cancelled') h.session.retry(); });
+  h.session.subscribeCurveFit(() => observed.push(h.session.getCurveFitSnapshot()));
+  h.session.cancelCurveFit(); assert.equal((await job.promise).status, 'cancelled');
+  assert.deepEqual(observed.map(s => s.status), ['idle']);
+  assert.strictEqual(observed[0], h.session.getCurveFitSnapshot()); assert.equal(h.frames.size, 1);
+});
+
+test('g refinement: dispose з cancelled під час retry не залишає нових display/frame/Worker', async t => {
+  const h = setup(t); await h.render(); const job = h.start();
+  const before = h.store.getSnapshot(), displays = h.displays.length;
+  h.session.subscribeCurveFit(() => { if (h.session.getCurveFitSnapshot().status === 'cancelled') h.session.dispose(); });
+  h.session.retry();
+  assert.equal((await job.finish()).done.status, 'cancelled');
+  assert.equal(h.session.getCurveFitSnapshot().status, 'disposed'); assert.equal(h.frames.size, 0);
+  assert.equal(h.displays.length, displays); assert.strictEqual(h.store.getSnapshot(), before);
+  assert.ok([...h.workers, ...h.fits].every(w => w.terminated));
+});
+
+for (const action of ['dispose', 'retry'] as const) test(`g refinement: ${action} з display callback не залишає rAF старого refresh`, async t => {
+  const h = setup(t); await h.render();
+  h.watchDisplay(() => { h.watchDisplay(); h.session[action](); });
+  h.store.setExpressionSource('x^2');
+  assert.equal(h.frames.size, action === 'dispose' ? 0 : 1);
+  if (action === 'dispose') {
+    const displays = h.displays.length, requests = h.workers[0].requests.length;
+    h.flush(); h.session.retry(); h.store.setExpressionSource('3');
+    assert.equal(h.displays.length, displays); assert.equal(h.workers[0].requests.length, requests);
+    assert.equal(h.session.getCurveFitSnapshot().status, 'disposed');
+  } else { await h.render(); assert.equal(h.session.canFitCurve(), true); }
+});
+
+test('g refinement: незмінний target у reentrant style notification не губить запланований render', async t => {
+  const h = setup(t); await h.render();
+  h.watchDisplay(() => {
+    h.watchDisplay();
+    h.store.dispatch({ type: 'set-point-label', label: { text: 'keep', visible: true } });
+  });
+  h.extent({ width: 801, height: 600 }); h.session.resize(801, 600);
+  assert.equal(h.frames.size, 1); await h.render(); assert.equal(h.session.canFitCurve(), true);
+  assert.equal(h.store.getSnapshot().document.pointLabel.text, 'keep');
 });

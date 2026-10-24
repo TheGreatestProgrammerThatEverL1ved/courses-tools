@@ -34,13 +34,18 @@ export function createCurveFitCommand(store: DocumentStore, getTarget: () => Cur
   let pending: { intentId: string; target: CurveFitTarget } | undefined;
   let state: CurveFitState = Object.freeze({ status: 'idle' });
   const listeners = new Set<() => void>();
-  function publish(next: CurveFitState): CurveFitState {
-    state = freezeWire(next);
+  function publish(next: CurveFitState, expected = state): CurveFitState {
+    const completion = freezeWire(next);
+    // A completed operation may retain its outcome without replacing a newer
+    // lifecycle state established synchronously by an observer.
+    if (state !== expected || (disposed && next.status !== 'disposed')) return completion;
+    state = completion;
     for (const listener of [...listeners]) {
+      if (state !== completion) break;
       if (!listeners.has(listener)) continue;
       try { listener(); } catch { /* Observers cannot interrupt cancellation or commit. */ }
     }
-    return next;
+    return completion;
   }
   function matches(target: CurveFitTarget) {
     const current = getTarget();
@@ -50,9 +55,11 @@ export function createCurveFitCommand(store: DocumentStore, getTarget: () => Cur
     const old = pending;
     pending = undefined; // Fence intent before synchronous scheduler notifications.
     if (old) {
+      const previous = state;
       lane?.cancel();
-      publish({ status: 'cancelled', intentId: old.intentId });
+      return publish({ status: 'cancelled', intentId: old.intentId }, previous);
     }
+    return state;
   }
   function revalidate() { if (pending && !matches(pending.target)) cancel(); }
   return {
@@ -103,10 +110,16 @@ export function createCurveFitCommand(store: DocumentStore, getTarget: () => Cur
       if (!candidate || candidate.status === 'numeric-failure' || candidate.status === 'not-estimated')
         return publish({ status: 'failed', intentId, reason: candidate?.status === 'numeric-failure' ? candidate.reason : 'invalid-estimate' });
       if (candidate.status === 'no-op') return publish({ status: 'no-op', intentId });
+      const beforeCommit = state;
       const changed = store.dispatch({ type: 'set-viewport', viewport: candidate.viewport });
-      return publish({ status: changed ? 'applied' : 'no-op', intentId });
+      return publish({ status: changed ? 'applied' : 'no-op', intentId }, beforeCommit);
     },
-    restart() { cancel(); lane?.restart(); if (!disposed) publish({ status: 'idle' }); },
+    restart() {
+      if (disposed) return;
+      const cancelled = cancel();
+      if (disposed || state !== cancelled) return;
+      lane?.restart(); publish({ status: 'idle' }, cancelled);
+    },
     dispose() {
       if (disposed) return;
       disposed = true; pending = undefined; lane?.dispose();

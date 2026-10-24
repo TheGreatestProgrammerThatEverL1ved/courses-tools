@@ -62,6 +62,14 @@ const api = {
   start(options: CurveFitOptions) { completions.push(session.fitCurve(options)); return completions.length - 1; },
   complete: (id: number) => completions[id],
   state: () => session.getCurveFitSnapshot(), snapshot: () => store.getSnapshot(), publication: () => scheduler.getSnapshot(),
+  disposeOn(event: 'commit' | 'cancelled') {
+    const currentSession = session;
+    const dispose = () => { observer?.disconnect(); currentSession.dispose(); };
+    if (event === 'commit') {
+      const revision = store.getSnapshot().versions.viewportRevision;
+      store.subscribe(s => { if (s.versions.viewportRevision !== revision) dispose(); });
+    } else currentSession.subscribeCurveFit(() => { if (currentSession.getCurveFitSnapshot().status === 'cancelled') dispose(); });
+  },
   canFit: () => session.canFitCurve(), point: () => session.canFitPoint(extent()),
   source: (source: string) => store.setExpressionSource(source),
   release: () => release?.(), duplicate: () => duplicate?.(),

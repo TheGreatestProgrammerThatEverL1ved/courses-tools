@@ -166,4 +166,37 @@ test('g: справжні store/session/fit Worker, execution-time fences та a
     await page.waitForFunction(() => window.__curveFit.point());
     assert.equal(await page.evaluate(() => window.__curveFit.canFit()), false);
   });
+  await t.test('refinement: reentrant dispose у commit зберігає applied completion та terminal disposed', async t => {
+    const page = await open(t); await create(page);
+    const before = await snapshot(page);
+    await page.evaluate(() => window.__curveFit.disposeOn('commit'));
+    assert.equal((await complete(page, await start(page))).status, 'applied'); await workersGone(page);
+    const after = await snapshot(page);
+    assert.deepEqual(await page.evaluate(() => window.__curveFit.state()), { status: 'disposed' });
+    assert.deepEqual(after.history, { undoDepth: 1, redoDepth: 0, transactionActive: false });
+    assert.deepEqual(after.versions, { ...before.versions, viewportRevision: 1 });
+    assert.ok(Math.abs(after.document.viewport.yMin + 3.4) < 1e-12);
+    assert.ok(Math.abs(after.document.viewport.yMax - 5.4) < 1e-12);
+    const displays = await page.evaluate(() => window.__curveFit.displays.length);
+    await page.evaluate(() => { window.__curveFit.duplicate(); window.__curveFit.action('retry'); });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await page.evaluate(() => window.__curveFit.displays.length), displays);
+    assert.deepEqual(await page.evaluate(() => window.__curveFit.state()), { status: 'disposed' });
+    assert.deepEqual(await snapshot(page), after);
+  });
+  await t.test('refinement: cancelled listener dispose не відновлює display або Worker після source change', async t => {
+    const page = await open(t); await create(page, '2x+1', undefined, true); const id = await start(page);
+    await page.waitForFunction(() => window.__curveFit.records.at(-1).results.length === 1);
+    const before = await snapshot(page), displays = await page.evaluate(() => window.__curveFit.displays.length);
+    await page.evaluate(() => { window.__curveFit.disposeOn('cancelled'); window.__curveFit.source('x^2'); });
+    assert.equal((await complete(page, id)).status, 'cancelled'); await workersGone(page);
+    await page.evaluate(() => { window.__curveFit.release(); window.__curveFit.duplicate(); window.__curveFit.action('retry'); });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.deepEqual(await page.evaluate(() => window.__curveFit.state()), { status: 'disposed' });
+    assert.equal(await page.evaluate(() => window.__curveFit.displays.length), displays);
+    const after = await snapshot(page); assert.deepEqual(after.history, before.history);
+    assert.deepEqual(after.document, { ...before.document, expressionSource: 'x^2' });
+    await workersGone(page);
+  });
+
 });

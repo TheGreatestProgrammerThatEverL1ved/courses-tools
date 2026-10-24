@@ -11,6 +11,8 @@ import { sameCurveStyle } from './styles.ts';
 import type { CurveStyle } from './styles.ts';
 import { samePointLabel } from './point-label.ts';
 import type { PointLabel } from './point-label.ts';
+import { createCurveFitCommand } from './curve-fit-command.ts';
+import type { CurveFitSessionOptions } from './curve-fit-command.ts';
 import { fitPointViewport } from './viewport.ts';
 
 export const EDITOR_CURVE_ID = 'editor-expression';
@@ -34,10 +36,12 @@ const frameClock: FrameClock = { request: cb => requestAnimationFrame(cb), cance
  * not a mathematical viewport change or an undo action. Fence immediately on
  * input changes, before the next coalesced submit can reach the scheduler. */
 export function createPlotSession(store: DocumentStore, scheduler: Scheduler, display: (state: PlotDisplay) => void,
-  clock = frameClock) {
+  clock = frameClock, fitOptions?: CurveFitSessionOptions) {
   let width = 0, height = 0, wanted = '', frame: number | undefined, disposed = false;
   let lastDisplay: PlotDisplay | undefined;
   let acceptedPoint: { key: string; publication: ComputationPublication; point: NumericPoint } | undefined;
+  let acceptedCurve: { key: string; publication: ComputationPublication } | undefined;
+  const curveFit = createCurveFitCommand(store, currentCurve, fitOptions?.createFitScheduler);
   function show(next: Omit<PlotDisplay, 'style' | 'pointStyle' | 'visible' | 'pointLabel' | 'curveLabel'>) {
     const { document } = store.getSnapshot();
     lastDisplay = { ...next, style: document.curveStyle, pointStyle: document.pointStyle, visible: document.expressionVisible, pointLabel: document.pointLabel, curveLabel: document.curveLabel };
@@ -66,6 +70,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
         message: visible ? 'Точку побудовано.' : 'Точка поза видимою областю.' });
       return;
     }
+    acceptedCurve = { key, publication };
     const partial = value.status !== 'sampled';
     const domain = !value.segments.length && value.gaps.some(g => g.reason === 'domain');
     show({ phase: partial ? 'partial' : domain ? 'domain' : 'ready', viewport: current.viewport, curve: value,
@@ -87,6 +92,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   }
   function refresh() {
     if (disposed) return;
+    curveFit.revalidate();
     const current = target();
     if (wanted === current.key) {
       // Reuse only the currently displayed state, including waiting/error.
@@ -100,6 +106,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     }
     wanted = current.key;
     acceptedPoint = undefined;
+    acceptedCurve = undefined;
     if (frame !== undefined) clock.cancel(frame);
     frame = undefined;
     if (!current.source.trim()) {
@@ -113,6 +120,20 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       frame = clock.request(submit);
     }
   }
+  function currentCurve() {
+    if (!fitOptions) return undefined;
+    const current = target(), snapshot = store.getSnapshot(), computation = scheduler.getSnapshot();
+    const extent = fitOptions.readExtent();
+    if (disposed || snapshot.history.transactionActive || !snapshot.document.expressionVisible
+      || !acceptedCurve || acceptedCurve.key !== current.key || !isViewport(current.viewport)
+      || extent.width !== width || extent.height !== height
+      || computation.phase !== 'current' || computation.publication !== acceptedCurve.publication) return undefined;
+    return { key: current.key, publication: acceptedCurve.publication, versions: current.versions,
+      snapshot: { curve: { id: EDITOR_CURVE_ID, source: current.source }, rows: [],
+        viewport: { ...snapshot.document.viewport }, extent: { width, height },
+        interval: { xMin: current.viewport.xMin, xMax: current.viewport.xMax } } };
+  }
+  const unsubscribeScheduler = scheduler.subscribe(curveFit.revalidate);
   const unsubscribe = store.subscribe(refresh);
   refresh();
   function currentPoint(extent: Readonly<{ width: number; height: number }>) {
@@ -124,6 +145,11 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     return acceptedPoint.point;
   }
   return {
+    canFitCurve: curveFit.canFit,
+    fitCurve: curveFit.execute,
+    getCurveFitSnapshot: curveFit.getSnapshot,
+    subscribeCurveFit: curveFit.subscribe,
+    cancelCurveFit: curveFit.cancel,
     canFitPoint: (extent: Readonly<{ width: number; height: number }>) => !!currentPoint(extent),
     fitPoint(extent: Readonly<{ width: number; height: number }>) {
       // Read through the session at execution time, never through React state.
@@ -133,7 +159,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       return store.dispatch({ type: 'set-viewport', viewport });
     },
     resize(w: number, h: number) { width = Math.floor(w); height = Math.floor(h); refresh(); },
-    retry() { if (disposed) return; acceptedPoint = undefined; scheduler.restart(); wanted = ''; refresh(); },
-    dispose() { if (disposed) return; disposed = true; if (frame !== undefined) clock.cancel(frame); unsubscribe(); scheduler.dispose(); },
+    retry() { if (disposed) return; curveFit.restart(); acceptedPoint = undefined; acceptedCurve = undefined; scheduler.restart(); wanted = ''; refresh(); },
+    dispose() { if (disposed) return; disposed = true; curveFit.dispose(); if (frame !== undefined) clock.cancel(frame); unsubscribe(); unsubscribeScheduler(); scheduler.dispose(); },
   };
 }

@@ -170,7 +170,7 @@ Endpoint синхронно фіксує власну deep-frozen structured clo
 <a id="fit-scheduler-e29d2f2"></a>
 ## Fit scheduler E2.9d.2f.2
 
-[fit-scheduler.ts](fit-scheduler.ts) додає незалежний від React `createFitScheduler(options?)` навколо готового f.1. Один scheduler створює Worker ліниво, тримає один active та один latest pending. Немає зв'язку з interactive publications, meter, plot session, store/history або UI; два scheduler можуть працювати одночасно з окремими snapshot і бюджетами. Продуктовий UI fit-чергу ще не створює.
+[fit-scheduler.ts](fit-scheduler.ts) додає незалежний від React `createFitScheduler(options?)` навколо готового f.1. Один scheduler створює Worker ліниво, тримає один active та один latest pending. Немає зв'язку з interactive publications, meter, plot session, store/history або UI; два scheduler можуть працювати одночасно з окремими snapshot і бюджетами. Session g володіє scheduler і створює його за першою валідною командою; [session ownership](../plot/README.md#session-команда-curve-fit-e29d2g). Нового UI-запуску ще немає. Зовнішнє review f.2 пройдено для `2884cb8` за повідомленням користувача; незалежні 4 серверні + 301 unit/integration, build, 136/136 browser та додаткові lifecycle-послідовності без блокерів.
 
 ```ts
 import { createFitScheduler } from './fit-scheduler.ts';

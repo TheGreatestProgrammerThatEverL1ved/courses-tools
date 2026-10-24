@@ -29,7 +29,7 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
     const current = createPlotSession(store, createComputationScheduler(), next => {
       renderer.render(next.point ?? next.curve?.segments ?? [], next.viewport, next.style, next.pointStyle, next.visible);
       setState(next);
-    });
+    }, undefined, { readExtent: extent });
     session.current = current;
     const pan = mountMousePan(host.current!, store, setPanError);
     const keyboardPan = mountKeyboardPan(host.current!, store, setPanError);

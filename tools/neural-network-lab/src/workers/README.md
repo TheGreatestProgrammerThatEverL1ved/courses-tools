@@ -107,7 +107,7 @@ Guards перевіряють plain структуру, status, діагност
 <a id="fit-protocol-e29d2e"></a>
 ## Fit wire-контракт E2.9d.2e
 
-**Реалізовано, очікує зовнішнього review.** [fit-protocol.ts](fit-protocol.ts) — окремий контракт без dispatch, Worker lifecycle, session, history або UI. Interactive `ComputeInput`/`ComputeResponse`, їхня version 1 й scalar/plot поведінка збережені. [Числовий estimator c](../plot/sampling/README.md#curve-bounds-e29d2c) та [арифметика d](../../docs/CURVE_FIT_CONTRACT.md#curve-fit-arithmetic-e29d2d) не змінені.
+**Зовнішнє review e пройдено для `ef6fe4b` за повідомленням користувача.** [fit-protocol.ts](fit-protocol.ts) — окремий контракт; dispatch додано лише у [f.1 нижче](#fit-worker-e29d2f1), без scheduler/store/session/history/UI. Interactive `ComputeInput`/`ComputeResponse`, їхня version 1 й scalar/plot поведінка збережені. Числовий алгоритм [estimator c](../plot/sampling/README.md#curve-bounds-e29d2c) та [арифметика d](../../docs/CURVE_FIT_CONTRACT.md#curve-fit-arithmetic-e29d2d) збережені; optional shared-deadline/runtime API c описано у f.1.
 
 Кожне fit-повідомлення має `protocol:1`, `purpose:'fit'`, `sessionId`, `requestId`, `intentId` та всі чотири document versions. Типи навмисно відокремлені від interactive protocol:
 
@@ -115,7 +115,7 @@ Guards перевіряють plain структуру, status, діагност
 | --- | --- |
 | `fit-request` (`FitRequest`) | `snapshot:FitSnapshot` |
 | `fit-cancel` (`FitCancel`) | Лише identity цільового запиту, без snapshot |
-| `fit-result` (`FitResult`) | Повний захоплений `snapshot`, `result:FitOutcome` |
+| `fit-result` (`FitResult`) | Повний захоплений `snapshot`, `result:FitOutcome`; у f.1 — optional `singleton:FitSingleton` |
 | `fit-cancelled` (`FitCancelled`) | Лише identity; це ack, не успішна оцінка |
 
 `FitSnapshot` містить authoritative `curve:{id,source}`, впорядковані `rows:[{id,source}]` контексту, чотири bounds `viewport`, цілий `extent:{width,height}`, замкнений X-`interval`, явну `accuracy:{absoluteTolerance,relativeTolerance}` c та **повні** `limits:{preparation,sampling}`. Preparation включає всі поля `REAL_LIMITS` і `DOCUMENT_LIMITS`, sampling — усі поля `SAMPLING_LIMITS`; пропущені defaults, невідомі або підвищені ліміти відхиляються. Дозволені лише додатні цілі зниження чинних caps. Viewport/extent проходять чинний `isViewport`; endpoints I побітово збігаються з X viewport, включно зі знаком нуля. ID у curve/контексті унікальні; кількість рядків **разом із curve**, сумарний source й довжина кожного source вкладаються в захоплені preparation limits. AST, підготовлені engine-об'єкти й callbacks не є authoritative вхідними полями. У майбутній queue власник має копіювати/фіксувати snapshot до dispatch; сам guard не захоплює store й не парсить source.
@@ -136,10 +136,40 @@ Statistics — невід'ємні safe counters та finite `elapsedMs≥0`, п
 
 **Межа довіри:** guard доводить форму, внутрішню узгодженість числових тверджень та належність snapshot, але не правильність raw domain/range/slope або те, що Worker справді обчислив наведені дані з source. Самоузгоджені вигадані числа можуть пройти structural gate. Числова семантика лишається відповідальністю довіреного preparation/runtime/domain kernel; актуальність store/publication/extent перед commit — майбутньої session g.
 
-**Singleton не є wire-властивістю.** Немає поля `shape`/`singleton`, автоматичного підвищення рівних проб, `L=U`, малого span чи residual до constant-вікна. [Явний `CurveFitShape` d](../plot/fit-curve.ts) лишається окремим твердженням довіреного caller'а: підстава — перевірена незалежність підготовленого raw виразу/контексту від x разом із raw-domain/runtime k, або встановлений domain з єдиною допустимою точкою та її значенням. Wire guard такої підстави не створює; до виклику d її має незалежно встановити довірений математичний шар. У e немає нового solver або автоматичної класифікації констант. Навіть прийнятий `estimated` з `L=U`, переданий у d як `range`, дає `degenerate-range`.
+**Singleton — окреме твердження math layer.** У f.1 додано optional `FitResult.singleton`: `{basis:'independent-of-x',value}` або `{basis:'singleton-domain',x,value}`. Математичний helper [curveSingletonEvidence](../plot/sampling/singleton.ts) встановлює першу підставу лише коли повністю розгорнутий і валідований raw AST не містить x, включно з unused authored arguments; k бере з успішної проби того самого runtime після завершеного estimator. Другу підставу дає повне покриття c: всі частини invalid, крім однієї замкненої valid точки з успішною пробою. Немає спрощення `x-x`/`0*x`, solver або висновку зі збігу проб/малого span. Нерозпізнана константа лишається звичайним range.
+
+Guard дозволяє singleton лише для `estimated`, перевіряє exact keys/basis, finite k у bounds і збіг усіх успішних проб із k; для singleton-domain також перевіряє точкове valid-покриття й X проб. Він **не доводить** незалежність source від x або істинність domain kernel. Джерело довіри — виконання математичного шару Worker, а не raw payload від стороннього відправника. Future session g після identity/актуальності може передати `{kind:'singleton',value}` до d лише з цією підставою; інакше — `{kind:'range'}`. Без singleton навіть `L=U` дає `degenerate-range`. Preparation failures/cancel/budget/empty ніколи не несуть singleton. Версія fit protocol лишається 1: це additive optional поле ізольованого API без наявного UI consumer; старий guard e відхилить нове поле, а не прийме його мовчки.
 
 [Вісім груп перевірок](../../test/unit/fit-protocol.test.ts) містять незалежні valid лінійний/sqrt приклади, усі реальні outcomes c з clone/JSON round-trip, бюджетні причини й cancel, іноземні source/IDs/версії/контекст/limits, coverage/endpoints/числові суперечності, caps та uncloneable payloads. Окремий тест навмисно показує межу structural guard на математично неправдивому, але самоузгодженому source/result.
+
+<a id="fit-worker-e29d2f1"></a>
+## Fit Worker-виконавець E2.9d.2f.1
+
+**Реалізовано, очікує зовнішнього review.** [fit-worker.ts](fit-worker.ts) має лише `createFitWorker()` зі статичним Vite URL та `{type:'module'}`. [fit.worker.ts](fit.worker.ts) підключає message/messageerror до [fit-executor.ts](fit-executor.ts). Factory й [fit-worker-protocol.ts](fit-worker-protocol.ts) не завантажують математичний runtime у main thread. Endpoint не створює Worker сам, не має pending slot, scheduler, watchdog, automatic retry/recovery, publication, store/history або UI. Завершення Worker через `terminate()` й зовнішні listeners належать caller'у; керований lifecycle буде f.2.
+
+Startup і failures мають окремі строгі exact-schema guards `isFitWorkerInput`/`isFitWorkerResponse` із чинними wire caps:
+
+| Повідомлення | Поля понад protocol/purpose/sessionId |
+| --- | --- |
+| `fit-init` / `fit-ready` | Лише type; ready після створення чинного calculator runtime |
+| `fit-fault` | `code` зі значенням `protocol-error` або `startup-error`; до init sessionId=`uninitialized` |
+| `fit-task-fault` | Повна request/intent/epoch/revisions identity та `code` зі значенням `busy` або `runtime-error` |
+
+Ініціалізація одноразова. Чужі session/purpose, malformed payload, повторний init та messageerror дають protocol fault, не змінюючи active job. Foreign cancel з коректною schema і невідповідною request/intent/версією мовчки ігнорується; wrong-session дає protocol fault, також без скасування. `matchesFitWorkerRequest` перевіряє повну належність result/ack/task-fault; session faults/ready не є відповіддю задачі.
+
+Endpoint синхронно фіксує власну deep-frozen structured clone запиту до першого yield. [fit-evaluate.ts](fit-evaluate.ts) виконує `prepareExplicitCurve(curve,rows,limits)` **один раз**, потім c з цим prepared raw AST та тим самим екземпляром calculator point runtime. Між запитами немає prepared/source cache. Preparation failures зберігають calculator diagnostic, включно з budgets; empty-domain повертає лише estimator. Unexpected throw, invalid/oversize outcome або failure `postMessage(result)` дають task runtime fault із захопленою identity. Якщо також неможливо передати fault, результат не публікується: виявлення мертвого transport/timeout належить f.2, повторів усередині endpoint немає.
+
+Один deadline починається перед yield/preparation і дорівнює захопленому `sampling.maxTimeMs`. Preparation отримує `min(свій cap, floor(залишок))` для real/document time; нульовий залишок дає time-budget без запуску preparation. Optional довірений `BoundsExecution` c передає той самий startTime/runtime: estimator рахує elapsed разом із preparation, probes отримують звужений залишок, всі інші caps незмінні. Майбутній startTime відхиляється. Числовий алгоритм, standalone defaults і ліміти c не змінені; echoed snapshot зберігає початкові caps. Deadline не є обіцянкою точного wall-clock: синхронна preparation/engine operation має чинні cooperative gates, hard terminate буде у f.2.
+
+Поки job active, будь-який наступний fit-request одразу отримує свій task-fault `busy`; ніякий request не зберігається як pending. Це також стосується повторної доставки request під час його виконання; caller має не дублювати активний dispatch. Лише cancel, що збігається за session/request/intent і всіма версіями, встановлює прапорець. Endpoint перевіряє його до preparation, estimator — на task yields/gates. Після виходу з роботи повертається рівно один `fit-cancelled` без partial outcome; повторний/пізній cancel не генерує додатковий ack. Active slot звільняється після result/ack/fault, наступний запит обробляється тим самим Worker. Cancel не перериває синхронний виклик посеред операції.
+
+Перевірки: [8 unit/integration груп](../../test/unit/fit-worker.test.ts) з незалежними числами, singleton/d, snapshot mutation, лічильниками однієї preparation/shared runtime, детермінованим спільним deadline, lowered caps, busy/foreign/cancel, fault injection та exact guards. [Browser fixture](../../test/browser/fit-worker.check.mjs) збирає й запускає справжній production module Worker через factory, без scheduler: числа/контекст/raw domain/singleton, preparation/budget failures, busy/foreign/malformed, cancel під час роботи й наступний request, click/rAF main thread, terminate та фактичне зникнення browser targets у п'яти повторних циклах. Fixtures не входять у продуктовий dist.
+
+Семантику clone/task delivery й module Worker перевірено 24.10.2026 за [MDN Worker.postMessage](https://developer.mozilla.org/en-US/docs/Web/API/Worker/postMessage) і [Vite Workers](https://vite.dev/guide/features.html#web-workers). Фактичні результати та межі загального gate — у [README тулу](../../README.md#fit-worker-виконавець-e29d2f1). Наступний f.2 зберігає весь початковий обсяг черги/watchdog/recovery/cleanup; він не реалізований цим endpoint.
+
 ## Cancel, watchdog, recovery і dispose
+
+Цей розділ описує чинний interactive scheduler E2.5/E2.7b; fit lifecycle f.2 ще не реалізований.
 
 `cancel()` негайно завершує ще актуальні promises як `cancelled`, очищає slots/timer/listeners і викликає **`terminate()`**. Cancel-повідомлення не використовується як спосіб перервати синхронний API E2.4. Наступний submit створює новий Worker і передає повний snapshot.
 

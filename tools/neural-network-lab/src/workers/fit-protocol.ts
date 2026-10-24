@@ -5,6 +5,7 @@ import { REAL_LIMITS } from '../math/contract.ts';
 import type { Diagnostic, Limits } from '../math/contract.ts';
 import type { Viewport } from '../state/document.ts';
 import type { BoundsAccuracy, BoundsInterval, EstimatedCurveBounds } from '../plot/sampling/bounds.ts';
+import type { CurveSingletonEvidence } from '../plot/sampling/singleton.ts';
 import { isViewport, PLOT_LIMITS, SAMPLING_LIMITS } from '../plot/sampling/contract.ts';
 import type { DomainInterval, DomainPiece, SamplingLimits } from '../plot/sampling/contract.ts';
 import { isCalculatorDiagnostic, isComputationMetadata, isWireData, sameComputation } from './protocol.ts';
@@ -42,7 +43,9 @@ type WithWireCoverage<T> = T extends EstimatedCurveBounds
 export type FitBoundsOutcome = WithWireCoverage<EstimatedCurveBounds>;
 export type FitOutcome = FitBoundsOutcome
   | Readonly<{ status: 'preparation-failed'; diagnostic: CalculatorDiagnostic }>;
-export type FitResult = FitIdentity & Readonly<{ type: 'fit-result'; snapshot: FitSnapshot; result: FitOutcome }>;
+/** Твердження довіреного math layer, не висновок wire guard із рівних проб. */
+export type FitSingleton = CurveSingletonEvidence;
+export type FitResult = FitIdentity & Readonly<{ type: 'fit-result'; snapshot: FitSnapshot; result: FitOutcome; singleton?: FitSingleton }>;
 export type FitCancelled = FitIdentity & Readonly<{ type: 'fit-cancelled' }>;
 export type FitResponse = FitResult | FitCancelled;
 
@@ -207,8 +210,20 @@ export function isFitBoundsOutcome(v: unknown, s: FitSnapshot): v is FitBoundsOu
 }
 export function isFitResponse(v: unknown): v is FitResponse {
   return safely(() => isWireData(v) && record(v) && identity(v) && (v.type === 'fit-result'
-    ? keys(v, [...identityKeys, 'snapshot', 'result']) && snapshot(v.snapshot) && outcome(v.result, v.snapshot)
+    ? keys(v, [...identityKeys, 'snapshot', 'result'], ['singleton']) && snapshot(v.snapshot) && outcome(v.result, v.snapshot)
+      && (!Object.hasOwn(v, 'singleton') || singleton(v.singleton, v.result as FitOutcome))
     : v.type === 'fit-cancelled' && keys(v, identityKeys)));
+}
+function singleton(v: unknown, result: FitOutcome): v is FitSingleton {
+  if (!record(v) || result.status !== 'estimated' || !finite(v.value)
+    || v.value < result.bounds[0] || v.value > result.bounds[1]
+    || !result.probes.length || !result.probes.every(p => p[1] === v.value)) return false;
+  if (v.basis === 'independent-of-x') return keys(v, ['basis', 'value']);
+  return v.basis === 'singleton-domain' && keys(v, ['basis', 'x', 'value']) && finite(v.x)
+    && result.probes.every(p => p[0] === v.x)
+    && result.coverage.every(p => p.enclosure.domain === 'invalid'
+      || (p.enclosure.domain === 'valid' && p.interval.xMin === v.x && p.interval.xMax === v.x
+        && p.interval.xMinClosed && p.interval.xMaxClosed));
 }
 /** Обидва операнди вже пройшли wire/structural gate. Порядок полів неважливий;
  * Float64 identity (зокрема -0), порядок authoritative rows та всі limits важливі. */

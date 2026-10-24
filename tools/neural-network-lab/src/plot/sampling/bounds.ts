@@ -34,6 +34,12 @@ export type EstimatedCurveBounds = BoundsBase & (
   | { readonly status: 'budget-exhausted'; readonly reason: BoundsBudgetReason; readonly diagnostic?: Diagnostic }
   | { readonly status: 'cancelled' }
 );
+/** Worker може включити preparation у той самий deadline й використати
+ * власний екземпляр чинного runtime. Алгоритм і standalone defaults незмінні. */
+export interface BoundsExecution {
+  readonly startTime: number;
+  readonly runtime: Pick<ReturnType<typeof createCalculatorRuntime>, 'evaluateExplicitCurve'>;
+}
 class BoundsStop extends Error {
   readonly status: 'unresolved' | 'budget-exhausted' | 'cancelled';
   readonly reason?: BoundsBudgetReason | BoundsUnresolvedReason;
@@ -50,7 +56,7 @@ const yieldTask = () => new Promise<void>(resolve => setTimeout(resolve, 0));
  * Bounds — widened Float64 estimates спільного domain ядра, не сертифікат.
  * Немає viewport, transport, другого point evaluator або глобального solver. */
 export async function estimateExplicitCurveBounds(prepared: PreparedExplicitCurve, interval: BoundsInterval,
-  accuracy: BoundsAccuracy, budget: SamplingBudget = {}, control: SamplingControl = {}): Promise<EstimatedCurveBounds> {
+  accuracy: BoundsAccuracy, budget: SamplingBudget = {}, control: SamplingControl = {}, execution?: BoundsExecution): Promise<EstimatedCurveBounds> {
   if (!interval || ![interval.xMin, interval.xMax].every(Number.isFinite) || interval.xMin >= interval.xMax) {
     throw new RangeError('Потрібний скінченний X-інтервал xMin < xMax.');
   }
@@ -60,7 +66,11 @@ export async function estimateExplicitCurveBounds(prepared: PreparedExplicitCurv
   // Capture before the first task yield; caller mutations cannot change a run.
   interval = { xMin: interval.xMin, xMax: interval.xMax };
   accuracy = { absoluteTolerance: accuracy.absoluteTolerance, relativeTolerance: accuracy.relativeTolerance };
-  const limits = samplingLimits(budget), start = performance.now();
+  const now = performance.now();
+  if (execution && (!Number.isFinite(execution.startTime) || execution.startTime < 0 || execution.startTime > now)) {
+    throw new RangeError('Початок спільного deadline має бути вже зафіксованим часом.');
+  }
+  const limits = samplingLimits(budget), start = execution?.startTime ?? now;
   let evaluations = 0, enclosures = 0, astChecks = 0, records = 1, depth = 0, yields = 0;
   let chunkStart = start, chunkWork = 0;
   const check = () => {
@@ -80,7 +90,7 @@ export async function estimateExplicitCurveBounds(prepared: PreparedExplicitCurv
       enclosures++;
     } else astChecks++;
   }, prepared.limits);
-  const runtime = createCalculatorRuntime();
+  const runtime = execution?.runtime ?? createCalculatorRuntime();
   interface Leaf { piece: DomainPiece; depth: number; probed: boolean }
   let leaves: Leaf[] = [{ piece: { interval: { ...interval, xMinClosed: true, xMaxClosed: true }, enclosure: unknown() }, depth: 0, probed: false }];
   const cache = new Map<number, Result<Point>>();

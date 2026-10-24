@@ -1,0 +1,423 @@
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createPlotHarness, input, finish, publication, currentPlot, plotSnapshot, renderedGeometry,
+  curveLabelGeometry, pointLabelGeometry, renderedPoint, beginPan } from './plot-helpers.mjs';
+
+const fit = page => page.getByRole('button', { name: 'Підлаштувати Y до кривої на поточному X', exact: true });
+const pointFit = page => page.getByRole('button', { name: 'Підлаштувати вид до точки', exact: true });
+const control = page => page.locator('.plot-curve-fit');
+const undo = page => page.locator('.expression-visibility-controls').getByRole('button', { name: 'Скасувати останню зміну документа', exact: true });
+const redo = page => page.locator('.expression-visibility-controls').getByRole('button', { name: 'Повторити останню зміну документа', exact: true });
+const frame = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+const status = (page, value) => page.waitForFunction(value => document.querySelector('.plot-curve-fit')?.dataset.status === value, value);
+const fits = page => page.evaluate(() => window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'fit-request'));
+const results = page => page.evaluate(() => window.__workerTraffic.flatMap(w => w.responses).filter(m => m.type === 'fit-result'));
+const bounds = page => page.evaluate(() => window.__plot.store.getSnapshot().document.viewport);
+const extent = page => page.locator('.plot-board').evaluate(el => { const r = el.getBoundingClientRect(); return [r.width, r.height]; });
+
+// Real NativeWorker maths. Only delivery/transport is adversarial; no outcome,
+// accuracy, limit, timer or product API is replaced by this observer.
+async function delivery(page) {
+  await page.addInitScript(() => {
+    window.__fitWire = { hold: false, transport: false, held: [], last: [], records: [],
+      release() { this.hold = false; for (const f of this.held.splice(0)) f(); },
+      duplicate() { for (const f of this.last) f(); } };
+    const Native = window.Worker;
+    window.Worker = class extends Native {
+      constructor(...args) { super(...args); this.owned = { listeners: 0 }; window.__fitWire.records.push(this.owned); }
+      addEventListener(type, listener, options) {
+        if (type !== 'message' || !this.owned) return super.addEventListener(type, listener, options);
+        this.bindings ??= new Map();
+        const wrapped = event => {
+          const deliver = () => typeof listener === 'function' ? listener.call(this, event) : listener.handleEvent(event);
+          if (event.data.type === 'fit-result') {
+            window.__fitWire.last = [deliver];
+            if (window.__fitWire.hold) { window.__fitWire.held.push(deliver); return; }
+          }
+          deliver();
+        };
+        this.bindings.set(listener, wrapped); this.owned.listeners++;
+        super.addEventListener(type, wrapped, options);
+      }
+      removeEventListener(type, listener, options) {
+        const wrapped = this.bindings?.get(listener);
+        if (wrapped) { this.owned.listeners--; this.bindings.delete(listener); }
+        return super.removeEventListener(type, wrapped ?? listener, options);
+      }
+      postMessage(message, ...rest) {
+        if (message.type === 'fit-request' && window.__fitWire.transport) throw new DOMException('test transport failure', 'DataCloneError');
+        return super.postMessage(message, ...rest);
+      }
+    };
+  });
+}
+
+async function create(page, source = '2x+1', viewport = { xMin: -2, xMax: 2, yMin: 100, yMax: 200 }) {
+  await page.evaluate(({ source, viewport }) => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
+    expressionSource: source, expressionVisible: true, viewport, curveLabel: { text: 'Поточна крива', visible: true },
+    pointLabel: { text: 'Поточна точка', visible: true } }), { source, viewport });
+  await finish(page);
+  await page.waitForFunction(() => document.querySelector('.plot-curve-fit button')?.getAttribute('aria-disabled') === 'false');
+}
+
+async function startHeld(page) {
+  await page.evaluate(() => { window.__fitWire.hold = true; });
+  await fit(page).click(); await status(page, 'pending');
+  await page.waitForFunction(() => window.__fitWire.held.length > 0);
+}
+
+async function fresh(page) {
+  await page.waitForFunction(() => {
+    const requests = window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate');
+    const p = window.__workerTraffic.flatMap(w => w.responses).filter(m => m.type === 'result' && m.geometry).at(-1);
+    const r = requests.at(-1), surface = document.querySelector('.plot-surface').getBoundingClientRect();
+    const snapshot = window.__plot?.store.getSnapshot();
+    return ['ready', 'partial', 'domain', 'error'].includes(document.querySelector('.plot-panel').dataset.phase)
+      && r?.requestId === p?.requestId && r?.sessionId === p?.sessionId
+      && p?.geometry.curves[0]?.source === document.querySelector('math-field').value
+      && p.geometry.viewport.width === Math.floor(surface.width) && p.geometry.viewport.height === Math.floor(surface.height)
+      && (!snapshot || (Object.keys(snapshot.versions).every(k => p[k] === snapshot.versions[k])
+        && Object.keys(snapshot.document.viewport).every(k => p.geometry.viewport[k] === snapshot.document.viewport[k])));
+  });
+}
+
+async function accepted(page, step, visible = true) {
+  if (visible) await currentPlot(page, 'curve', step); else await fresh(page);
+  const p = await publication(page), s = await plotSnapshot(page);
+  renderedGeometry(s.stats, p.geometry.curves[0].result.value, p.geometry.viewport, true);
+  if (visible) await curveLabelGeometry(page, 'Поточна крива', p, true);
+  else assert.equal(await page.locator('.plot-curve-label').count(), 0);
+  return s;
+}
+
+async function translatedAccepted(page) {
+  await fresh(page);
+  const p = await publication(page), s = await plotSnapshot(page), v = p.geometry.viewport;
+  const g = p.geometry.curves[0].result.value;
+  assert.deepEqual(s.stats.curves.map(c => c.x.map((x, i) => [x, c.y[i]])), g.segments);
+  assert.equal(s.stats.width, v.width); assert.equal(s.stats.height, v.height);
+  assert.deepEqual(s.stats.plotting, []);
+  // At 1e12 the Float64 ulp already exceeds the ordinary fixture's absolute
+  // 1e-11 coordinate oracle. Check the same 1e-7 CSS-pixel projection accuracy
+  // as renderedGeometry, for both board edges and every rendered vertex.
+  for (const [actual, expected, span, size] of [
+    [s.stats.box[0], v.xMin, v.xMax - v.xMin, v.width], [s.stats.box[2], v.xMax, v.xMax - v.xMin, v.width],
+    [s.stats.box[1], v.yMax, v.yMax - v.yMin, v.height], [s.stats.box[3], v.yMin, v.yMax - v.yMin, v.height],
+  ]) assert.ok(Math.abs((actual - expected) / span * size) < 1e-7);
+  for (const c of s.stats.curves) {
+    assert.equal(c.advanced, false); assert.equal(c.smoothing, false); assert.equal(c.degree, 1);
+    assert.match(c.d, /^\s*M/); assert.ok(!/[CQST]/i.test(c.d));
+    for (let i = 0; i < c.x.length; i++) {
+      assert.ok(Math.abs(c.screen[i][0] - (c.x[i] - v.xMin) * v.width / (v.xMax - v.xMin)) < 1e-7);
+      assert.ok(Math.abs(c.screen[i][1] - (v.yMax - c.y[i]) * v.height / (v.yMax - v.yMin)) < 1e-7);
+    }
+  }
+  const label = page.locator('.plot-curve-label'); await label.waitFor();
+  assert.equal(await label.textContent(), 'Поточна крива');
+  assert.equal(await label.evaluate(el => {
+    const a = el.getBoundingClientRect(), b = el.closest('.plot-surface').getBoundingClientRect();
+    return el.childElementCount === 0 && a.x >= b.x && a.y >= b.y && a.right <= b.right && a.bottom <= b.bottom;
+  }), true);
+  return s;
+}
+
+test('h: продуктовий curve-fit control → session → справжній Worker → accepted geometry/labels', { timeout: 180000 }, async t => {
+  const { artifacts, evidence, open, productOrigin } = await createPlotHarness(t, 'fit-curve');
+  async function observed(t, product = false) {
+    // open() navigates immediately; reload once after installing the test-only
+    // delivery observer, before starting any expression or fit.
+    const page = await open(t, product ? productOrigin : undefined);
+    await delivery(page); await page.reload(); await page.locator('math-field').waitFor();
+    return page;
+  }
+
+  await t.test('production: real MathLive/Tab/Enter/Space, focus, exact undo/redo and independent editor history', async t => {
+    const page = await observed(t, true), field = page.locator('math-field');
+    assert.ok(await fit(page).isDisabled());
+    await field.click();
+    await page.waitForFunction(() => document.querySelector('math-field').shadowRoot.activeElement?.matches('[part="keyboard-sink"]'));
+    await page.keyboard.type('2x+1'); await fresh(page);
+    await page.waitForFunction(() => document.querySelector('.plot-curve-fit button').getAttribute('aria-disabled') === 'false');
+    assert.ok(await pointFit(page).isDisabled());
+    await pointFit(page).focus(); await page.keyboard.press('Tab');
+    assert.equal(await fit(page).evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
+    await page.evaluate(() => { window.__fitWire.hold = true; });
+    await page.keyboard.press('Enter'); await status(page, 'pending');
+    assert.ok(await fit(page).isDisabled());
+    assert.equal(await fit(page).evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Space'); await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.__fitWire.held.length > 0);
+    assert.equal((await fits(page)).length, 1);
+    await page.keyboard.press('Shift+Tab'); assert.equal(await pointFit(page).evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Tab');
+    await page.evaluate(() => window.__fitWire.release()); await status(page, 'applied'); await fresh(page);
+    assert.equal(await fit(page).evaluate(el => el === document.activeElement), true);
+    const fitted = (await publication(page)).geometry.viewport;
+    assert.ok(Math.abs(fitted.yMin + 21) < 1e-11 && Math.abs(fitted.yMax - 23) < 1e-11);
+    assert.equal(fitted.xMin, -10); assert.equal(fitted.xMax, 10);
+    await undo(page).click(); await fresh(page);
+    assert.equal((await publication(page)).geometry.viewport.yMin, -10); assert.ok(await undo(page).isDisabled());
+    await redo(page).click(); await fresh(page); assert.deepEqual((await publication(page)).geometry.viewport, fitted);
+    await fit(page).focus(); await page.keyboard.press('Space'); await status(page, 'no-op');
+    await field.click();
+    await page.waitForFunction(() => document.querySelector('math-field').shadowRoot.activeElement?.matches('[part="keyboard-sink"]'));
+    await page.keyboard.press('Control+a'); await page.keyboard.type('x'); await fresh(page);
+    const source = await field.evaluate(f => f.value);
+    await undo(page).click(); await fresh(page); assert.equal(await field.evaluate(f => f.value), source);
+    await redo(page).click(); await fresh(page); assert.equal(await field.evaluate(f => f.value), source);
+    assert.deepEqual((await publication(page)).geometry.viewport, fitted);
+    await field.click();
+    await page.waitForFunction(() => document.querySelector('math-field').shadowRoot.activeElement?.matches('[part="keyboard-sink"]'));
+    await page.keyboard.press('Control+z'); await fresh(page);
+    assert.notEqual(await field.evaluate(f => f.value), source);
+    assert.deepEqual((await publication(page)).geometry.viewport, fitted);
+    evidence.scenarios.push({ name: t.name, fitted });
+  });
+
+  await t.test('automatic accuracy: independent normal/constant/singleton/tiny/large-offset examples and old-Y independence', async t => {
+    const page = await observed(t);
+    for (const [source, xMax, expected, tolerance, singleton] of [
+      ['2x+1', 2, [-3.4, 5.4], 1e-11], ['x^2', 2, [-0.2, 4.2], 0.0045],
+      ['2+1', 2, [2.45, 3.55], 0, 'independent-of-x'],
+      ['\\sqrt{x}', 0, [-0.55, 0.55], 0, 'singleton-domain'],
+      ['10^{-12}x^2', 2, [-0.2e-12, 4.2e-12], 1.6e-14],
+      ['10^{12}+10^8x', 2, [1e12 - 2.2e8, 1e12 + 2.2e8], 0.02],
+    ]) {
+      const fitted = [];
+      for (const [yMin, yMax] of [[100, 200], [-200, -100]]) {
+        await create(page, source, { xMin: -2, xMax, yMin, yMax });
+        const before = await plotSnapshot(page), oldExtent = await extent(page);
+        await fit(page).click(); await status(page, 'applied');
+        const after = source === '10^{12}+10^8x' ? await translatedAccepted(page)
+          : await accepted(page, source, singleton !== 'singleton-domain');
+        const v = after.snapshot.document.viewport;
+        assert.equal(v.xMin, -2); assert.equal(v.xMax, xMax);
+        assert.ok(Math.abs(v.yMin - expected[0]) <= tolerance && Math.abs(v.yMax - expected[1]) <= tolerance, JSON.stringify({ source, v, expected }));
+        assert.deepEqual(after.snapshot.document, { ...before.snapshot.document, viewport: v });
+        assert.deepEqual(after.snapshot.versions, { ...before.snapshot.versions, viewportRevision: before.snapshot.versions.viewportRevision + 1 });
+        assert.deepEqual(after.snapshot.history, { undoDepth: 1, redoDepth: 0, transactionActive: false });
+        assert.deepEqual(await extent(page), oldExtent);
+        const request = (await fits(page)).at(-1), result = (await results(page)).at(-1);
+        assert.deepEqual(request.snapshot.accuracy, { absoluteTolerance: 1e-14, relativeTolerance: 0.001 });
+        assert.equal(result.result.status, 'estimated'); assert.equal(result.singleton?.basis, singleton);
+        fitted.push(v);
+      }
+      assert.deepEqual(fitted[0], fitted[1], source);
+      evidence.scenarios.push({ source, expected, tolerance, fitted: fitted[0] });
+    }
+  });
+
+  await t.test('offscreen/partial/domain: independent analysis, current geometry, domain gaps and label', async t => {
+    const page = await observed(t);
+    await create(page); const offscreen = (await publication(page)).geometry.curves[0].result.value;
+    assert.equal(offscreen.segments.length, 0); assert.ok(offscreen.gaps.some(g => g.reason === 'offscreen'));
+    assert.equal(await page.locator('.plot-curve-label').count(), 0);
+    await fit(page).click(); await status(page, 'applied'); await accepted(page, 'offscreen fitted');
+    await create(page, '\\sqrt{x}');
+    const phase = await page.locator('.plot-panel').getAttribute('data-phase');
+    assert.ok(['partial', 'domain', 'ready'].includes(phase));
+    assert.ok(await fit(page).isEnabled());
+    await fit(page).click(); await status(page, 'applied'); await accepted(page, 'sqrt fitted');
+    const g = (await publication(page)).geometry.curves[0].result.value;
+    assert.ok(g.gaps.some(g => g.reason === 'domain' && g.xMin < 0));
+    assert.ok(g.segments.flat().every(([x]) => x >= 0));
+    const v = await bounds(page);
+    assert.ok(Math.abs(v.yMin + Math.sqrt(2) * 0.05) < 1e-10);
+    assert.ok(Math.abs(v.yMax - Math.sqrt(2) * 1.05) < 1e-10);
+    // A genuine partial display can request independent analysis; its vertices
+    // cannot authorize a partial fit near a pole.
+    await create(page, '1/x', { xMin: -2, xMax: 2, yMin: -1, yMax: 1 });
+    assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'partial');
+    const before = (await plotSnapshot(page)).snapshot;
+    await fit(page).click(); await status(page, 'failed');
+    assert.deepEqual((await plotSnapshot(page)).snapshot, before);
+    assert.match(await control(page).textContent(), /бюджету|скінченні межі/);
+  });
+
+  await t.test('failure diagnostics: actual empty/budget/unresolved/numeric and transport, stable extent, redo and explicit recovery', async t => {
+    const page = await observed(t);
+    for (const [source, viewport, message] of [
+      ['\\sqrt{x}', { xMin: -2, xMax: -1, yMin: -1, yMax: 1 }, /немає визначених значень/],
+      ['1/x', { xMin: -2, xMax: 2, yMin: -1, yMax: 1 }, /бюджету/],
+      ['1/(x-1)', { xMin: 1, xMax: 1 + Number.EPSILON, yMin: -1, yMax: 1 }, /скінченні межі/],
+      ['10^{12}+x', { xMin: -2, xMax: 2, yMin: -1, yMax: 1 }, /числовою точністю/],
+    ]) {
+      await create(page, source, viewport);
+      await page.evaluate(() => { const s = window.__plot.store; s.dispatch({ type: 'set-point-label', label: { text: 'redo', visible: true } }); s.undo(); });
+      const before = await plotSnapshot(page), oldExtent = await extent(page);
+      await fit(page).click(); await status(page, 'failed');
+      assert.match(await control(page).textContent(), message, source);
+      assert.doesNotMatch(await control(page).textContent(), /необмежен/);
+      assert.deepEqual((await plotSnapshot(page)).snapshot, before.snapshot); assert.equal(before.snapshot.history.redoDepth, 1);
+      assert.deepEqual(await extent(page), oldExtent); assert.ok(await fit(page).isEnabled());
+      evidence.scenarios.push({ source, message: await control(page).textContent(), outcome: (await results(page)).at(-1)?.result.status });
+    }
+    await create(page);
+    await page.evaluate(() => { window.__fitWire.transport = true; });
+    const before = (await plotSnapshot(page)).snapshot, oldExtent = await extent(page);
+    await fit(page).click(); await status(page, 'failed');
+    assert.match(await control(page).textContent(), /фоновий аналіз/);
+    assert.deepEqual((await plotSnapshot(page)).snapshot, before); assert.deepEqual(await extent(page), oldExtent);
+    await page.evaluate(() => { window.__fitWire.transport = false; });
+    await page.getByRole('button', { name: 'Відновити обчислення', exact: true }).click();
+    assert.equal(await fit(page).evaluate(el => el === document.activeElement), true, 'retry returns focus to the persistent fit control');
+    await status(page, 'idle'); await page.waitForFunction(() => document.querySelector('.plot-curve-fit button').getAttribute('aria-disabled') === 'false');
+    await fit(page).click(); await status(page, 'applied'); await accepted(page, 'recovered');
+  });
+
+  await t.test('no-op with redo, exact undo/redo, duplicate and no automatic fit/render loop', async t => {
+    const page = await observed(t); await create(page);
+    const initial = (await plotSnapshot(page)).snapshot;
+    await fit(page).click(); await status(page, 'applied'); await accepted(page, 'fit history');
+    const fitted = (await plotSnapshot(page)).snapshot;
+    await undo(page).click(); await accepted(page, 'undo fit', false);
+    assert.deepEqual((await plotSnapshot(page)).snapshot.document, initial.document);
+    await redo(page).click(); await accepted(page, 'redo fit');
+    assert.deepEqual((await plotSnapshot(page)).snapshot.document, fitted.document);
+    await page.evaluate(() => { const s = window.__plot.store; s.dispatch({ type: 'set-point-label', label: { text: 'redo', visible: true } }); s.undo(); window.__saved = s.getSnapshot(); });
+    const before = await plotSnapshot(page), p = await publication(page), count = (await fits(page)).length;
+    await fit(page).click(); await status(page, 'no-op'); await frame(page);
+    assert.equal(await page.evaluate(() => window.__saved === window.__plot.store.getSnapshot()), true);
+    assert.deepEqual(await plotSnapshot(page), before); assert.deepEqual(await publication(page), p);
+    assert.equal((await fits(page)).length, count + 1);
+    await page.evaluate(() => window.__fitWire.duplicate()); await frame(page);
+    assert.deepEqual(await plotSnapshot(page), before); assert.equal((await fits(page)).length, count + 1);
+    assert.ok(await redo(page).isEnabled()); await redo(page).click();
+    assert.equal((await plotSnapshot(page)).snapshot.document.pointLabel.text, 'redo');
+  });
+
+  await t.test('pending leaves editor/pan/zoom/Home active; each cancels, stale/duplicate delivery cannot change newer target', async t => {
+    const page = await observed(t);
+    for (const action of ['editor', 'keyboard-pan', 'mouse-pan', 'zoom', 'Home', 'resize', 'hidden', 'transaction']) {
+      await create(page); await startHeld(page);
+      const old = await bounds(page);
+      assert.ok(await page.getByRole('button', { name: 'Збільшити масштаб', exact: true }).isEnabled());
+      assert.ok(await page.getByRole('button', { name: 'Початковий вид', exact: true }).isEnabled());
+      if (action === 'editor') {
+        await page.locator('math-field').click();
+        await page.waitForFunction(() => document.querySelector('math-field').shadowRoot.activeElement?.matches('[part="keyboard-sink"]'));
+        await page.keyboard.press('Control+a'); await page.keyboard.type('x');
+      }
+      if (action === 'keyboard-pan') { await page.locator('.plot-board').focus(); await page.keyboard.press('ArrowRight'); }
+      if (action === 'mouse-pan') { const drag = await beginPan(page); await page.mouse.move(drag.x + 20, drag.y + 10); await page.mouse.up(); }
+      if (action === 'zoom') await page.getByRole('button', { name: 'Збільшити масштаб', exact: true }).click();
+      if (action === 'Home') await page.getByRole('button', { name: 'Початковий вид', exact: true }).click();
+      if (action === 'resize') await page.setViewportSize({ width: page.viewportSize().width === 1366 ? 1280 : 1366, height: 768 });
+      if (action === 'hidden') await page.getByLabel('Показувати графік', { exact: true }).uncheck();
+      if (action === 'transaction') await page.evaluate(() => window.__plot.store.beginTransaction());
+      await page.waitForFunction(() => document.querySelector('.plot-curve-fit').dataset.status !== 'pending');
+      if (action === 'transaction') {
+        assert.ok(await fit(page).isDisabled());
+        await page.evaluate(() => window.__plot.store.cancelTransaction());
+      }
+      const after = (await plotSnapshot(page)).snapshot;
+      await page.evaluate(() => { window.__fitWire.release(); window.__fitWire.duplicate(); }); await frame(page);
+      assert.deepEqual((await plotSnapshot(page)).snapshot, after, action);
+      assert.equal(await control(page).locator('[aria-live="polite"]').textContent(), '', action);
+      assert.ok(await page.evaluate(() => window.__workerTraffic.filter(w => w.requests.some(r => r.type === 'fit-request')).at(-1).terminated), action);
+      if (['zoom', 'Home', 'keyboard-pan', 'mouse-pan'].includes(action)) assert.notDeepEqual(after.document.viewport, old);
+      evidence.scenarios.push({ action, viewport: after.document.viewport });
+    }
+  });
+
+  await t.test('new target clears prior failure; execution-time stale button/duplicate activation is guarded by session', async t => {
+    const page = await observed(t); await create(page, '\\sqrt{x}', { xMin: -2, xMax: -1, yMin: -1, yMax: 1 });
+    await fit(page).click(); await status(page, 'failed');
+    await input(page, '2x+1'); await finish(page);
+    assert.equal(await control(page).locator('[aria-live="polite"]').textContent(), '');
+    const count = (await fits(page)).length;
+    await page.evaluate(() => {
+      // Same task: React still presents the old enabled control.
+      window.__plot.store.dispatch({ type: 'set-expression-visible', visible: false });
+      document.querySelector('.plot-curve-fit button').click();
+    }); await frame(page);
+    assert.equal((await fits(page)).length, count);
+    await create(page); await page.evaluate(() => {
+      window.__fitWire.hold = true;
+      const b = document.querySelector('.plot-curve-fit button'); b.click(); b.click(); b.click();
+    }); await status(page, 'pending'); await page.waitForFunction(() => window.__fitWire.held.length > 0);
+    assert.equal((await fits(page)).length, count + 1);
+    await page.evaluate(() => window.__fitWire.release()); await status(page, 'applied'); await accepted(page, 'guarded duplicate');
+    assert.equal((await plotSnapshot(page)).snapshot.history.undoDepth, 1);
+  });
+
+  await t.test('availability for empty/invalid/hidden, and compact desktop keeps plane/controls inside panel', async t => {
+    const page = await observed(t);
+    assert.ok(await fit(page).isDisabled());
+    assert.equal(await page.locator('.plot-notice [role="status"]').count(), 1, 'idle fit has no empty semantic status');
+    await input(page, 'x+q'); await page.waitForFunction(() => document.querySelector('.plot-panel').dataset.phase === 'error');
+    assert.ok(await fit(page).isDisabled()); await fit(page).focus(); await page.keyboard.press('Enter');
+    assert.equal((await fits(page)).length, 0);
+    await input(page, ''); await page.waitForFunction(() => document.querySelector('.plot-panel').dataset.phase === 'empty');
+    assert.ok(await fit(page).isDisabled());
+    await page.setViewportSize({ width: 960, height: 500 });
+    await create(page, '2x+1', { xMin: -2, xMax: 2, yMin: -10, yMax: 10 }); await accepted(page, 'compact desktop');
+    assert.equal(await page.locator('.panel-graphs .panel-content').evaluate(el => el.scrollHeight <= el.clientHeight + 1), true);
+    await fit(page).click(); await status(page, 'applied'); await accepted(page, 'compact fitted');
+    await page.getByLabel('Показувати графік', { exact: true }).uncheck(); assert.ok(await fit(page).isDisabled());
+  });
+
+  await t.test('both themes/narrow: stable pending/error geometry, focus, contrast, current curve and point labels/screenshots', async t => {
+    const page = await observed(t);
+    for (const theme of ['light', 'dark']) for (const narrow of [false, true]) {
+      await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+      await page.setViewportSize(narrow ? { width: 360, height: 800 } : { width: 1366, height: 768 });
+      await create(page, '2x+1', { xMin: -2, xMax: 2, yMin: -10, yMax: 10 });
+      await accepted(page, `${theme}/${narrow} before fit`); await startHeld(page);
+      const pendingExtent = await extent(page);
+      await fit(page).focus(); assert.equal(await fit(page).evaluate(el => el === document.activeElement), true);
+      assert.equal(await page.locator('.plot-notice').evaluate(el => el.scrollHeight <= el.clientHeight + 1), true);
+      await page.screenshot({ path: join(artifacts, `fit-curve-pending-${theme}-${narrow ? 'narrow' : 'desktop'}.png`), fullPage: true });
+      await page.evaluate(() => window.__fitWire.release()); await status(page, 'applied'); await accepted(page, `${theme}/${narrow}`);
+      assert.deepEqual(await extent(page), pendingExtent);
+      const rect = await fit(page).boundingBox(); assert.ok(rect.x >= 0 && rect.x + rect.width <= page.viewportSize().width);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await fit(page).scrollIntoViewIfNeeded(); await page.screenshot({ path: join(artifacts, `fit-curve-${theme}-${narrow ? 'narrow' : 'desktop'}.png`), fullPage: true });
+      await create(page, '1/x', { xMin: -2, xMax: 2, yMin: -1, yMax: 1 });
+      const beforeFailure = await accepted(page, 'failure current geometry'), failureExtent = await extent(page);
+      await fit(page).click(); await status(page, 'failed');
+      assert.deepEqual((await plotSnapshot(page)).snapshot, beforeFailure.snapshot);
+      assert.deepEqual(await extent(page), failureExtent); await accepted(page, 'failure kept geometry');
+      const contrast = await control(page).locator('[role="status"]').evaluate(el => {
+        const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(n => Number(n) / 255)
+          .map(n => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4)
+          .reduce((sum, n, i) => sum + n * [0.2126, 0.7152, 0.0722][i], 0);
+        const a = luminance(getComputedStyle(el).color), b = luminance(getComputedStyle(el.closest('.panel')).backgroundColor);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      });
+      assert.ok(contrast >= 4.5);
+      assert.equal(await page.locator('.plot-notice').evaluate(el => el.scrollHeight <= el.clientHeight + 1), true);
+      await page.screenshot({ path: join(artifacts, `fit-curve-error-${theme}-${narrow ? 'narrow' : 'desktop'}.png`), fullPage: true });
+      await input(page, '(100,200)'); await currentPlot(page, 'point', 'point regression');
+      assert.ok(await fit(page).isDisabled()); assert.ok(await pointFit(page).isEnabled());
+      await pointFit(page).click(); await currentPlot(page, 'point', 'point fitted');
+      const now = await plotSnapshot(page), p = await publication(page);
+      renderedPoint(now.stats, p.geometry, [100, 200], true); await pointLabelGeometry(page, 'Поточна точка');
+      assert.ok(Math.abs((now.snapshot.document.viewport.xMin + now.snapshot.document.viewport.xMax) / 2 - 100) < 1e-11);
+      await page.screenshot({ path: join(artifacts, `fit-curve-point-${theme}-${narrow ? 'narrow' : 'desktop'}.png`), fullPage: true });
+    }
+  });
+
+  await t.test('StrictMode cleanup/remount: pending termination, listeners, no revival, fresh button subscription', async t => {
+    const page = await observed(t);
+    for (let n = 0; n < 3; n++) {
+      await create(page); await startHeld(page);
+      const before = (await plotSnapshot(page)).snapshot;
+      await page.evaluate(() => window.__plot.unmount());
+      await page.waitForFunction(() => window.__workerTraffic.every(w => w.terminated));
+      await page.waitForFunction(() => window.__fitWire.records.every(r => r.listeners === 0));
+      await page.evaluate(() => { window.__fitWire.release(); window.__fitWire.duplicate(); }); await frame(page);
+      assert.deepEqual((await plotSnapshot(page)).snapshot, before);
+      assert.equal((await plotSnapshot(page)).stats.active, 0);
+      await page.evaluate(() => window.__plot.mount()); await page.locator('math-field').waitFor();
+      await page.waitForFunction(() => document.querySelector('.plot-curve-fit button')?.getAttribute('aria-disabled') === 'false');
+      await fit(page).click(); await status(page, 'applied'); await accepted(page, 'remounted fit');
+    }
+    await page.evaluate(() => window.__plot.unmount());
+    await page.waitForFunction(() => window.__workerTraffic.every(w => w.terminated) && window.__fitWire.records.every(r => r.listeners === 0));
+    await page.waitForFunction(() => window.__plot.stats().created === window.__plot.stats().freed);
+    assert.equal(page.workers().length, 0);
+    evidence.scenarios.push({ name: t.name, stats: (await plotSnapshot(page)).stats });
+  });
+});

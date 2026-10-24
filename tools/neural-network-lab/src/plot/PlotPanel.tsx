@@ -10,6 +10,9 @@ import { PointLabelOverlay } from './PointLabelOverlay.tsx';
 import { ZoomControls } from './ZoomControls.tsx';
 import { mountMousePan } from './pan.ts';
 import { mountKeyboardPan } from './keyboard-pan.ts';
+import { CurveFitControl } from './CurveFitControl.tsx';
+import { CURVE_FIT_OPTIONS } from './curve-fit-ui.ts';
+import type { CurveFitState } from './curve-fit-command.ts';
 
 export function PlotPanel({ store, transactionActive }: { store: DocumentStore; transactionActive: boolean }) {
   const host = useRef<HTMLDivElement>(null);
@@ -17,6 +20,7 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
   const instructionsId = useId();
   const session = useRef<ReturnType<typeof createPlotSession> | null>(null);
   const [panError, setPanError] = useState('');
+  const [curveFitState, setCurveFitState] = useState<CurveFitState>({ status: 'idle' });
   const [state, setState] = useState<PlotDisplay>({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', style: defaultCurveStyle, pointStyle: defaultPointStyle, visible: store.getSnapshot().document.expressionVisible, pointLabel: store.getSnapshot().document.pointLabel, curveLabel: store.getSnapshot().document.curveLabel });
   function extent() {
     const rect = host.current?.getBoundingClientRect();
@@ -29,8 +33,14 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
     const current = createPlotSession(store, createComputationScheduler(), next => {
       renderer.render(next.point ?? next.curve?.segments ?? [], next.viewport, next.style, next.pointStyle, next.visible);
       setState(next);
+      // Clear only the presentation of an earlier operation when its plot is
+      // cleared/hidden. Session owns intent validation and cancels pending work;
+      // promise completions never write UI state or resurrect old messages.
+      if (!next.curve || !next.visible) setCurveFitState({ status: 'idle' });
     }, undefined, { readExtent: extent });
     session.current = current;
+    setCurveFitState(current.getCurveFitSnapshot());
+    const unsubscribeFit = current.subscribeCurveFit(() => setCurveFitState(current.getCurveFitSnapshot()));
     const pan = mountMousePan(host.current!, store, setPanError);
     const keyboardPan = mountKeyboardPan(host.current!, store, setPanError);
     const observer = new ResizeObserver(entries => {
@@ -39,7 +49,7 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
       current.resize(width, height);
     });
     observer.observe(host.current!);
-    return () => { observer.disconnect(); keyboardPan.dispose(); pan.dispose(); current.dispose(); renderer.dispose(); session.current = null; };
+    return () => { unsubscribeFit(); observer.disconnect(); keyboardPan.dispose(); pan.dispose(); current.dispose(); renderer.dispose(); session.current = null; };
   }, [store]);
   return <div className="plot-panel" data-phase={state.phase} data-visible={state.visible} aria-busy={state.phase === 'waiting'}>
     <div className="plot-surface">
@@ -54,8 +64,11 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
       <ZoomControls store={store} disabled={transactionActive} extent={extent}
         canFitPoint={!!session.current?.canFitPoint(extent())} fitPoint={() => { session.current?.fitPoint(extent()); }} />
       {panError && <p className="plot-pan-error" role="alert">{panError}</p>}
-      <p role="status">{!state.visible && 'Графік приховано. '}{state.message}</p>
+      <p role="status" className={curveFitState.status === 'pending' || curveFitState.status === 'failed' ? 'visually-hidden' : undefined}>
+        {!state.visible && 'Графік приховано. '}{state.message}</p>
       {state.phase === 'error' && <button onClick={() => session.current?.retry()}>Повторити побудову</button>}
+      <CurveFitControl state={curveFitState} available={!!session.current?.canFitCurve()} disabled={transactionActive}
+        fit={() => { void session.current?.fitCurve(CURVE_FIT_OPTIONS); }} retry={() => session.current?.retry()} />
     </div>
   </div>;
 }

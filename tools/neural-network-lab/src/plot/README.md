@@ -171,3 +171,6 @@ Native button підтримує Enter/Space і звичайні Tab/Shift+Tab. 
 [Unit/integration](../../test/unit/fit-point.test.ts) має незалежні bounds, великі/малі числа, атомарні відмови, history/no-op й execution-time fences. Окремий штатний [browser-набір](../../test/browser/fit-point.check.mjs) через чинні [helpers](../../test/browser/plot-helpers.mjs) перевіряє production keyboard/MathLive, renderer center/label, реальні controls/history, stale React/Worker, availability/transactions, числову діагностику, теми/resize/remount/cleanup та screenshots актуальної accepted geometry. [Фактичні результати](../../README.md#підгонка-до-окремої-точки-e29d1).
 
 Fit кривих і решта відповідного обсягу збережені в E2.9d.2; сукупні E2.9d та E2.9 відкриті. Lock, wheel/pinch/touch, налаштування осей і persistence до цього підкроку не входять.
+## Арифметичний кандидат curve-fit E2.9d.2d
+
+[fit-curve.ts](fit-curve.ts) — окремий чистий helper після завершеної оцінки c, без підключення до session або UI. [Канонічні правила, API, підстава singleton та виведення допуску](../../docs/CURVE_FIT_CONTRACT.md#curve-fit-arithmetic-e29d2d) зберігаються в одному місці; [фактичні перевірки](../../README.md#кандидат-viewport-за-оціненими-bounds-e29d2d) включають чинні регресії fit точки. Helper реалізовано, очікує review; протокол/черга, session/history та UI лишаються E2.9d.2e–i.

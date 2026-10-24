@@ -176,6 +176,11 @@ function diagnostic(value: unknown): value is CalculatorDiagnostic {
     && (value.causes === undefined || (Array.isArray(value.causes) && value.causes.every(cause =>
       record(cause) && keys(cause, ['rowId', 'code']) && token(cause.rowId) && text(cause.code) && diagnosticCodes.has(cause.code))));
 }
+
+/** Спільна bounded перевірка діагностики для незалежних wire-контрактів. */
+export function isCalculatorDiagnostic(value: unknown): value is CalculatorDiagnostic {
+  return isWireData(value) && diagnostic(value);
+}
 function ast(value: unknown): boolean {
   if (text(value) || typeof value === 'number') return true;
   if (record(value)) return keys(value, ['num']) && text(value.num);

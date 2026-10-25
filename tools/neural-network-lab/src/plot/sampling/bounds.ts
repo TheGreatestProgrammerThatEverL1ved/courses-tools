@@ -128,6 +128,19 @@ export async function estimateExplicitCurveBounds(prepared: PreparedExplicitCurv
     storage(pieces.length);
     leaves = pieces.map(piece => ({ piece, depth: 0, probed: false }));
     await checkpoint();
+    // Prove independence from the complete prepared RAW tree, including every
+    // WithArguments child. Do not trust symbols metadata, simplified trees,
+    // equal probes or rounded-zero slopes. Charge this pass to the same meter,
+    // after partition establishes wire-valid coverage/enclosure accounting.
+    let independentOfX = true;
+    const pending = [prepared.rawAst];
+    while (pending.length) {
+      check(); astChecks++; chunkWork++;
+      const node = pending.pop()!;
+      if (node === 'x') { independentOfX = false; break; }
+      if (Array.isArray(node)) for (let i = node.length - 1; i >= 1; i--) pending.push(node[i]);
+      await checkpoint();
+    }
     for (;;) {
       for (const leaf of leaves) {
         if (!leaf.probed && leaf.piece.enclosure.domain !== 'invalid') {
@@ -145,7 +158,18 @@ export async function estimateExplicitCurveBounds(prepared: PreparedExplicitCurv
         chunkWork++; await checkpoint();
       }
       let L = Infinity, U = -Infinity, allKnown = true, anyValid = false;
-      for (const { piece } of leaves) {
+      for (const leaf of leaves) {
+        let { piece } = leaf;
+        if (independentOfX && finite(piece) && l <= u) {
+          // The shared point runtime has checked the full raw domain under
+          // captured limits. No x in this deterministic tree means its finite
+          // Float64 value k is identical throughout every proven valid piece.
+          // Tighten only those pieces; invalid/uncertain domains stay intact.
+          if (l !== u || !(piece.enclosure.range[0] <= l && u <= piece.enclosure.range[1]))
+            throw new BoundsStop('unresolved', 'inconsistent-bounds');
+          piece = { ...piece, enclosure: { ...piece.enclosure, range: [l, u] } };
+          leaf.piece = piece;
+        }
         if (piece.enclosure.domain !== 'invalid') {
           if (!finite(piece)) allKnown = false;
           else { anyValid = true; L = Math.min(L, piece.enclosure.range[0]); U = Math.max(U, piece.enclosure.range[1]); }

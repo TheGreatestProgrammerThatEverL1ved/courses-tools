@@ -175,6 +175,56 @@ test('h: продуктовий curve-fit control → session → справжн
     evidence.scenarios.push({ name: t.name, fitted });
   });
 
+  for (const [source, value] of [
+    ['10', 10], ['5+5', 10], ['100/10', 10], ['20-10', 10], ['\\operatorname{sigmoid}(0)*20', 10],
+    ['-(5+5)', -10], ['20-30', -10], ['(2+3)*(4-2)', 10],
+  ]) await t.test(`refinement: real button/Worker arithmetic constant ${source}`, async t => {
+    const page = await observed(t); await create(page, source);
+    const before = (await plotSnapshot(page)).snapshot;
+    await fit(page).click();
+    await page.waitForFunction(() => ['applied', 'no-op', 'failed'].includes(document.querySelector('.plot-curve-fit').dataset.status));
+    assert.equal(await control(page).getAttribute('data-status'), 'applied', await control(page).textContent());
+    const after = await accepted(page, `constant ${source}`), v = after.snapshot.document.viewport;
+    assert.deepEqual(v, { xMin: -2, xMax: 2, yMin: value - 0.55, yMax: value + 0.55 });
+    assert.deepEqual(after.snapshot.versions, { ...before.versions, viewportRevision: before.versions.viewportRevision + 1 });
+    assert.deepEqual(after.snapshot.history, { undoDepth: 1, redoDepth: 0, transactionActive: false });
+    const r = (await results(page)).at(-1);
+    assert.equal(r.result.status, 'estimated'); assert.deepEqual(r.singleton, { basis: 'independent-of-x', value });
+    assert.deepEqual(r.snapshot.accuracy, { absoluteTolerance: 1e-14, relativeTolerance: 0.001 });
+    evidence.scenarios.push({ name: t.name, source, viewport: v });
+  });
+
+  await t.test('refinement: fallback font, narrow pending/transport recovery fit without scrolling and keep extent/focus', async t => {
+    const page = await observed(t);
+    // A wider installed fallback reproduces a wrapped control label without
+    // changing the product font size, notice text or 360px viewport.
+    await page.addStyleTag({ content: ':root { font-family: "DejaVu Sans", sans-serif; }' });
+    for (const theme of ['light', 'dark']) for (const [width, height, size] of [
+      [360, 800, 'narrow'], [1366, 768, 'desktop'], [960, 500, 'compact'],
+    ]) {
+      await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+      await page.setViewportSize({ width, height });
+      await create(page, '2x+1', { xMin: -2, xMax: 2, yMin: -10, yMax: 10 }); await accepted(page, 'fallback idle');
+      const idleExtent = await extent(page);
+      await startHeld(page); assert.deepEqual(await extent(page), idleExtent);
+      const pending = await page.locator('.plot-notice').evaluate(el => ({ scroll: el.scrollHeight, client: el.clientHeight }));
+      await page.screenshot({ path: join(artifacts, `fit-curve-refinement-pending-${theme}-${size}.png`), fullPage: true });
+      assert.ok(pending.scroll <= pending.client + 1, JSON.stringify(pending));
+      await page.evaluate(() => window.__fitWire.release()); await status(page, 'applied'); await accepted(page, 'fallback applied');
+      await page.evaluate(() => { window.__fitWire.transport = true; });
+      await fit(page).click(); await status(page, 'failed');
+      const transport = await page.locator('.plot-notice').evaluate(el => ({ scroll: el.scrollHeight, client: el.clientHeight }));
+      await page.screenshot({ path: join(artifacts, `fit-curve-refinement-transport-${theme}-${size}.png`), fullPage: true });
+      assert.ok(transport.scroll <= transport.client + 1, JSON.stringify(transport));
+      assert.deepEqual(await extent(page), idleExtent);
+      await page.evaluate(() => { window.__fitWire.transport = false; });
+      await page.getByRole('button', { name: 'Відновити обчислення', exact: true }).click();
+      assert.equal(await fit(page).evaluate(el => el === document.activeElement), true);
+      await page.waitForFunction(() => document.querySelector('.plot-curve-fit button').getAttribute('aria-disabled') === 'false');
+      assert.deepEqual(await extent(page), idleExtent);
+    }
+  });
+
   await t.test('automatic accuracy: independent normal/constant/singleton/tiny/large-offset examples and old-Y independence', async t => {
     const page = await observed(t);
     for (const [source, xMax, expected, tolerance, singleton] of [

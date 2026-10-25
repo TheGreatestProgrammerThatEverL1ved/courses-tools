@@ -112,14 +112,14 @@ html:has(.inspector[open]) { overflow: hidden; }
 /* Plot extent is owned by the panel/ResizeObserver, never JSXGraph navigation. */
 .panel-graphs .panel-content { display: flex; align-items: stretch; padding: 0; overflow: hidden; text-align: start; }
 .plot-panel { position: relative; flex: 1; min-width: 0; min-height: 240px; display: flex; flex-direction: column; }
-.plot-surface { position: relative; flex: 1; min-height: 200px; overflow: hidden; }
+.plot-surface { position: relative; flex: 1; min-height: 120px; overflow: hidden; }
 .plot-board, .plot-renderer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; touch-action: auto; }
 .plot-point-label, .plot-curve-label { position: absolute; z-index: 1; width: max-content; overflow: hidden; padding: 3px 5px; border-radius: 3px; color: var(--color-text); background: var(--color-surface); font-size: 13px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; pointer-events: none; }
 .plot-board svg { display: block; overflow: hidden; }
 .plot-board { cursor: grab; }
 .plot-board[data-panning] { cursor: grabbing; user-select: none; }
 .plot-board:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
-.plot-notice { flex: none; height: 160px; overflow: auto; padding: 10px 14px; border-top: 1px solid var(--color-divider); color: var(--color-text-muted); font-size: 13px; line-height: 1.4; }
+.plot-notice { flex: none; height: 224px; overflow: auto; padding: 10px 14px; border-top: 1px solid var(--color-divider); color: var(--color-text-muted); font-size: 13px; line-height: 1.4; }
 .plot-notice p { margin: 0; }
 .plot-notice button { margin-top: 8px; font-size: 13px; }
 .plot-zoom { float: right; display: flex; gap: 4px; border: 0; padding: 0; margin: 0 0 6px 8px; }
@@ -132,5 +132,5 @@ html:has(.inspector[open]) { overflow: hidden; }
 .plot-zoom-error, .plot-pan-error, .plot-fit-error { color: var(--color-error-text); }
 .plot-panel[data-phase="error"] .plot-notice, .plot-panel[data-phase="partial"] .plot-notice { color: var(--color-error-text); }
 @media (max-width: 959px) {
-  .panel-graphs .panel-content { flex: none; height: 400px; }
+  .panel-graphs .panel-content { flex: none; height: 464px; }
 }

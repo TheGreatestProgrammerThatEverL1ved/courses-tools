@@ -295,6 +295,45 @@ NNLAB_CHROMIUM=/path/to/chromium NNLAB_ARTIFACTS=/tmp/nnlab-e2.2 npm run test:br
 `git diff --check` та **272 локальних файлових посилання/anchors** у змінених README/плані перевірено.
 
 Кожен повний прогін виконано один раз для своєї версії: Chrome 153 додано для звірки з major-версією reviewer, після його відмови gate не повторювався. Наступне відтворення цільового status-timeout має зберегти новий failed-wait JSON; наведені результати не пояснюють reviewer-відмови. Сукупний E2.9d.2 відкритий; i не розпочато, merge й deployment не виконувалися.
+### Refinement E2.9d.2h: transient viewport під час screenshot
+
+**Тригер встановлено, harness виправлено; очікує зовнішнього review.** База `5d5948c42a6d2ae178a0ff7bb6a11ab02629351b`, гілка `plan/neural-network-lab`; дерево чисте, local/remote HEAD збігалися. Користувач повідомив про незалежні diagnostics **4/4**, lifecycle **69/69**, ізольований h **21/21** та штатний паралельний Chromium **153.0.8010.0** gate **154 passed / 12 failed**. Reviewer failed-wait JSON зафіксував cancel під час dark/narrow screenshot приблизно через 80 мс після capture intent; це виключило попередню watchdog-гіпотезу, але ще не визначало тригер.
+
+[Fixture-спостерігач](test/browser/fit-diagnostics.mjs) тепер записує стан **до** cancel/restart/fail, причину й caller stack, попередній/виміряний/фактичний/новий extent при ResizeObserver/session.resize, приймання та очищення accepted publication, browser/visualViewport resize й visibility події. Журнал лишається обмеженим 256 подіями та чотирма session readers; getters не змінюють продукт. Hooks вставляються тільки у fixture-збірку h, точні anchors перевіряються. Продуктові файли/bundle не змінено.
+
+Природне відтворення зі старим full-page capture на Chrome **153.0.8010.52** дало **19 passed / 2 failed** із 21 (themes/narrow та harness), близько **68.6 с**; `/tmp/nnlab-h-invalidation-trace-h.log`. Початковий `page.waitForFunction: Timeout 15000ms exceeded` збережено в `/tmp/nnlab-h-invalidation/trace-h/fit-curve/fit-wait-failure-2.json`. Суттєві події цього нового авторського запису:
+
+| Час `performance.now()`, мс | Подія |
+| --- | --- |
+| 3696.5 | `curve-fit-7` captured; interactive publication `1:4`, request `1/20`, extent 334×240 |
+| 3711.0 | Справжній `fit-result estimated` отримано й утримано, request `fit-1/7` |
+| 3740.1 | `fit-curve-pending-dark-narrow.png`: screenshot-start |
+| 3745.0 | Browser/visualViewport **1×1**, площина **0×240**, visibility залишається `visible` |
+| 3745.3–3745.8 | ResizeObserver → session.resize (334×240 → 0×240) → revalidate/cancel fit → `scheduler.cancel` interactive lane; caller stacks збережені |
+| 3762.3–3763.2 | Viewport 360×800 та extent 334×240 відновлено |
+| 3802.4–3803.0 | screenshot-end → release старого fit-result, який fences правильно відхиляють |
+| 4123.4 | Нова interactive publication `1:6`, request `1/21`; source/viewport/revisions незмінні, undoDepth=0, command cancelled, UI idle |
+
+Причинність підтверджено в [Chromium 153 `PageHandler::CaptureScreenshot`](https://chromium.googlesource.com/chromium/src/+/refs/tags/153.0.8010.52/content/browser/devtools/protocol/page_handler.cc#1528): гілка `captureBeyondViewport` для scrollbar workaround явно встановлює emulated `view_size` **1×1**, потім повертає його. Наявність тієї самої гілки перевірено також у `153.0.8010.0`. Встановлений Playwright **1.63.0** (`coreBundle.js`, screenshotter/Chromium delegate) обирає цю гілку для full-page image, який виходить за viewport. Тригер належить native browser automation capture, а session правильно реагує на реальну тимчасову зміну розміру. Це не fit-watchdog і не transport latency.
+
+Вузький fix у `fitScreenshot`: native [locator.screenshot](https://playwright.dev/docs/api/class-locator#locator-screenshot) **всієї панелі графіків** замість full-page image. Перед захопленням перевіряється, що вся панель вміщується у незмінний тестовий viewport; якщо ні — перевірка падає, розмір не підганяється. Для такого елемента Playwright задає `captureBeyondViewport: false`, тому 1×1 workaround не виконується. Зберігаються справжні Worker, утриманий pending result, вся площина/labels/control/повідомлення, assertions extent/overflow/focus/history та release → applied. Інші browser-набори й screenshot-механізми не змінено.
+
+[Новий контрольований browser regression](test/browser/fit-curve.check.mjs) на 360×800 перевіряє незмінні extent/document/pending під час panel screenshot, відсутність transient resize/cancel у його трасі та успішний release з одним history-кроком. Окремо той самий сценарій задає реальний viewport **1×1**, чекає справжню ResizeObserver/cancel подію, повертає початковий розмір і доставляє старий/duplicate result: command лишається cancelled, document/revisions/history незмінні, undoDepth=0. Це детермінований контроль доведеного механізму; cancellation/publication fences не вимкнено й не послаблено.
+
+Failure collector має один загальний ліміт **1000 мс** для read+write. `Promise.race` повертає той самий original error, завислий read не запускає пізній write, write отримує AbortSignal; повторних action/wait/delivery немає. Це ліміт тестової діагностики, а не зміна таймаутів очікувань, Worker чи батьківського тесту. Відомий fallback recovery-click і наступна availability тепер також обгорнуті collector із назвою theme/size. Попередня recovery-click відмова не мала private-state JSON; її окрему причинність заднім числом не заявлено.
+
+Фактичні перевірки 25.10.2026, Node **24.22.1**, npm **11.19.1**:
+
+- [Diagnostics regressions](test/diagnostics/fit-diagnostics.test.mjs) — **7/7**, `/tmp/nnlab-h-invalidation-diagnostics.log`: original error identity, один action/read, read/write rejection, завислий read/write, спільний deadline (999 мс read + 1 мс write), late read/write та незмінність діагностичного читання. Fake clock без реальних sleeps.
+- Після fix остаточний цільовий h на Chrome for Testing **153.0.8010.0** — **22/22**, без fail/cancel/skip, близько **67.9 с**; `/tmp/nnlab-h-invalidation-targeted-fix.log`, артефакти `/tmp/nnlab-h-invalidation/targeted-fix/fit-curve/`. Новий regression зберігає компактну трасу в `scenarios[kind=screenshot-transient-regression]` у `fit-curve-browser.json`.
+- Після остаточних кодових змін один повний штатний паралельний `NNLAB_CHROMIUM=/tmp/nnlab-h-invalidation/chrome153-0/chrome-linux64/chrome NNLAB_ARTIFACTS=/tmp/nnlab-h-invalidation/full-final npm run test:browser -w @courses-tools/neural-network-lab` — **167/167**, без fail/cancel/skip, близько **116.2 с**; `/tmp/nnlab-h-invalidation-full-final.log`. Включено h **22/22**, g **9/9**, point-fit **9/9**. Gate не повторювався; сторонніх відмов у цьому прогоні немає. h JSON підтверджує закриті browser/server і cleanup без помилок.
+- Переглянуто **8 PNG** цільового h: pending dark/narrow і light/desktop; fallback pending light/narrow, transport dark/narrow та dark/compact; mathematical failure light/narrow, point-fit dark/narrow і новий offscreen pending regression. Повна панель, control/recovery, повідомлення та відповідні labels не обрізані. Усі **29 PNG** повного gate побітово збігаються з цільовими (SHA-256 comparison).
+
+Node 24 встановлено окремо в `/tmp/nnlab-h-invalidation/node/` з перевіркою офіційного SHA-256; системний Node не змінено. Chrome for Testing 153.0.8010.0 завантажено з офіційного manifest у `/tmp/nnlab-h-invalidation/chrome153-0/`, ZIP CRC перевірено, SHA-256 `5bdf7f521b6ec7271418a12b88e30b3200bd599f992862607f8a454c869b9b18`. Це версія для цього авторського відтворення, без твердження про тотожність усіх умов reviewer-середовища.
+
+`git diff --check` і **275 локальних файлових посилань/anchors** у змінених README/плані перевірено.
+
+`npm test`/production build не повторювалися: змінено лише browser/diagnostic tests і документацію; продуктовий код, математика, accuracy/caps/deadline, startup/watchdog, history semantics і fences незмінні. Незалежні lifecycle **69/69** бази підтверджені користувачем; новий реальний browser regression додатково перевіряє потрібний resize/cancel/stale шлях. Цей fix пояснює зафіксований screenshot-transient, а не всі історичні startup/editor/focus відмови. Сукупний E2.9d.2 лишається відкритим; i не розпочато, merge й deployment не виконувалися.
 ## Підгонка до окремої точки E2.9d.1
 
 **Числовий refinement пройшов зовнішнє review для `e9235fd` за повідомленням користувача; незалежні результати наведено в кінці підрозділу refinement.** Далі збережена історія початкової реалізації: **початковий HEAD `b0fe498f5b5f4ccd241f9f57d949ae04e382e528`, гілка `plan/neural-network-lab`.** Початкова стороння зміна кореневого README (перенос перед заголовком) збережена поза комітом. Перед реалізацією зафіксовано прийняте зовнішнє review refinement E2.9c.2 та розбиття E2.9d на E2.9d.1 (точка) й E2.9d.2 (криві та решта fit). Сукупні E2.9d/E2.9 відкриті. До змін baseline не повторювався; E0 не запускався. Подальше порівняння бази через нові відмови описано нижче.

@@ -28,6 +28,12 @@ export function fitDiagnosticsPlugin() {
       ${trace}?.record('intent-captured', { intentId, key: target.key, versions: target.versions,
         snapshot: target.snapshot, publication: ${trace}.summary(target.publication) });
 `);
+      source = replace(source, '    const old = pending;', `
+    ${trace}?.before('command-cancel', { pending: pending?.intentId });
+`);
+      source = replace(source, '      const cancelled = cancel();', `
+      ${trace}?.before('command-restart');
+`);
     } else if (id.endsWith('/src/plot/session.ts')) {
       source = replace(source, '  return {\n    canFitCurve:', `
   ${trace}?.register(() => {
@@ -41,6 +47,30 @@ export function fitDiagnosticsPlugin() {
       interactive: ${trace}.summary(computation), fit: curveFit.getTestDiagnostics() };
   });
 `);
+      source = replace(source, '    acceptedCurve = { key, publication };', `
+    ${trace}?.before('accepted-publication-set', { key, publication: ${trace}.summary(publication),
+      previous: ${trace}.summary(acceptedCurve?.publication) });
+`);
+      source = replace(source, '    acceptedCurve = undefined;', `
+    ${trace}?.before('accepted-publication-clear', { reason: 'refresh', current, previous: ${trace}.summary(acceptedCurve?.publication) });
+`);
+      source = replace(source, '      acceptedPoint = undefined; acceptedCurve = undefined;', `
+      ${trace}?.before('accepted-publication-clear', { reason: 'retry', previous: ${trace}.summary(acceptedCurve?.publication) });
+`);
+      source = replace(source, '      const generation = ++refreshGeneration;', `
+      ${trace}?.before('session-retry');
+`);
+      const resize = '    resize(w: number, h: number) {';
+      if (source.split(resize).length !== 2) throw new Error('Fit diagnostic resize anchor changed');
+      source = source.replace(resize, `${resize}
+      ${trace}?.before('session-resize', { previous: { width, height }, measured: { width: w, height: h },
+        actual: fitOptions?.readExtent(), next: { width: Math.floor(w), height: Math.floor(h) } });
+`);
+    } else if (id.endsWith('/src/plot/PlotPanel.tsx')) {
+      source = replace(source, '      pan.cancel();', `
+      (globalThis as any).__fitTrace?.before('resize-observer', { entries: entries.map(e => ({
+        width: e.contentRect.width, height: e.contentRect.height })), actual: extent() });
+`);
     } else if (id.endsWith('/src/workers/fit-scheduler.ts')) {
       source = replace(source, '    getSnapshot: (): FitSchedulerState => state,', `
     getTestDiagnostics: () => ({ state: ${trace}.summary(state), failed, disposed, restarts,
@@ -51,6 +81,20 @@ export function fitDiagnosticsPlugin() {
       timerArmed: timer !== undefined, timerGeneration }),
 `);
       source = replace(source, '    state = freezeWire(next);', `    ${trace}?.record('scheduler', ${trace}.summary(next));\n`);
+      source = replace(source, "    if (disposed || failed) return;\n    const failure =", `
+    ${trace}?.before('fit-fail', { code });
+`);
+      source = replace(source, "    finish(active?.job, status); finish(pending, status);", `
+    ${trace}?.before('fit-clear', { reason: status, active: active && ${trace}.summary(active.request) });
+`);
+    } else if (id.endsWith('/src/workers/scheduler.ts')) {
+      source = replace(source, "    if (disposed || failed) return;\n    const failure:", `
+    ${trace}?.before('interactive-fail', { code });
+`);
+      source = replace(source, '    finish(active, status); finish(pending, status);', `
+    ${trace}?.before('interactive-clear', { reason: status, session: session?.id, active: active?.metadata });
+`);
+      source = replace(source, '    state = freezeWire(next);', `    ${trace}?.record('interactive-state', ${trace}.summary(next));\n`);
     } else return;
     return source;
   } };
@@ -74,6 +118,10 @@ export function installFitTrace() {
   };
   window.__fitTrace = {
     summary,
+    before(event, data) {
+      this.record(event, { ...data, stack: new Error(event).stack?.split('\n').slice(1, 9).join('\n'),
+        session: sessions.at(-1)?.() });
+    },
     register(read) { sessions.push(read); if (sessions.length > 4) sessions.shift(); },
     record(event, data) { events.push({ at: performance.now(), event, data }); if (events.length > 256) events.shift(); },
     read() {
@@ -87,8 +135,18 @@ export function installFitTrace() {
   };
   addEventListener('error', e => window.__fitTrace.record('page-error', { message: e.message }));
   addEventListener('unhandledrejection', e => window.__fitTrace.record('unhandled-rejection', { message: String(e.reason) }));
+  const browserEvent = event => {
+    const rect = document.querySelector('.plot-board')?.getBoundingClientRect();
+    window.__fitTrace.record(`browser-${event.type}`, { width: innerWidth, height: innerHeight,
+      visibility: document.visibilityState, board: rect && { width: rect.width, height: rect.height },
+      visualViewport: window.visualViewport && { width: window.visualViewport.width, height: window.visualViewport.height } });
+  };
+  for (const type of ['resize', 'pageshow', 'pagehide']) addEventListener(type, browserEvent);
+  document.addEventListener('visibilitychange', browserEvent);
+  window.visualViewport?.addEventListener('resize', browserEvent);
 }
 
+export const FIT_DIAGNOSTIC_TIMEOUT_MS = 1000;
 let failureSequence = 0;
 const destinations = new WeakMap();
 export function fitDiagnosticDestination(page, artifacts) {
@@ -102,13 +160,22 @@ export function fitDiagnosticDestination(page, artifacts) {
 
 // One read after the ORIGINAL failure; always rethrow that very same error.
 export async function preserveFitFailure(page, stage, error, write = writeFile) {
+  let expired = false, timer;
+  const controller = new AbortController();
   try {
-    const diagnostic = await page.evaluate(() => window.__fitTrace?.read());
-    const destination = destinations.get(page);
-    if (destination) await write(join(destination.artifacts, `fit-wait-failure-${++failureSequence}.json`),
-      JSON.stringify({ stage, error: { message: error.message, stack: error.stack },
-        diagnostic, transport: destination.transport.slice() }, null, 2));
+    await Promise.race([
+      (async () => {
+        const diagnostic = await page.evaluate(() => window.__fitTrace?.read());
+        if (expired) return;
+        const destination = destinations.get(page);
+        if (destination) await write(join(destination.artifacts, `fit-wait-failure-${++failureSequence}.json`),
+          JSON.stringify({ stage, error: { message: error.message, stack: error.stack },
+            diagnostic, transport: destination.transport.slice() }, null, 2), { signal: controller.signal });
+      })(),
+      new Promise(resolve => { timer = setTimeout(() => { expired = true; controller.abort(); resolve(); }, FIT_DIAGNOSTIC_TIMEOUT_MS); }),
+    ]);
   } catch { /* Collection/transport/filesystem failure cannot replace the wait error. */ }
+  finally { expired = true; clearTimeout(timer); }
   throw error;
 }
 
@@ -118,7 +185,14 @@ export async function diagnosed(page, stage, action) {
 }
 
 export async function fitScreenshot(page, options) {
+  // Chromium's captureBeyondViewport path temporarily emulates a 1×1 view.
+  // The complete graph panel fits the viewport in every h fixture. Capture it
+  // through the native element path, which keeps captureBeyondViewport false.
+  const panel = page.locator('.panel-graphs');
+  const box = await panel.boundingBox(), viewport = page.viewportSize();
+  if (!box || !viewport || box.width > viewport.width || box.height > viewport.height)
+    throw new Error(`Graph panel does not fit screenshot viewport: ${JSON.stringify({ box, viewport })}`);
   await page.evaluate(path => window.__fitTrace.record('screenshot-start', { path }), options.path);
-  await diagnosed(page, `screenshot ${options.path}`, () => page.screenshot(options));
+  await diagnosed(page, `screenshot ${options.path}`, () => panel.screenshot(options));
   await page.evaluate(path => window.__fitTrace.record('screenshot-end', { path }), options.path);
 }

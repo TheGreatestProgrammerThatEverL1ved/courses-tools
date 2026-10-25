@@ -239,19 +239,19 @@ test('h: продуктовий curve-fit control → session → справжн
       const idleExtent = await extent(page);
       await startHeld(page); assert.deepEqual(await extent(page), idleExtent);
       const pending = await page.locator('.plot-notice').evaluate(el => ({ scroll: el.scrollHeight, client: el.clientHeight }));
-      await fitScreenshot(page, { path: join(artifacts, `fit-curve-refinement-pending-${theme}-${size}.png`), fullPage: true });
+      await fitScreenshot(page, { path: join(artifacts, `fit-curve-refinement-pending-${theme}-${size}.png`) });
       assert.ok(pending.scroll <= pending.client + 1, JSON.stringify(pending));
       await page.evaluate(() => window.__fitWire.release()); await status(page, 'applied'); await accepted(page, 'fallback applied');
       await page.evaluate(() => { window.__fitWire.transport = true; });
       await fit(page).click(); await status(page, 'failed');
       const transport = await page.locator('.plot-notice').evaluate(el => ({ scroll: el.scrollHeight, client: el.clientHeight }));
-      await fitScreenshot(page, { path: join(artifacts, `fit-curve-refinement-transport-${theme}-${size}.png`), fullPage: true });
+      await fitScreenshot(page, { path: join(artifacts, `fit-curve-refinement-transport-${theme}-${size}.png`) });
       assert.ok(transport.scroll <= transport.client + 1, JSON.stringify(transport));
       assert.deepEqual(await extent(page), idleExtent);
       await page.evaluate(() => { window.__fitWire.transport = false; });
-      await page.getByRole('button', { name: 'Відновити обчислення', exact: true }).click();
+      await diagnosed(page, `recovery click ${theme}/${size}`, () => page.getByRole('button', { name: 'Відновити обчислення', exact: true }).click());
       assert.equal(await fit(page).evaluate(el => el === document.activeElement), true);
-      await page.waitForFunction(() => document.querySelector('.plot-curve-fit button').getAttribute('aria-disabled') === 'false');
+      await diagnosed(page, `recovery availability ${theme}/${size}`, () => page.waitForFunction(() => document.querySelector('.plot-curve-fit button').getAttribute('aria-disabled') === 'false'));
       assert.deepEqual(await extent(page), idleExtent);
     }
   });
@@ -471,6 +471,56 @@ test('h: продуктовий curve-fit control → session → справжн
     evidence.scenarios.push({ kind: 'read-only-diagnostic', captured: live, held: captured.diagnostic.held });
   });
 
+  await t.test('screenshot regression: pending panel capture keeps extent; controlled 1x1 transient cancels and rejects stale result', async t => {
+    const page = await observed(t);
+    const viewport = { width: 360, height: 800 };
+    await page.setViewportSize(viewport);
+    await page.getByRole('combobox', { name: 'Тема' }).selectOption('dark');
+    await create(page); await accepted(page, 'screenshot regression initial', false); await startHeld(page);
+    const before = (await plotSnapshot(page)).snapshot, plane = await extent(page);
+    const start = await page.evaluate(() => performance.now());
+    await fitScreenshot(page, { path: join(artifacts, 'fit-curve-pending-regression.png') });
+    const captured = await page.evaluate(start => {
+      const trace = window.__fitTrace.read();
+      return { session: trace.sessions.findLast(s => !s.disposed),
+        events: trace.events.filter(e => e.at >= start), held: trace.held };
+    }, start);
+    assert.equal(captured.session.fit.state.status, 'pending');
+    assert.equal(captured.held.length, 1);
+    for (const event of captured.events) {
+      if (event.event === 'session-resize') assert.deepEqual([event.data.next.width, event.data.next.height], plane);
+      if (event.event === 'browser-resize') assert.deepEqual({ width: event.data.width, height: event.data.height }, viewport);
+      assert.notEqual(event.event, 'command-cancel');
+    }
+    assert.deepEqual(await extent(page), plane); assert.deepEqual((await plotSnapshot(page)).snapshot, before);
+    await page.evaluate(() => window.__fitWire.release()); await status(page, 'applied'); await accepted(page, 'panel screenshot released');
+    assert.equal((await plotSnapshot(page)).snapshot.history.undoDepth, 1);
+
+    // Reproduce Chromium's measured transient with real resize delivery. The
+    // product must STILL cancel, even when the exact original extent returns.
+    await create(page); await accepted(page, 'controlled transient initial', false); await startHeld(page);
+    const unchanged = (await plotSnapshot(page)).snapshot;
+    const intent = await page.evaluate(() => window.__fitTrace.read().sessions.findLast(s => !s.disposed).fit.pending.intentId);
+    await page.setViewportSize({ width: 1, height: 1 });
+    await diagnosed(page, 'controlled 1x1 cancellation', () => page.waitForFunction(() =>
+      window.__fitTrace.read().sessions.findLast(s => !s.disposed).fit.state.status === 'cancelled'));
+    await page.setViewportSize(viewport); await accepted(page, 'controlled transient restored', false);
+    await page.evaluate(() => { window.__fitWire.release(); window.__fitWire.duplicate(); }); await frame(page);
+    const restored = await page.evaluate(() => window.__fitTrace.read());
+    const live = restored.sessions.findLast(s => !s.disposed);
+    assert.deepEqual(live.fit.state, { status: 'cancelled', intentId: intent });
+    assert.deepEqual((await plotSnapshot(page)).snapshot, unchanged);
+    assert.deepEqual(await extent(page), plane); assert.equal(unchanged.history.undoDepth, 0);
+    const invalidated = restored.events.findLast(e => e.event === 'session-resize' && e.data.next.width === 0);
+    assert.deepEqual(invalidated.data.previous, { width: plane[0], height: plane[1] });
+    assert.deepEqual(invalidated.data.actual, { width: 0, height: plane[1] });
+    assert.equal(invalidated.data.session.fit.state.status, 'pending'); assert.ok(invalidated.data.stack);
+    assert.ok(restored.events.some(e => e.event === 'interactive-clear' && e.data.reason === 'cancelled'));
+    assert.equal(restored.events.some(e => e.event === 'fit-fail'), false);
+    evidence.scenarios.push({ kind: 'screenshot-transient-regression', extent: plane,
+      captureEvents: captured.events, invalidated: { ...invalidated, data: { ...invalidated.data, session: undefined } } });
+  });
+
   await t.test('both themes/narrow: stable pending/error geometry, focus, contrast, current curve and point labels/screenshots', async t => {
     const page = await observed(t);
     for (const theme of ['light', 'dark']) for (const narrow of [false, true]) {
@@ -481,12 +531,12 @@ test('h: продуктовий curve-fit control → session → справжн
       const pendingExtent = await extent(page);
       await fit(page).focus(); assert.equal(await fit(page).evaluate(el => el === document.activeElement), true);
       assert.equal(await page.locator('.plot-notice').evaluate(el => el.scrollHeight <= el.clientHeight + 1), true);
-      await fitScreenshot(page, { path: join(artifacts, `fit-curve-pending-${theme}-${narrow ? 'narrow' : 'desktop'}.png`), fullPage: true });
+      await fitScreenshot(page, { path: join(artifacts, `fit-curve-pending-${theme}-${narrow ? 'narrow' : 'desktop'}.png`) });
       await page.evaluate(() => window.__fitWire.release()); await status(page, 'applied'); await accepted(page, `${theme}/${narrow}`);
       assert.deepEqual(await extent(page), pendingExtent);
       const rect = await fit(page).boundingBox(); assert.ok(rect.x >= 0 && rect.x + rect.width <= page.viewportSize().width);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-      await fit(page).scrollIntoViewIfNeeded(); await fitScreenshot(page, { path: join(artifacts, `fit-curve-${theme}-${narrow ? 'narrow' : 'desktop'}.png`), fullPage: true });
+      await fit(page).scrollIntoViewIfNeeded(); await fitScreenshot(page, { path: join(artifacts, `fit-curve-${theme}-${narrow ? 'narrow' : 'desktop'}.png`) });
       await create(page, '1/x', { xMin: -2, xMax: 2, yMin: -1, yMax: 1 });
       const beforeFailure = await accepted(page, 'failure current geometry'), failureExtent = await extent(page);
       await fit(page).click(); await status(page, 'failed');
@@ -501,14 +551,14 @@ test('h: продуктовий curve-fit control → session → справжн
       });
       assert.ok(contrast >= 4.5);
       assert.equal(await page.locator('.plot-notice').evaluate(el => el.scrollHeight <= el.clientHeight + 1), true);
-      await fitScreenshot(page, { path: join(artifacts, `fit-curve-error-${theme}-${narrow ? 'narrow' : 'desktop'}.png`), fullPage: true });
+      await fitScreenshot(page, { path: join(artifacts, `fit-curve-error-${theme}-${narrow ? 'narrow' : 'desktop'}.png`) });
       await input(page, '(100,200)'); await currentPlot(page, 'point', 'point regression');
       assert.ok(await fit(page).isDisabled()); assert.ok(await pointFit(page).isEnabled());
       await pointFit(page).click(); await currentPlot(page, 'point', 'point fitted');
       const now = await plotSnapshot(page), p = await publication(page);
       renderedPoint(now.stats, p.geometry, [100, 200], true); await pointLabelGeometry(page, 'Поточна точка');
       assert.ok(Math.abs((now.snapshot.document.viewport.xMin + now.snapshot.document.viewport.xMax) / 2 - 100) < 1e-11);
-      await fitScreenshot(page, { path: join(artifacts, `fit-curve-point-${theme}-${narrow ? 'narrow' : 'desktop'}.png`), fullPage: true });
+      await fitScreenshot(page, { path: join(artifacts, `fit-curve-point-${theme}-${narrow ? 'narrow' : 'desktop'}.png`) });
     }
   });
 

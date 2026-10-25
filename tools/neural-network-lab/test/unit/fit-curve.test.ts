@@ -60,6 +60,7 @@ function geometry(viewport: Viewport, bounds: SamplingRange, k?: number) {
 test('E2.9d.2d: ручні приклади, дробові, від’ємні й несиметричні bounds без мінімального span', () => {
   for (const [bounds, expected] of [
     [[0, 4], [-0.2, 4.2]], [[-3, 5], [-3.4, 5.4]], [[0, 0.001], [-0.00005, 0.00105]],
+    [[0.5, 1], [0.475, 1.025]],
     [[-5, -1], [-5.2, -0.8]], [[201, 205], [200.8, 205.2]], [[-0.1, 0.2], [-0.115, 0.215]],
   ] as const) {
     const fitted = candidate(bounds);
@@ -69,6 +70,29 @@ test('E2.9d.2d: ручні приклади, дробові, від’ємні �
     geometry(fitted, bounds);
   }
   assert.deepEqual(candidate([3, 3], { kind: 'singleton', value: 3 }), { ...original, yMin: 2.45, yMax: 3.55 });
+});
+
+test('i: sigmoid на поточному X та 1/x без полюса — незалежний range → padded Y', async () => {
+  const calculator = createCalculatorRuntime();
+  for (const [source, xMin, xMax, expected, tolerance] of [
+    // Independent Math.exp endpoints at ±2 and five percent of their difference.
+    ['sigmoid(x)', -2, 2, [0.08112321422432933, 0.9188767857756705], 0.001],
+    ['1/x', 1, 2, [0.475, 1.025], 1e-12],
+  ] as const) {
+    const p = calculator.prepareExplicitCurve({ id: 'curve', source }); assert.ok(p.ok);
+    const v = { xMin, xMax, yMin: 100, yMax: 200 };
+    const estimate = await estimateExplicitCurveBounds(p.value, { xMin, xMax },
+      { absoluteTolerance: 1e-14, relativeTolerance: 0.001 });
+    assert.equal(estimate.status, 'estimated');
+    const result = fitCurveViewport(v, estimate, extent, range); assert.equal(result.status, 'candidate');
+    if (result.status === 'candidate') {
+      assert.equal(result.viewport.xMin, xMin); assert.equal(result.viewport.xMax, xMax);
+      assert.ok(Math.abs(result.viewport.yMin - expected[0]) <= tolerance);
+      assert.ok(Math.abs(result.viewport.yMax - expected[1]) <= tolerance);
+      // A finite current interval never substitutes the global sigmoid (0,1).
+      if (source === 'sigmoid(x)') assert.ok(result.viewport.yMin > 0.08 && result.viewport.yMax < 0.92);
+    }
+  }
 });
 
 test('E2.9d.2d: малі/великі spans і зсунуті координати — exact rational oracle та незмінний X', () => {

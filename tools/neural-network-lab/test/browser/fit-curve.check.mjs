@@ -212,8 +212,9 @@ test('h: продуктовий curve-fit control → session → справжн
   ]) await t.test(`refinement: real button/Worker arithmetic constant ${source}`, async t => {
     const page = await observed(t); await create(page, source);
     const before = (await plotSnapshot(page)).snapshot;
-    await fit(page).click();
-    await page.waitForFunction(() => ['applied', 'no-op', 'failed'].includes(document.querySelector('.plot-curve-fit').dataset.status));
+    await diagnosed(page, `constant ${source}: click before fit`, () => fit(page).click());
+    await diagnosed(page, `constant ${source}: terminal fit status`, () =>
+      page.waitForFunction(() => ['applied', 'no-op', 'failed'].includes(document.querySelector('.plot-curve-fit').dataset.status)));
     assert.equal(await control(page).getAttribute('data-status'), 'applied', await control(page).textContent());
     const after = await accepted(page, `constant ${source}`), v = after.snapshot.document.viewport;
     assert.deepEqual(v, { xMin: -2, xMax: 2, yMin: value - 0.55, yMax: value + 0.55 });

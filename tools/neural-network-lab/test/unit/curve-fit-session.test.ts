@@ -141,10 +141,40 @@ test('g: stale/wrong request/intent/versions/snapshot і duplicate не можу
 
 test('g: style/label/selection edits лишають pending чинним; failure не відкочує незалежні дії', async t => {
   const h = setup(t, '1/x'); await h.render(); assert.equal(h.displays.at(-1)!.phase, 'partial'); const job = h.start();
+  h.store.dispatch({ type: 'set-curve-style', style: { color: '#336699', width: 5, opacity: 0, line: 'dotted' } });
   h.store.dispatch({ type: 'set-point-label', label: { text: 'keep', visible: true } }); h.store.select(h.store.getSnapshot().document.entities[0].id);
   const before = h.store.getSnapshot(), display = h.displays.at(-1);
   const { done } = await job.finish(); assert.equal(done.status, 'failed'); assert.equal(h.store.getSnapshot(), before); assert.equal(h.displays.at(-1), display);
   assert.notEqual(h.session.getCurveFitSnapshot().status, 'pending');
+});
+
+test('i: style та opacity=0 під час pending не змінюють current-X fit, publication або математичні ревізії', async t => {
+  const fitted = [];
+  for (const styled of [false, true]) {
+    const h = setup(t, '2x+1', { xMin: 100, xMax: 102, yMin: -1, yMax: 1 }); await h.render();
+    const initial = h.store.getSnapshot(), publication = h.scheduler.getSnapshot(), requests = h.workers[0].requests.length;
+    const job = h.start();
+    if (styled) {
+      h.store.dispatch({ type: 'set-curve-style', style: { color: '#336699', width: 5, opacity: 0, line: 'dotted' } });
+      h.store.dispatch({ type: 'set-point-style', style: { color: '#c74440', size: 9, opacity: 0.4, marker: 'open' } });
+      h.store.dispatch({ type: 'set-curve-label', label: { text: 'keep curve', visible: true } });
+    }
+    const before = h.store.getSnapshot();
+    assert.deepEqual(before.versions, initial.versions); assert.equal(before.document.expressionVisible, true);
+    assert.equal(h.session.getCurveFitSnapshot().status, 'pending'); assert.equal(job.w.terminated, false);
+    assert.equal(h.scheduler.getSnapshot(), publication); assert.equal(h.workers[0].requests.length, requests); assert.equal(h.frames.size, 0);
+    assert.equal(job.w.requests.filter(m => m.type === 'fit-request').length, 1);
+    assert.equal((await job.finish()).done.status, 'applied');
+    const after = h.store.getSnapshot(), v = after.document.viewport;
+    // f(100)=201, f(102)=205; independent padding (205-201)/20 = .2.
+    assert.equal(v.xMin, 100); assert.equal(v.xMax, 102);
+    assert.ok(Math.abs(v.yMin - 200.8) < 1e-11 && Math.abs(v.yMax - 205.2) < 1e-11);
+    assert.deepEqual(after.document, { ...before.document, viewport: v });
+    assert.deepEqual(after.versions, { ...before.versions, viewportRevision: before.versions.viewportRevision + 1 });
+    assert.equal(after.history.undoDepth, before.history.undoDepth + 1);
+    fitted.push(v);
+  }
+  assert.deepEqual(fitted[0], fitted[1]);
 });
 
 for (const [source, xMax, expected, tolerance] of [

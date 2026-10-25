@@ -4,13 +4,16 @@ import { test } from 'node:test';
 import { createPlotHarness, input, finish, publication, currentPlot, plotSnapshot, renderedGeometry,
   curveLabelGeometry, pointLabelGeometry, renderedPoint, beginPan } from './plot-helpers.mjs';
 
+import { fitDiagnosticsPlugin, installFitTrace, fitDiagnosticDestination, diagnosed, fitScreenshot, preserveFitFailure } from './fit-diagnostics.mjs';
+
 const fit = page => page.getByRole('button', { name: 'Підлаштувати Y до кривої на поточному X', exact: true });
 const pointFit = page => page.getByRole('button', { name: 'Підлаштувати вид до точки', exact: true });
 const control = page => page.locator('.plot-curve-fit');
 const undo = page => page.locator('.expression-visibility-controls').getByRole('button', { name: 'Скасувати останню зміну документа', exact: true });
 const redo = page => page.locator('.expression-visibility-controls').getByRole('button', { name: 'Повторити останню зміну документа', exact: true });
 const frame = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-const status = (page, value) => page.waitForFunction(value => document.querySelector('.plot-curve-fit')?.dataset.status === value, value);
+const status = (page, value) => diagnosed(page, `fit status ${value}`, () =>
+  page.waitForFunction(value => document.querySelector('.plot-curve-fit')?.dataset.status === value, value));
 const fits = page => page.evaluate(() => window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'fit-request'));
 const results = page => page.evaluate(() => window.__workerTraffic.flatMap(w => w.responses).filter(m => m.type === 'fit-result'));
 const bounds = page => page.evaluate(() => window.__plot.store.getSnapshot().document.viewport);
@@ -19,21 +22,39 @@ const extent = page => page.locator('.plot-board').evaluate(el => { const r = el
 // Real NativeWorker maths. Only delivery/transport is adversarial; no outcome,
 // accuracy, limit, timer or product API is replaced by this observer.
 async function delivery(page) {
+  await page.addInitScript(installFitTrace);
   await page.addInitScript(() => {
     window.__fitWire = { hold: false, transport: false, held: [], last: [], records: [],
-      release() { this.hold = false; for (const f of this.held.splice(0)) f(); },
+      release() {
+        window.__fitTrace.record('release-start', { held: this.held.map(f => f.metadata) });
+        this.hold = false; for (const f of this.held.splice(0)) f();
+        window.__fitTrace.record('release-end', { held: this.held.length });
+      },
       duplicate() { for (const f of this.last) f(); } };
     const Native = window.Worker;
     window.Worker = class extends Native {
-      constructor(...args) { super(...args); this.owned = { listeners: 0 }; window.__fitWire.records.push(this.owned); }
+      constructor(...args) {
+        super(...args); this.owned = { id: window.__fitWire.records.length, listeners: 0, terminated: false };
+        window.__fitWire.records.push(this.owned);
+        super.addEventListener('error', e => window.__fitTrace.record('worker-error', { worker: this.owned.id, message: e.message }));
+        super.addEventListener('messageerror', () => window.__fitTrace.record('worker-messageerror', { worker: this.owned.id }));
+      }
       addEventListener(type, listener, options) {
         if (type !== 'message' || !this.owned) return super.addEventListener(type, listener, options);
         this.bindings ??= new Map();
         const wrapped = event => {
-          const deliver = () => typeof listener === 'function' ? listener.call(this, event) : listener.handleEvent(event);
+          const metadata = { worker: this.owned.id, ...window.__fitTrace.summary(event.data) };
+          window.__fitTrace.record('worker-received', metadata);
+          const deliver = () => {
+            window.__fitTrace.record('worker-delivered', metadata);
+            return typeof listener === 'function' ? listener.call(this, event) : listener.handleEvent(event);
+          };
+          deliver.metadata = metadata;
           if (event.data.type === 'fit-result') {
             window.__fitWire.last = [deliver];
-            if (window.__fitWire.hold) { window.__fitWire.held.push(deliver); return; }
+            if (window.__fitWire.hold) {
+              window.__fitWire.held.push(deliver); window.__fitTrace.record('worker-held', metadata); return;
+            }
           }
           deliver();
         };
@@ -46,8 +67,17 @@ async function delivery(page) {
         return super.removeEventListener(type, wrapped ?? listener, options);
       }
       postMessage(message, ...rest) {
-        if (message.type === 'fit-request' && window.__fitWire.transport) throw new DOMException('test transport failure', 'DataCloneError');
-        return super.postMessage(message, ...rest);
+        window.__fitTrace.record('worker-post', { worker: this.owned.id, ...window.__fitTrace.summary(message) });
+        if (message.type === 'fit-request' && window.__fitWire.transport) {
+          window.__fitTrace.record('transport-throw', { worker: this.owned.id });
+          throw new DOMException('test transport failure', 'DataCloneError');
+        }
+        try { return super.postMessage(message, ...rest); }
+        catch (error) { window.__fitTrace.record('transport-error', { worker: this.owned.id, message: error.message }); throw error; }
+      }
+      terminate() {
+        if (this.owned) { this.owned.terminated = true; window.__fitTrace.record('worker-terminate', { worker: this.owned.id }); }
+        return super.terminate();
       }
     };
   });
@@ -57,14 +87,14 @@ async function create(page, source = '2x+1', viewport = { xMin: -2, xMax: 2, yMi
   await page.evaluate(({ source, viewport }) => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
     expressionSource: source, expressionVisible: true, viewport, curveLabel: { text: 'Поточна крива', visible: true },
     pointLabel: { text: 'Поточна точка', visible: true } }), { source, viewport });
-  await finish(page);
-  await page.waitForFunction(() => document.querySelector('.plot-curve-fit button')?.getAttribute('aria-disabled') === 'false');
+  await diagnosed(page, `create ${source}: finish before fit`, () => finish(page));
+  await diagnosed(page, `create ${source}: availability before fit`, () => page.waitForFunction(() => document.querySelector('.plot-curve-fit button')?.getAttribute('aria-disabled') === 'false'));
 }
 
 async function startHeld(page) {
   await page.evaluate(() => { window.__fitWire.hold = true; });
   await fit(page).click(); await status(page, 'pending');
-  await page.waitForFunction(() => window.__fitWire.held.length > 0);
+  await diagnosed(page, 'held result before release', () => page.waitForFunction(() => window.__fitWire.held.length > 0));
 }
 
 async function fresh(page) {
@@ -123,11 +153,12 @@ async function translatedAccepted(page) {
 }
 
 test('h: продуктовий curve-fit control → session → справжній Worker → accepted geometry/labels', { timeout: 180000 }, async t => {
-  const { artifacts, evidence, open, productOrigin } = await createPlotHarness(t, 'fit-curve');
+  const { artifacts, evidence, open, productOrigin } = await createPlotHarness(t, 'fit-curve', [fitDiagnosticsPlugin()]);
   async function observed(t, product = false) {
     // open() navigates immediately; reload once after installing the test-only
     // delivery observer, before starting any expression or fit.
     const page = await open(t, product ? productOrigin : undefined);
+    fitDiagnosticDestination(page, artifacts);
     await delivery(page); await page.reload(); await page.locator('math-field').waitFor();
     return page;
   }
@@ -147,7 +178,7 @@ test('h: продуктовий curve-fit control → session → справжн
     assert.ok(await fit(page).isDisabled());
     assert.equal(await fit(page).evaluate(el => el === document.activeElement), true);
     await page.keyboard.press('Space'); await page.keyboard.press('Enter');
-    await page.waitForFunction(() => window.__fitWire.held.length > 0);
+    await diagnosed(page, 'held result before release', () => page.waitForFunction(() => window.__fitWire.held.length > 0));
     assert.equal((await fits(page)).length, 1);
     await page.keyboard.press('Shift+Tab'); assert.equal(await pointFit(page).evaluate(el => el === document.activeElement), true);
     await page.keyboard.press('Tab');
@@ -208,13 +239,13 @@ test('h: продуктовий curve-fit control → session → справжн
       const idleExtent = await extent(page);
       await startHeld(page); assert.deepEqual(await extent(page), idleExtent);
       const pending = await page.locator('.plot-notice').evaluate(el => ({ scroll: el.scrollHeight, client: el.clientHeight }));
-      await page.screenshot({ path: join(artifacts, `fit-curve-refinement-pending-${theme}-${size}.png`), fullPage: true });
+      await fitScreenshot(page, { path: join(artifacts, `fit-curve-refinement-pending-${theme}-${size}.png`), fullPage: true });
       assert.ok(pending.scroll <= pending.client + 1, JSON.stringify(pending));
       await page.evaluate(() => window.__fitWire.release()); await status(page, 'applied'); await accepted(page, 'fallback applied');
       await page.evaluate(() => { window.__fitWire.transport = true; });
       await fit(page).click(); await status(page, 'failed');
       const transport = await page.locator('.plot-notice').evaluate(el => ({ scroll: el.scrollHeight, client: el.clientHeight }));
-      await page.screenshot({ path: join(artifacts, `fit-curve-refinement-transport-${theme}-${size}.png`), fullPage: true });
+      await fitScreenshot(page, { path: join(artifacts, `fit-curve-refinement-transport-${theme}-${size}.png`), fullPage: true });
       assert.ok(transport.scroll <= transport.client + 1, JSON.stringify(transport));
       assert.deepEqual(await extent(page), idleExtent);
       await page.evaluate(() => { window.__fitWire.transport = false; });
@@ -386,7 +417,7 @@ test('h: продуктовий curve-fit control → session → справжн
     await create(page); await page.evaluate(() => {
       window.__fitWire.hold = true;
       const b = document.querySelector('.plot-curve-fit button'); b.click(); b.click(); b.click();
-    }); await status(page, 'pending'); await page.waitForFunction(() => window.__fitWire.held.length > 0);
+    }); await status(page, 'pending'); await diagnosed(page, 'held result before release', () => page.waitForFunction(() => window.__fitWire.held.length > 0));
     assert.equal((await fits(page)).length, count + 1);
     await page.evaluate(() => window.__fitWire.release()); await status(page, 'applied'); await accepted(page, 'guarded duplicate');
     assert.equal((await plotSnapshot(page)).snapshot.history.undoDepth, 1);
@@ -408,6 +439,38 @@ test('h: продуктовий curve-fit control → session → справжн
     await page.getByLabel('Показувати графік', { exact: true }).uncheck(); assert.ok(await fit(page).isDisabled());
   });
 
+  await t.test('read-only failed-wait diagnostic: original error, captured/current intent, held delivery and document unchanged', async t => {
+    const page = await observed(t); await create(page); await startHeld(page);
+    const before = await page.evaluate(() => {
+      window.__diagnosticBefore = { snapshot: window.__plot.store.getSnapshot(), held: window.__fitWire.held.slice() };
+      const { at, ...state } = window.__fitTrace.read(); return state;
+    });
+    const error = new Error('synthetic failed wait for read-only regression');
+    let captured;
+    await assert.rejects(preserveFitFailure(page, 'diagnostic regression', error, async (_path, json) => { captured = JSON.parse(json); }),
+      observed => observed === error);
+    assert.equal(captured.stage, 'diagnostic regression');
+    assert.equal(captured.diagnostic.ui.fit, 'pending');
+    const live = captured.diagnostic.sessions.findLast(session => !session.disposed);
+    assert.equal(live.fit.pending.sameKey, true); assert.equal(live.fit.pending.samePublication, true);
+    assert.equal(live.fit.lane.state.phase, 'waiting'); assert.equal(live.fit.lane.timerArmed, true);
+    assert.equal(captured.diagnostic.held.length, 1);
+    assert.equal(captured.diagnostic.held[0].requestId, live.fit.lane.active.request.requestId);
+    assert.ok(captured.diagnostic.events.some(e => e.event === 'intent-captured'
+      && e.data.publication.metadata.requestId === live.accepted.publication.metadata.requestId));
+    const after = await page.evaluate(() => {
+      const saved = window.__diagnosticBefore;
+      if (saved.snapshot !== window.__plot.store.getSnapshot()
+        || saved.held.length !== window.__fitWire.held.length
+        || saved.held.some((delivery, i) => delivery !== window.__fitWire.held[i])) throw new Error('Diagnostic mutated document or deliveries');
+      const { at, ...state } = window.__fitTrace.read(); return state;
+    });
+    assert.deepEqual(after, before);
+    await page.evaluate(() => window.__fitWire.release()); await status(page, 'applied'); await accepted(page, 'after read-only diagnostic');
+    assert.equal((await plotSnapshot(page)).snapshot.history.undoDepth, 1);
+    evidence.scenarios.push({ kind: 'read-only-diagnostic', captured: live, held: captured.diagnostic.held });
+  });
+
   await t.test('both themes/narrow: stable pending/error geometry, focus, contrast, current curve and point labels/screenshots', async t => {
     const page = await observed(t);
     for (const theme of ['light', 'dark']) for (const narrow of [false, true]) {
@@ -418,12 +481,12 @@ test('h: продуктовий curve-fit control → session → справжн
       const pendingExtent = await extent(page);
       await fit(page).focus(); assert.equal(await fit(page).evaluate(el => el === document.activeElement), true);
       assert.equal(await page.locator('.plot-notice').evaluate(el => el.scrollHeight <= el.clientHeight + 1), true);
-      await page.screenshot({ path: join(artifacts, `fit-curve-pending-${theme}-${narrow ? 'narrow' : 'desktop'}.png`), fullPage: true });
+      await fitScreenshot(page, { path: join(artifacts, `fit-curve-pending-${theme}-${narrow ? 'narrow' : 'desktop'}.png`), fullPage: true });
       await page.evaluate(() => window.__fitWire.release()); await status(page, 'applied'); await accepted(page, `${theme}/${narrow}`);
       assert.deepEqual(await extent(page), pendingExtent);
       const rect = await fit(page).boundingBox(); assert.ok(rect.x >= 0 && rect.x + rect.width <= page.viewportSize().width);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-      await fit(page).scrollIntoViewIfNeeded(); await page.screenshot({ path: join(artifacts, `fit-curve-${theme}-${narrow ? 'narrow' : 'desktop'}.png`), fullPage: true });
+      await fit(page).scrollIntoViewIfNeeded(); await fitScreenshot(page, { path: join(artifacts, `fit-curve-${theme}-${narrow ? 'narrow' : 'desktop'}.png`), fullPage: true });
       await create(page, '1/x', { xMin: -2, xMax: 2, yMin: -1, yMax: 1 });
       const beforeFailure = await accepted(page, 'failure current geometry'), failureExtent = await extent(page);
       await fit(page).click(); await status(page, 'failed');
@@ -438,14 +501,14 @@ test('h: продуктовий curve-fit control → session → справжн
       });
       assert.ok(contrast >= 4.5);
       assert.equal(await page.locator('.plot-notice').evaluate(el => el.scrollHeight <= el.clientHeight + 1), true);
-      await page.screenshot({ path: join(artifacts, `fit-curve-error-${theme}-${narrow ? 'narrow' : 'desktop'}.png`), fullPage: true });
+      await fitScreenshot(page, { path: join(artifacts, `fit-curve-error-${theme}-${narrow ? 'narrow' : 'desktop'}.png`), fullPage: true });
       await input(page, '(100,200)'); await currentPlot(page, 'point', 'point regression');
       assert.ok(await fit(page).isDisabled()); assert.ok(await pointFit(page).isEnabled());
       await pointFit(page).click(); await currentPlot(page, 'point', 'point fitted');
       const now = await plotSnapshot(page), p = await publication(page);
       renderedPoint(now.stats, p.geometry, [100, 200], true); await pointLabelGeometry(page, 'Поточна точка');
       assert.ok(Math.abs((now.snapshot.document.viewport.xMin + now.snapshot.document.viewport.xMax) / 2 - 100) < 1e-11);
-      await page.screenshot({ path: join(artifacts, `fit-curve-point-${theme}-${narrow ? 'narrow' : 'desktop'}.png`), fullPage: true });
+      await fitScreenshot(page, { path: join(artifacts, `fit-curve-point-${theme}-${narrow ? 'narrow' : 'desktop'}.png`), fullPage: true });
     }
   });
 

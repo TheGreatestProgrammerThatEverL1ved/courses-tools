@@ -219,7 +219,7 @@ export async function currentPlot(page, kind, step) {
 }
 
 // Кожен виклик має власні build, servers, browser, page stores і каталог артефактів.
-export async function createPlotHarness(t, name) {
+export async function createPlotHarness(t, name, fixturePlugins = []) {
   const artifacts = resolve(process.env.NNLAB_ARTIFACTS || '/tmp/nnlab-e28a/browser', name);
   const temporary = await mkdtemp(join(tmpdir(), `nnlab-${name}-`));
   let server, production, browser;
@@ -244,7 +244,7 @@ export async function createPlotHarness(t, name) {
     assert.deepEqual(evidence.cleanup.serversListening, [false, false]);
   });
   await mkdir(artifacts, { recursive: true });
-  await build({ ...config, configFile: false, root: resolve(import.meta.dirname, 'plot-fixture'), logLevel: 'warn',
+  await build({ ...config, plugins: [...config.plugins, ...fixturePlugins], configFile: false, root: resolve(import.meta.dirname, 'plot-fixture'), logLevel: 'warn',
     build: { ...config.build, outDir: join(temporary, 'fixture/dist'), emptyOutDir: true } });
   server = await createToolServer({ tool: 'fixture', toolsDirectory: temporary }); server.listen(0, '127.0.0.1'); await once(server, 'listening');
   production = await createToolServer({ tool: 'neural-network-lab' }); production.listen(0, '127.0.0.1'); await once(production, 'listening');

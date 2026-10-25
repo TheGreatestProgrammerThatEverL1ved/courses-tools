@@ -1,0 +1,644 @@
+COURSES-TOOLS REVIEWER EVIDENCE — de885af
+
+This file contains metadata and the complete original reviewer log, without filtering.
+This is evidence handoff, not a new test run or acceptance of commit 23b4ba5.
+
+METADATA
+{
+  "reviewed_commit": "de885afd3b7a1814ed0f7329828703d0ef787797",
+  "current_remote_commit": "23b4ba564b0eb8dae718fa9b5c8b2cc67839e6f7",
+  "cwd": "/workspace/scratch/bedae36c2e8e/review",
+  "exact_shell_command": "NNLAB_CHROMIUM=/workspace/scratch/bedae36c2e8e/browser-chromium NNLAB_ARTIFACTS=/workspace/scratch/bedae36c2e8e/review-de-full npm run test:browser -w @courses-tools/neural-network-lab > /workspace/scratch/bedae36c2e8e/review-de-full.log 2>&1",
+  "npm_script": "node --test test/browser/*.check.mjs",
+  "execution_policy": "One stock parallel browser gate. No retries, skips, timeout/budget changes, or explicit test-concurrency override.",
+  "result": {
+    "tests": 167,
+    "pass": 147,
+    "fail": 17,
+    "cancelled": 3,
+    "skipped": 0,
+    "duration_ms": 209238.129619,
+    "exit_code": 1
+  },
+  "runtime": {
+    "node": "v24.22.1",
+    "npm": "11.9.0",
+    "browser": "Chromium 153.0.8010.0",
+    "browser_distribution": "@sparticuz/chromium 153.0.0 headless binary, not official Chrome for Testing",
+    "playwright": "1.63.0"
+  },
+  "raw_log_sha256": "75349a75d2b63c7376efe88f737e914794040bd870ee1b7e415a8746513a30d6",
+  "browser_sha256": "53a15d6c3a3d27dfb54c4ba60278b1683136f70cf1e67e989da7dfbd3d451ef0",
+  "environment_capture_utc": "2026-10-25T19:11:58.865195+00:00",
+  "environment_provenance": "Collected AFTER the failed run in the current review workspace. Not a contemporaneous record. No historical CPU load, peak RSS, available RAM, OOM events, throttling, or timing measurements were captured. Do not present current values as measured run-time utilization or proven root cause.",
+  "environment_after_run": {
+    "uname": "Linux 5f26139e66d8 6.18.55 #1 SMP Wed Oct 14 19:45:18 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "os_release": "PRETTY_NAME=\"Ubuntu 24.04.3 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nVERSION=\"24.04.3 LTS (Noble Numbat)\"\nVERSION_CODENAME=noble\nID=ubuntu\nID_LIKE=debian\nHOME_URL=\"https://www.ubuntu.com/\"\nSUPPORT_URL=\"https://help.ubuntu.com/\"\nBUG_REPORT_URL=\"https://bugs.launchpad.net/ubuntu/\"\nPRIVACY_POLICY_URL=\"https://www.ubuntu.com/legal/terms-and-policies/privacy-policy\"\nUBUNTU_CODENAME=noble\nLOGO=ubuntu-logo\n",
+    "lscpu": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           46 bits physical, 57 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  9\nOn-line CPU(s) list:                     0-8\nVendor ID:                               GenuineIntel\nModel name:                              INTEL(R) XEON(R) PLATINUM 8573C\nBIOS Model name:                           CPU @ 0.0GHz\nBIOS CPU family:                         0\nCPU family:                              6\nModel:                                   207\nThread(s) per core:                      1\nCore(s) per socket:                      9\nSocket(s):                               1\nStepping:                                2\nBogoMIPS:                                4599.99\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault fsgsbase tsc_adjust bmi1 hle avx2 smep bmi2 erms invpcid rtm avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx_vnni avx512_bf16 arat avx512vbmi umip waitpkg avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid cldemote movdiri movdir64b fsrm serialize tsxldtrk avx512_fp16 arch_capabilities\nHypervisor vendor:                       KVM\nVirtualization type:                     full\nL1d cache:                               240 KiB (5 instances)\nL1i cache:                               160 KiB (5 instances)\nL2 cache:                                10 MiB (5 instances)\nL3 cache:                                260 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-8\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Vulnerable\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Vulnerable\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Vulnerable\nVulnerability Spectre v1:                Vulnerable: __user pointer sanitization and usercopy barriers only; no swapgs barriers\nVulnerability Spectre v2:                Vulnerable; STIBP: disabled; PBRSB-eIBRS: Not affected; BHI: Vulnerable\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected",
+    "meminfo": "MemTotal:       10206480 kB\nMemFree:         8628488 kB\nMemAvailable:    9404556 kB\nBuffers:            7160 kB\nCached:          1002608 kB\nSwapCached:            0 kB\nActive:           214312 kB\nInactive:         942332 kB\nActive(anon):         96 kB\nInactive(anon):   176696 kB\nActive(file):     214216 kB\nInactive(file):   765636 kB\nUnevictable:       29924 kB\nMlocked:               0 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nDirty:               884 kB\nWriteback:             0 kB\nAnonPages:        176792 kB\nMapped:            69352 kB\nShmem:                12 kB\nKReclaimable:      50628 kB\nSlab:              97292 kB\nSReclaimable:      50628 kB\nSUnreclaim:        46664 kB\nKernelStack:        3232 kB\nPageTables:         4176 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:     5103240 kB\nCommitted_AS:     468976 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:        4552 kB\nVmallocChunk:          0 kB\nPercpu:             2448 kB\nAnonHugePages:         0 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:     45056 kB\nFilePmdMapped:         0 kB\nBalloon:               0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:       30720 kB\nDirectMap2M:     3788800 kB\nDirectMap1G:    17825792 kB\n",
+    "memory_max": "8589934592",
+    "cpu_max": "800000 100000",
+    "cpuset_cpus_effective": "0-8",
+    "node_parallelism": "{\"cpus\":9,\"availableParallelism\":8}"
+  },
+  "limits_interpretation": "Current memory limit 8589934592 bytes = 8 GiB; cpu.max 800000/100000 = 8 CPU time quota; cpuset 0-8 exposes 9 logical CPUs. These limits were collected after the run.",
+  "interpretation": "Screenshot-transient regression and themes/narrow passed. The -(5+5) scenario failed at locator.click before fit execution; this does not establish an estimator error. The full log includes initial failures, parent timeouts and cascade errors. Resource pressure remains unproven. h screenshot/collector refinement was accepted; aggregate E2.9d.2i remains open. Historical environment telemetry cannot be reconstructed."
+}
+
+BEGIN ORIGINAL RAW REVIEWER LOG (UTF-8, unchanged bytes)
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm.
+
+> @courses-tools/neural-network-lab@0.1.0 test:browser
+> node --test test/browser/*.check.mjs
+
+[33m[EVAL] [0mUse of direct `eval` function is strongly discouraged as it poses security risks and may cause issues with minification.
+     [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m ../../node_modules/jsxgraph/src/parser/jessiecode.js:670:27 [38;5;246m][0m
+     [38;5;246m│[0m
+ [38;5;246m670 │[0m [38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249mf[0m[38;5;249mu[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249m=[0m[38;5;249m [0meval[38;5;249m([0m[38;5;249ms[0m[38;5;249mt[0m[38;5;249mr[0m[38;5;249m)[0m[38;5;249m([0m[38;5;249mj[0m[38;5;249mc[0m[38;5;249m)[0m[38;5;249m;[0m
+ [38;5;240m    │[0m                           ──┬─  
+ [38;5;240m    │[0m                             ╰─── Use of direct `eval` here.
+ [38;5;240m    │[0m 
+ [38;5;240m    │[0m [38;5;115mHelp[0m: Consider using indirect eval. For more information, check the documentation: https://rolldown.rs/guide/troubleshooting#avoiding-direct-eval
+[38;5;246m─────╯[0m
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[33m[PLUGIN_TIMINGS] [0mPlugin hooks ran for 6.0s of this 6.9s build (87%).
+The slowest hooks, timed inside each callback (the wait before a callback starts is excluded, the time it awaits is included):
+  - vite:css transform (19%, 1.3s, 1 call)
+Additional hook time came from the hooks below and from hooks under 1s.
+1 hook is listed without a time. Its calls overlapped, so the time inside one call includes work from other calls. To find its cost, profile the build with `node --cpu-prof`:
+  - vite:worker-import-meta-url transform (3 calls)
+See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
+
+[33m[PLUGIN_TIMINGS] [0mPlugin hooks ran for 4.0s of this 4.1s build (98%).
+The slowest hooks, timed inside each callback (the wait before a callback starts is excluded, the time it awaits is included):
+  - vite:build-html transform (95%, 3.9s, 1 call)
+  - vite:worker-import-meta-url transform (95%, 3.9s, 2 calls)
+These rows add up to more than the total. Callbacks can overlap, so the same time counts for more than one row.
+See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
+
+▶ E2.6: штатна довідка, MathLive source та справжній compute Worker
+  ✔ довідка у production: Tab/Shift+Tab, Enter/Space, дві теми та вузький екран (3873.052639ms)
+  ✖ keyboard shortcuts, paste, copy/paste, remount: фактичний source обчислює module Worker (28730.582695ms)
+  ✔ Worker: nested user functions, reserved names, diagnostics, переставлення та recovery (544.572631ms)
+✖ E2.6: штатна довідка, MathLive source та справжній compute Worker (44437.366007ms)
+[33m[PLUGIN_TIMINGS] [0mPlugin hooks ran for 5.1s of this 5.4s build (94%).
+1 hook is listed without a time. Its calls overlapped, so the time inside one call includes work from other calls. To find its cost, profile the build with `node --cpu-prof`:
+  - vite:worker-import-meta-url transform (2 calls)
+See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
+
+▶ g: справжні store/session/fit Worker, execution-time fences та atomic history без продуктового UI
+  ✔ незалежні числа offscreen/range/singleton/domain/tiny; X незмінний (6235.056169ms)
+  ✔ одна history-зміна, точні undo/redo, no-op з redo і MathLive-owned source (1326.614513ms)
+  ✔ негайні source/versions/extent/publication/visibility/transaction/epoch/retry fences до coalesced submit (34559.014919ms)
+  ✔ фактичний DOM extent до ResizeObserver та збереження accepted геометрії під час pending (2112.019576ms)
+  ✖ partial/domain/empty/budget/numeric/preparation відмови без partial commit чи втрати redo (58798.445398ms)
+  ✖ duplicate result і повторні cancel/retry/dispose/remount без revival чи Worker leaks (7.023459ms)
+  ✖ refinement: reentrant dispose у commit зберігає applied completion та terminal disposed (1.326637ms)
+  ✖ refinement: cancelled listener dispose не відновлює display або Worker після source change (4.483647ms)
+✖ g: справжні store/session/fit Worker, execution-time fences та atomic history без продуктового UI (108966.623738ms)
+[33m[EVAL] [0mUse of direct `eval` function is strongly discouraged as it poses security risks and may cause issues with minification.
+     [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m ../../node_modules/jsxgraph/src/parser/jessiecode.js:670:27 [38;5;246m][0m
+     [38;5;246m│[0m
+ [38;5;246m670 │[0m [38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249mf[0m[38;5;249mu[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249m=[0m[38;5;249m [0meval[38;5;249m([0m[38;5;249ms[0m[38;5;249mt[0m[38;5;249mr[0m[38;5;249m)[0m[38;5;249m([0m[38;5;249mj[0m[38;5;249mc[0m[38;5;249m)[0m[38;5;249m;[0m
+ [38;5;240m    │[0m                           ──┬─  
+ [38;5;240m    │[0m                             ╰─── Use of direct `eval` here.
+ [38;5;240m    │[0m 
+ [38;5;240m    │[0m [38;5;115mHelp[0m: Consider using indirect eval. For more information, check the documentation: https://rolldown.rs/guide/troubleshooting#avoiding-direct-eval
+[38;5;246m─────╯[0m
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[33m[PLUGIN_TIMINGS] [0mPlugin hooks ran for 4.4s of this 5.2s build (84%).
+1 hook is listed without a time. Its calls overlapped, so the time inside one call includes work from other calls. To find its cost, profile the build with `node --cpu-prof`:
+  - vite:worker-import-meta-url transform (3 calls)
+See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
+
+▶ E2.2: продуктовий MathLive-редактор одного виразу
+  ✔ production: клавіатура, keypad, локальні шрифти, теми й вузький екран (2483.075084ms)
+  ✔ dev: MathLive отримує локальні WOFF2 (1564.62505ms)
+  ✔ scientific степінь і компактний корінь зберігають значення після вставлення, відновлення й редагування (5330.78373ms)
+  ✔ реальний Ctrl+C/Ctrl+V і Ctrl+X/Ctrl+V відновлюють підтримувані вирази (32753.178528ms)
+  ✖ fixture: source, paste gate, undo/redo, фокус, resize/theme та remount (59038.023212ms)
+✖ E2.2: продуктовий MathLive-редактор одного виразу (106871.924496ms)
+[33m[EVAL] [0mUse of direct `eval` function is strongly discouraged as it poses security risks and may cause issues with minification.
+     [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m ../../node_modules/jsxgraph/src/parser/jessiecode.js:670:27 [38;5;246m][0m
+     [38;5;246m│[0m
+ [38;5;246m670 │[0m [38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249mf[0m[38;5;249mu[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249m=[0m[38;5;249m [0meval[38;5;249m([0m[38;5;249ms[0m[38;5;249mt[0m[38;5;249mr[0m[38;5;249m)[0m[38;5;249m([0m[38;5;249mj[0m[38;5;249mc[0m[38;5;249m)[0m[38;5;249m;[0m
+ [38;5;240m    │[0m                           ──┬─  
+ [38;5;240m    │[0m                             ╰─── Use of direct `eval` here.
+ [38;5;240m    │[0m 
+ [38;5;240m    │[0m [38;5;115mHelp[0m: Consider using indirect eval. For more information, check the documentation: https://rolldown.rs/guide/troubleshooting#avoiding-direct-eval
+[38;5;246m─────╯[0m
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[33m[PLUGIN_TIMINGS] [0mPlugin hooks ran for 5.5s of this 7.4s build (74%).
+1 hook is listed without a time. Its calls overlapped, so the time inside one call includes work from other calls. To find its cost, profile the build with `node --cpu-prof`:
+  - vite:worker-import-meta-url transform (3 calls)
+See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
+
+▶ h: продуктовий curve-fit control → session → справжній Worker → accepted geometry/labels
+  ✔ production: real MathLive/Tab/Enter/Space, focus, exact undo/redo and independent editor history (4102.959401ms)
+  ✔ refinement: real button/Worker arithmetic constant 10 (2873.723814ms)
+  ✔ refinement: real button/Worker arithmetic constant 5+5 (3809.217835ms)
+  ✔ refinement: real button/Worker arithmetic constant 100/10 (26233.169758ms)
+  ✔ refinement: real button/Worker arithmetic constant 20-10 (3055.098509ms)
+  ✔ refinement: real button/Worker arithmetic constant \operatorname{sigmoid}(0)*20 (2830.815037ms)
+  ✖ refinement: real button/Worker arithmetic constant -(5+5) (58198.276587ms)
+  ✔ refinement: real button/Worker arithmetic constant 20-30 (2539.971585ms)
+  ✔ refinement: real button/Worker arithmetic constant (2+3)*(4-2) (2522.839586ms)
+  ✔ refinement: fallback font, narrow pending/transport recovery fit without scrolling and keep extent/focus (12803.02968ms)
+  ✔ automatic accuracy: independent normal/constant/singleton/tiny/large-offset examples and old-Y independence (4850.617709ms)
+  ✔ offscreen/partial/domain: independent analysis, current geometry, domain gaps and label (2367.053872ms)
+  ✔ failure diagnostics: actual empty/budget/unresolved/numeric and transport, stable extent, redo and explicit recovery (3184.313824ms)
+  ✔ no-op with redo, exact undo/redo, duplicate and no automatic fit/render loop (2041.426689ms)
+  ✔ pending leaves editor/pan/zoom/Home active; each cancels, stale/duplicate delivery cannot change newer target (4810.008967ms)
+  ✔ new target clears prior failure; execution-time stale button/duplicate activation is guarded by session (2033.800897ms)
+  ✔ availability for empty/invalid/hidden, and compact desktop keeps plane/controls inside panel (2142.234715ms)
+  ✔ read-only failed-wait diagnostic: original error, captured/current intent, held delivery and document unchanged (1788.361074ms)
+  ✔ screenshot regression: pending panel capture keeps extent; controlled 1x1 transient cancels and rejects stale result (2224.01344ms)
+  ✔ both themes/narrow: stable pending/error geometry, focus, contrast, current curve and point labels/screenshots (6444.086261ms)
+  ✔ StrictMode cleanup/remount: pending termination, listeners, no revival, fresh button subscription (4392.873696ms)
+✖ h: продуктовий curve-fit control → session → справжній Worker → accepted geometry/labels (163075.380394ms)
+[33m[EVAL] [0mUse of direct `eval` function is strongly discouraged as it poses security risks and may cause issues with minification.
+     [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m ../../node_modules/jsxgraph/src/parser/jessiecode.js:670:27 [38;5;246m][0m
+     [38;5;246m│[0m
+ [38;5;246m670 │[0m [38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249mf[0m[38;5;249mu[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249m=[0m[38;5;249m [0meval[38;5;249m([0m[38;5;249ms[0m[38;5;249mt[0m[38;5;249mr[0m[38;5;249m)[0m[38;5;249m([0m[38;5;249mj[0m[38;5;249mc[0m[38;5;249m)[0m[38;5;249m;[0m
+ [38;5;240m    │[0m                           ──┬─  
+ [38;5;240m    │[0m                             ╰─── Use of direct `eval` here.
+ [38;5;240m    │[0m 
+ [38;5;240m    │[0m [38;5;115mHelp[0m: Consider using indirect eval. For more information, check the documentation: https://rolldown.rs/guide/troubleshooting#avoiding-direct-eval
+[38;5;246m─────╯[0m
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[33m[PLUGIN_TIMINGS] [0mPlugin hooks ran for 4.8s of this 7.4s build (65%).
+1 hook is listed without a time. Its calls overlapped, so the time inside one call includes work from other calls. To find its cost, profile the build with `node --cpu-prof`:
+  - vite:worker-import-meta-url transform (3 calls)
+See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
+
+▶ E2.9d.1: fit поточної окремої точки, accepted geometry/history та lifecycle
+  ✔ production: real Tab/Enter/Space, one undo/redo and current MathLive source/history (2609.069019ms)
+  ✔ refinement production: real ArrowRight pan → fit, source/history and no-op with redo (2671.782719ms)
+  ✔ refinement: counterexample, real fractional zoom/mouse pan → fit, label and exact undo/redo/no-op (2943.790941ms)
+  ✔ independent bounds, offscreen eligibility, one atomic history/revision, renderer center and label (27252.100595ms)
+  ✔ centered no-op preserves snapshot/redo/revisions/publication and makes no Worker request (1522.926167ms)
+  ✔ execution-time fences despite stale React control; pending/source/viewport/epoch and old duplicate replies (2218.960143ms)
+  ✔ disabled empty/curve/error/hidden/active numeric or mouse transaction, atomic numeric diagnostic and recovery (2544.653037ms)
+  ✔ accepted screenshots, light/dark/narrow/resize, remount and disposed control cleanup (61176.582522ms)
+✔ E2.9d.1: fit поточної окремої точки, accepted geometry/history та lifecycle (110817.922609ms)
+[33m[PLUGIN_TIMINGS] [0mPlugin hooks ran for 6.9s of this 7.1s build (97%).
+The slowest hooks, timed inside each callback (the wait before a callback starts is excluded, the time it awaits is included):
+  - vite:build-html transform (61%, 4.4s, 1 call)
+Additional hook time came from the hooks below and from hooks under 1s.
+1 hook is listed without a time. Its calls overlapped, so the time inside one call includes work from other calls. To find its cost, profile the build with `node --cpu-prof`:
+  - vite:worker-import-meta-url transform (3 calls)
+See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
+
+▶ f.2: fit scheduler у справжньому production module Worker, без session/store/UI
+  ✔ default factory: незалежні числа, контекст, singleton, raw domain та math failures (1007.889614ms)
+  ✔ cooperative supersession: одна active/latest pending, незмінний snapshot, ack і всі tickets (1296.483329ms)
+  ✔ delayed/duplicate справжні результати, latest-only і retired callbacks (1823.285312ms)
+  ✔ watchdog hard terminate, replay latest, main-thread responsiveness та незалежна interactive lane (5077.837115ms)
+  ✖ bounded hang replay, error latch та explicit restart (13638.828683ms)
+  ✔ справжні startup/error/malformed відмови та bounded recovery без підміни чисел (15410.378701ms)
+  ✔ повторні cancel/restart/dispose, late callbacks і фактичне закриття Worker targets (4084.775088ms)
+✖ f.2: fit scheduler у справжньому production module Worker, без session/store/UI (49956.955936ms)
+[33m[PLUGIN_TIMINGS] [0mPlugin hooks ran for 4.3s of this 4.5s build (96%).
+The slowest hooks, timed inside each callback (the wait before a callback starts is excluded, the time it awaits is included):
+  - vite:worker-import-meta-url transform (92%, 4.1s, 1 call)
+Additional hook time came from hooks under 1s.
+See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
+
+▶ f.1: production module fit Worker без scheduler/UI integration
+  ✔ числа, raw domain, authoritative snapshot, контекст і singleton (1452.796471ms)
+  ✔ preparation failures, empty та незмінні lowered budgets (979.397136ms)
+  ✔ busy/foreign/malformed повідомлення, cancel під час роботи, main thread і наступний request (1113.670106ms)
+  ✔ cleanup під час роботи й повторні справжні Worker targets (3361.182096ms)
+✔ f.1: production module fit Worker без scheduler/UI integration (11810.13959ms)
+[33m[EVAL] [0mUse of direct `eval` function is strongly discouraged as it poses security risks and may cause issues with minification.
+     [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m ../../node_modules/jsxgraph/src/parser/jessiecode.js:670:27 [38;5;246m][0m
+     [38;5;246m│[0m
+ [38;5;246m670 │[0m [38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249mf[0m[38;5;249mu[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249m=[0m[38;5;249m [0meval[38;5;249m([0m[38;5;249ms[0m[38;5;249mt[0m[38;5;249mr[0m[38;5;249m)[0m[38;5;249m([0m[38;5;249mj[0m[38;5;249mc[0m[38;5;249m)[0m[38;5;249m;[0m
+ [38;5;240m    │[0m                           ──┬─  
+ [38;5;240m    │[0m                             ╰─── Use of direct `eval` here.
+ [38;5;240m    │[0m 
+ [38;5;240m    │[0m [38;5;115mHelp[0m: Consider using indirect eval. For more information, check the documentation: https://rolldown.rs/guide/troubleshooting#avoiding-direct-eval
+[38;5;246m─────╯[0m
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[33m[PLUGIN_TIMINGS] [0mPlugin hooks ran for 3.8s of this 5.0s build (77%).
+1 hook is listed without a time. Its calls overlapped, so the time inside one call includes work from other calls. To find its cost, profile the build with `node --cpu-prof`:
+  - vite:worker-import-meta-url transform (3 calls)
+See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
+
+▶ E1.5: modal, переходи між панелями й ізоляція стану
+  ✖ production: миша/Enter/Space, назва, початковий фокус, Tab, Escape, close та backdrop (8536.527171ms)
+  ✖ production: повний keyboard-only шлях у двох темах, desktop і narrow, усі панелі та scroll (9280.530344ms)
+  ✖ production: дві теми, narrow/low viewport, фокус і доступна кнопка закриття (7202.570306ms)
+  ✔ fixture: кілька Tab-елементів, звичайний текст, динамічний hidden і fallback opener (3363.964801ms)
+  ✔ fixture: snapshot/selection/чернетка/history/ревізії/epoch/layout, redo й Worker незмінні (3327.579196ms)
+  ✔ fixture: повторні StrictMode mount/unmount відкритого dialog та всього App знімають modal/scroll lock (2783.985515ms)
+  ✖ fixture: довгий довільний вміст прокручується, остання дія й sticky close доступні в обох темах (56215.471476ms)
+✖ E1.5: modal, переходи між панелями й ізоляція стану (96227.453146ms)
+[33m[EVAL] [0mUse of direct `eval` function is strongly discouraged as it poses security risks and may cause issues with minification.
+     [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m ../../node_modules/jsxgraph/src/parser/jessiecode.js:670:27 [38;5;246m][0m
+     [38;5;246m│[0m
+ [38;5;246m670 │[0m [38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249mf[0m[38;5;249mu[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249m=[0m[38;5;249m [0meval[38;5;249m([0m[38;5;249ms[0m[38;5;249mt[0m[38;5;249mr[0m[38;5;249m)[0m[38;5;249m([0m[38;5;249mj[0m[38;5;249mc[0m[38;5;249m)[0m[38;5;249m;[0m
+ [38;5;240m    │[0m                           ──┬─  
+ [38;5;240m    │[0m                             ╰─── Use of direct `eval` here.
+ [38;5;240m    │[0m 
+ [38;5;240m    │[0m [38;5;115mHelp[0m: Consider using indirect eval. For more information, check the documentation: https://rolldown.rs/guide/troubleshooting#avoiding-direct-eval
+[38;5;246m─────╯[0m
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+▶ E2.9c.2: keyboard pan, accepted geometry та lifecycle
+  ✖ E2.9c.2: production Tab/focus/keydown, document undo/redo and independent MathLive history (58641.377877ms)
+  ✔ E2.9c.2: four directions/Shift, real autorepeat and one undo/redo per keydown, point/curve and both labels (11189.465488ms)
+  ✔ E2.9c.2: editor/controls/splitters/inspector isolation, modifiers, mouse/numeric guard and atomic numerical diagnostic (2852.661914ms)
+  ✔ E2.9c.2: pending/burst repeat uses latest bounds, stale duplicate response cannot restore geometry or either label (3002.040738ms)
+  ✔ E2.9c.2: accepted screenshots in both themes, narrow/resize/remount, focus and listener cleanup (5991.622349ms)
+✖ E2.9c.2: keyboard pan, accepted geometry та lifecycle (86878.585943ms)
+[33m[EVAL] [0mUse of direct `eval` function is strongly discouraged as it poses security risks and may cause issues with minification.
+     [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m ../../node_modules/jsxgraph/src/parser/jessiecode.js:670:27 [38;5;246m][0m
+     [38;5;246m│[0m
+ [38;5;246m670 │[0m [38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249mf[0m[38;5;249mu[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249m=[0m[38;5;249m [0meval[38;5;249m([0m[38;5;249ms[0m[38;5;249mt[0m[38;5;249mr[0m[38;5;249m)[0m[38;5;249m([0m[38;5;249mj[0m[38;5;249mc[0m[38;5;249m)[0m[38;5;249m;[0m
+ [38;5;240m    │[0m                           ──┬─  
+ [38;5;240m    │[0m                             ╰─── Use of direct `eval` here.
+ [38;5;240m    │[0m 
+ [38;5;240m    │[0m [38;5;115mHelp[0m: Consider using indirect eval. For more information, check the documentation: https://rolldown.rs/guide/troubleshooting#avoiding-direct-eval
+[38;5;246m─────╯[0m
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[33m[PLUGIN_TIMINGS] [0mPlugin hooks ran for 58.4s of this 59.8s build (98%).
+1 hook is listed without a time. Its calls overlapped, so the time inside one call includes work from other calls. To find its cost, profile the build with `node --cpu-prof`:
+  - vite:worker-import-meta-url transform (3 calls)
+See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
+
+▶ E2.7c: продуктовий renderer, числові координати та lifecycle
+  ✔ production: keyboard → snapshot → module Worker → видима крива; CSP без unsafe-eval (2593.742148ms)
+  ✔ E2.8a: MathLive → Worker → marker, незалежні mathematical/screen координати й cleanup переходів (2603.721007ms)
+  ✔ E2.8a: resize, дві теми desktop/narrow та remount зберігають source і координати точки (5931.315141ms)
+  ✔ E2.8d: keyboard, всі SVG-сегменти/точка, opacity=0/offscreen і toggle без Worker traffic (2973.408491ms)
+  ✔ E2.8d: hidden source/viewport/styles, pending/stale та invalid→valid з visibility/style undo (2057.498303ms)
+  ✔ E2.8d: дві теми, narrow/resize/remount, hidden styles і числовий transaction UI (4814.163118ms)
+  ✔ E2.8d refinement: спільні назви й хронологія visibility → style → undo/redo через controls (4501.698698ms)
+  ✔ E2.8d: production keyboard/focus, document undo/redo зберігає MathLive source/undo (1077.4709ms)
+  ✔ E2.9c.1: production real mouse drag, document undo/redo and independent MathLive source/history (1485.354317ms)
+  ✔ E2.9c.1: real horizontal/vertical/diagonal point/curve drag, labels, single undo/redo, click/return preserve redo and controls (4798.619498ms)
+  ✔ E2.9c.1: pending/burst mouse navigation, final pointerup, delayed duplicate response fences geometry and both labels (1497.744002ms)
+  ✔ E2.9c.1: real capture Escape/cancel/lost/resize/unmount/replace cleanup and foreign transaction protection (2494.947642ms)
+  ℹ pan lifecycle: Escape
+  ℹ pan lifecycle: pointercancel
+  ℹ pan lifecycle: lost
+  ℹ pan lifecycle: resize
+  ℹ pan lifecycle: splitter
+  ℹ pan lifecycle: unmount
+  ℹ pan lifecycle: replace
+  ℹ pan lifecycle: external
+  ✔ E2.9c.1: both themes, desktop/narrow/resize return, point/curve screenshots and lifecycle (5237.125972ms)
+  ✔ E2.9b: production Home/zoom/history зберігає source і власне MathLive undo (1549.620918ms)
+  ✔ E2.9b: стандартні bounds замість mount snapshot; атомарна history, point/curve labels та no-op з redo без Worker (2647.685857ms)
+  ✔ E2.9b: Home pending/burst і hidden — latest-only та delayed/duplicate fences обох підписів (2153.660614ms)
+  ✔ E2.9b: Home keyboard/focus, теми/narrow/resize, transaction disabled та remount/cleanup (5111.106961ms)
+  ✔ E2.9b: Home прибирає zoom error і зберігає діагностику неправильної формули (1183.515387ms)
+  ✔ E2.9a: production keyboard zoom/history зберігає MathLive source та власне undo редактора (1395.430307ms)
+  ✔ E2.9a: справжні кнопки, bounds/центр, геометрія й обидва підписи після zoom та undo/redo (2663.639549ms)
+  ✔ E2.9a: button burst читає latest viewport; delayed/duplicate Worker не повертає стару геометрію/підписи (1757.698685ms)
+  ✔ E2.9a: keyboard/focus, дві теми, narrow/resize/remount і numeric-transaction disabled (4878.243033ms)
+  ✔ E2.9a: недопустимий zoom має UI-пояснення, без partial document/history/revisions/traffic (523.603733ms)
+  ✔ E2.8f: literal curve label, keyboard/history/MathLive та незмінні SVG/publication/Worker traffic (1319.408415ms)
+  ✔ E2.8f: independent line/x²/1/x placement, partial/gaps та відсутня видима геометрія (2052.003396ms)
+  ✔ E2.8f: pending/source/viewport/epoch stale fences, hidden та error label edits (1845.171858ms)
+  ✔ E2.8f: дві теми, narrow/resize/remount/cleanup та screenshots (2739.524706ms)
+  ✔ E2.8e: literal Unicode/HTML/math text, keyboard/focus, history без зміни SVG/styles/Worker traffic (1090.830295ms)
+  ✔ E2.8e: pending/stale, hidden/source/error/curve/epoch transitions ніколи не повертають старий підпис (1764.926494ms)
+  ✔ E2.8e: реальне положення, дві теми/narrow/resize, edge points, remount та cleanup (2318.230769ms)
+  ✔ E2.8c: keyboard/SVG, marker identity, theme/custom, transparent centre, resize/narrow і cleanup (4412.385986ms)
+  ✔ E2.8c: document/MathLive undo, незалежність стилів і pending/stale transitions (1515.425245ms)
+  ✔ E2.8b: keyboard/SVG, всі сегменти 1/x, theme/custom у двох темах desktop/narrow без mathematical requests (2466.914807ms)
+  ✔ E2.8b: document/MathLive undo, source transitions і стиль під час pending/stale (1591.88999ms)
+  ✔ E2.8a: stale point response не відновлює старий marker, invalid→valid та Worker recovery (1135.766421ms)
+  ✔ незалежні числа й renderer coordinates: пряма/x²/1÷x/sqrt/sigmoid/піки/Power (1759.153688ms)
+  ✔ tan numerical fixture: кожен gap має окремі renderer paths (544.31284ms)
+  ✔ invalid → valid, burst, resize, тема й вимкнена навігація (1324.328007ms)
+  ✔ справжня delayed/stale відповідь не відновлює кадр іншого source/epoch (848.212785ms)
+  ✔ Worker HTTP failure → явне recovery з актуальним source (840.525564ms)
+  ✔ desktop/narrow у двох темах; 3 remount без board/Worker накопичення (1787.534629ms)
+✔ E2.7c: продуктовий renderer, числові координати та lifecycle (157317.551287ms)
+▶ production React і module Worker через createToolServer
+  ✔ локальні assets, справжня відповідь module Worker та закриття сторінки (1029.415189ms)
+  ✔ відмова завантаження справжнього Worker видима й UI залишається доступним (772.178963ms)
+  ✔ відсутні ресурси та E0 не підміняються продуктовим HTML (54.64133ms)
+✔ production React і module Worker через createToolServer (2054.069814ms)
+[33m[PLUGIN_TIMINGS] [0mPlugin hooks ran for 3.6s of this 3.7s build (99%).
+The slowest hooks, timed inside each callback (the wait before a callback starts is excluded, the time it awaits is included):
+  - vite:build-html transform (97%, 3.6s, 1 call)
+  - vite:worker-import-meta-url transform (97%, 3.5s, 2 calls)
+These rows add up to more than the total. Callbacks can overlap, so the same time counts for more than one row.
+See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
+
+▶ E2.7b: справжній browser module Worker, геометрія та lifecycle
+  ✔ refinement: sigmoid peak у production module Worker (2551.635004ms)
+  ✔ refinement: relu peak у production module Worker (2016.709917ms)
+  ✔ E2.8a: default module Worker, scalar/function контекст точки та оновлення визначення (540.180549ms)
+  ✔ Power: integer cancellation, direct, visible geometry (663.026104ms)
+  ✔ Power: integer cancellation, scalar, visible geometry (617.682412ms)
+  ✔ Power: integer cancellation, function, visible geometry (702.447399ms)
+  ✔ Power: integer cancellation, exponent function, visible geometry (563.404653ms)
+  ✔ Power: decimal cancellation, direct, visible geometry (642.074538ms)
+  ✔ Power: decimal cancellation, scalar, visible geometry (522.067713ms)
+  ✔ Power: decimal cancellation, function, visible geometry (675.577476ms)
+  ✔ Power: decimal cancellation, exponent function, visible geometry (589.46579ms)
+  ✔ числа, metadata, raw domain, immutable publication і наступне clone-повідомлення (970.200428ms)
+  ✔ burst + formula/viewport/epoch заміна між порціями; cancel реально оброблено тим самим Worker (930.78903ms)
+  ✔ delayed/stale/duplicate geometry не замінює новий frame (982.771324ms)
+  ✔ cancel/dispose під час порцій; recovery і queued callbacks не оживляють geometry (988.458118ms)
+  ✔ синхронний hang: watchdog, main thread, bounded recovery з актуальною geometry (3449.153105ms)
+✔ E2.7b: справжній browser module Worker, геометрія та lifecycle (21263.518818ms)
+[33m[PLUGIN_TIMINGS] [0mPlugin hooks ran for 3.7s of this 3.8s build (98%).
+The slowest hooks, timed inside each callback (the wait before a callback starts is excluded, the time it awaits is included):
+  - vite:build-html transform (96%, 3.7s, 1 call)
+  - vite:worker-import-meta-url transform (96%, 3.6s, 2 calls)
+These rows add up to more than the total. Callbacks can overlap, so the same time counts for more than one row.
+See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
+
+▶ E2.5: продуктовий scheduler зі справжніми browser module Workers через локальний build
+  ✔ default factory: module Worker E2.4, незалежні 11 → 14, domain діагностики локальні (798.645294ms)
+  ✔ burst: latest pending, old epoch і delayed/duplicate 11 не публікуються після 14 (1033.213328ms)
+  ✔ watchdog справді terminate() синхронного зависання; main input/rAF живі, latest snapshot recovery (3718.276769ms)
+  ✔ повторне зависання вичерпує automatic restart; явний restart відновлює виконання (3607.120944ms)
+  ✔ cancel завершує active й pending; наступний повний snapshot у новому Worker (2472.97357ms)
+  ✔ manual restart і callbacks попередньої Worker-сесії не повертають старий snapshot (866.708869ms)
+  ✔ dispose під час hang/pending, timers і 10 повторних lifecycle не накопичують Workers/listeners (5816.175866ms)
+  ✔ malformed-once: контрольована відмова та explicit recovery (696.073734ms)
+  ✔ error-once: контрольована відмова та explicit recovery (726.656218ms)
+  ✔ silent-once: контрольована відмова та explicit recovery (5402.269293ms)
+  ✔ справжня відмова HTTP-завантаження module Worker дає recovery (470.362448ms)
+✔ E2.5: продуктовий scheduler зі справжніми browser module Workers через локальний build (29633.416333ms)
+▶ E1.4: теми на production build
+  ✔ system за замовчуванням, live system, клавіатурний вибір, явний пріоритет і reload (2721.052037ms)
+  ✔ збережена тема до першого кадру з CSS, поки React bundle заблокований (2088.972609ms)
+  ✔ некоректне збережене значення повертає system і допускає новий вибір (1872.516003ms)
+  ✔ storage getter відхилено: запуск і перемикання працюють (998.79867ms)
+  ✔ storage read відхилено: запуск і перемикання працюють (1006.626643ms)
+  ✔ storage write відхилено: запуск і перемикання працюють (829.167314ms)
+  ✔ дві теми: desktop/narrow, resize, Worker error/retry, фокус і контраст (6191.089882ms)
+✔ E1.4: теми на production build (15822.943816ms)
+[33m[EVAL] [0mUse of direct `eval` function is strongly discouraged as it poses security risks and may cause issues with minification.
+     [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m ../../node_modules/jsxgraph/src/parser/jessiecode.js:670:27 [38;5;246m][0m
+     [38;5;246m│[0m
+ [38;5;246m670 │[0m [38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249mf[0m[38;5;249mu[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249m=[0m[38;5;249m [0meval[38;5;249m([0m[38;5;249ms[0m[38;5;249mt[0m[38;5;249mr[0m[38;5;249m)[0m[38;5;249m([0m[38;5;249mj[0m[38;5;249mc[0m[38;5;249m)[0m[38;5;249m;[0m
+ [38;5;240m    │[0m                           ──┬─  
+ [38;5;240m    │[0m                             ╰─── Use of direct `eval` here.
+ [38;5;240m    │[0m 
+ [38;5;240m    │[0m [38;5;115mHelp[0m: Consider using indirect eval. For more information, check the documentation: https://rolldown.rs/guide/troubleshooting#avoiding-direct-eval
+[38;5;246m─────╯[0m
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+▶ E1.3: production layout і fixture з реальним React/store
+  ✔ видимі чотири панелі, 1366×768 / 1920×1080 / 390×844, scroll і фокус (1785.043983ms)
+  ✔ mouse drag усіх меж, release за межами розділювача, мінімальні розміри (2094.168778ms)
+  ✔ keyboard: кроки, Home/End, семантика separator й history (1821.306333ms)
+  ✔ Escape, реальний touch pointercancel, lost capture і resize під час жесту (1279.917367ms)
+  ✔ desktop → constrained → narrow → desktop зберігає бажані пропорції й стан; unmount cleanup (1809.034177ms)
+  ✔ E1.4: тема зберігає весь snapshot, DOM-панелі, Worker, redo та активну математичну транзакцію (2401.397078ms)
+✔ E1.3: production layout і fixture з реальним React/store (14367.262942ms)
+ℹ tests 167
+ℹ suites 0
+ℹ pass 147
+ℹ fail 17
+ℹ cancelled 3
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 209238.129619
+
+✖ failing tests:
+
+test at test/browser/activations.check.mjs:139:11
+✖ keyboard shortcuts, paste, copy/paste, remount: фактичний source обчислює module Worker (28730.582695ms)
+  page.screenshot: Timeout 5000ms exceeded.
+  Call log:
+  [2m  - taking page screenshot[22m
+  [2m  - waiting for fonts to load...[22m
+  
+      at screenshot (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/activations.check.mjs:61:16)
+      at async TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/activations.check.mjs:179:5)
+      at async TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/activations.check.mjs:139:3) {
+    name: 'TimeoutError',
+    log: [ '  - taking page screenshot', '  - waiting for fonts to load...' ]
+  }
+
+test at test/browser/curve-fit-session.check.mjs:135:11
+✖ partial/domain/empty/budget/numeric/preparation відмови без partial commit чи втрати redo (58798.445398ms)
+  page.waitForFunction: Timeout 10000ms exceeded.
+      at ready (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/curve-fit-session.check.mjs:14:28)
+      at create (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/curve-fit-session.check.mjs:63:11)
+      at async TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/curve-fit-session.check.mjs:144:7)
+      at async TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/curve-fit-session.check.mjs:135:3) {
+    name: 'TimeoutError',
+    log: []
+  }
+
+test at test/browser/curve-fit-session.check.mjs:153:11
+✖ duplicate result і повторні cancel/retry/dispose/remount без revival чи Worker leaks (7.023459ms)
+  browser.newPage: Target page, context or browser has been closed
+      at open (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/curve-fit-session.check.mjs:47:32)
+      at TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/curve-fit-session.check.mjs:154:24)
+      at TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/curve-fit-session.check.mjs:153:11) {
+    log: []
+  }
+
+test at test/browser/curve-fit-session.check.mjs:169:11
+✖ refinement: reentrant dispose у commit зберігає applied completion та terminal disposed (1.326637ms)
+  browser.newPage: Target page, context or browser has been closed
+      at open (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/curve-fit-session.check.mjs:47:32)
+      at TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/curve-fit-session.check.mjs:170:24)
+      at TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/curve-fit-session.check.mjs:169:11) {
+    log: []
+  }
+
+test at test/browser/curve-fit-session.check.mjs:187:11
+✖ refinement: cancelled listener dispose не відновлює display або Worker після source change (4.483647ms)
+  browser.newPage: Target page, context or browser has been closed
+      at open (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/curve-fit-session.check.mjs:47:32)
+      at TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/curve-fit-session.check.mjs:188:24)
+      at TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/curve-fit-session.check.mjs:187:11) {
+    log: []
+  }
+
+test at test/browser/curve-fit-session.check.mjs:23:1
+✖ g: справжні store/session/fit Worker, execution-time fences та atomic history без продуктового UI (108966.623738ms)
+  'test timed out after 90000ms'
+
+test at test/browser/editor.check.mjs:229:11
+✖ fixture: source, paste gate, undo/redo, фокус, resize/theme та remount (59038.023212ms)
+  keyboard.press: Target page, context or browser has been closed
+      at TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/editor.check.mjs:309:52)
+      at async TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/editor.check.mjs:229:3) {
+    log: []
+  }
+
+test at test/browser/editor.check.mjs:27:1
+✖ E2.2: продуктовий MathLive-редактор одного виразу (106871.924496ms)
+  'test timed out after 90000ms'
+
+test at test/browser/fit-curve.check.mjs:212:14
+✖ refinement: real button/Worker arithmetic constant -(5+5) (58198.276587ms)
+  locator.click: Timeout 15000ms exceeded.
+  Call log:
+  [2m  - waiting for getByRole('button', { name: 'Підлаштувати Y до кривої на поточному X', exact: true })[22m
+  [2m    - locator resolved to <button type="button" aria-disabled="false" aria-describedby="_r_1_">Підлаштувати Y до кривої на поточному X</button>[22m
+  [2m  - attempting click action[22m
+  [2m    - waiting for element to be visible, enabled and stable[22m
+  
+      at TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/fit-curve.check.mjs:215:21)
+      at async TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/fit-curve.check.mjs:212:6) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByRole('button', { name: 'Підлаштувати Y до кривої на поточному X', exact: true })", '    - locator resolved to <button type="button" aria-disabled="false" aria-describedby="_r_1_">Підлаштувати Y до кривої на поточному X</button>', '  - attempting click action', '    - waiting for element to be visible, enabled and stable' ]
+  }
+
+test at test/browser/fit-scheduler.check.mjs:156:11
+✖ bounded hang replay, error latch та explicit restart (13638.828683ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'preparation-failed'
+  - 'estimated'
+  
+      at estimated (file:///workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/fit-scheduler.check.mjs:20:67)
+      at TestContext.<anonymous> (file:///workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/fit-scheduler.check.mjs:163:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async TestContext.<anonymous> (file:///workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/fit-scheduler.check.mjs:156:3)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'preparation-failed',
+    expected: 'estimated',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/browser/focus.check.mjs:91:11
+✖ production: миша/Enter/Space, назва, початковий фокус, Tab, Escape, close та backdrop (8536.527171ms)
+  locator.click: Timeout 5000ms exceeded.
+  Call log:
+  [2m  - waiting for getByRole('button', { name: 'Відкрити інспектор', exact: true })[22m
+  [2m    - locator resolved to <button type="button" aria-haspopup="dialog" class="inspector-opener">Відкрити інспектор</button>[22m
+  [2m  - attempting click action[22m
+  [2m    - waiting for element to be visible, enabled and stable[22m
+  [2m    - element is visible, enabled and stable[22m
+  [2m    - scrolling into view if needed[22m
+  [2m    - done scrolling[22m
+  [2m    - performing click action[22m
+  
+      at TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/focus.check.mjs:94:24)
+      at async TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/focus.check.mjs:91:3) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByRole('button', { name: 'Відкрити інспектор', exact: true })", '    - locator resolved to <button type="button" aria-haspopup="dialog" class="inspector-opener">Відкрити інспектор</button>', '  - attempting click action', '    - waiting for element to be visible, enabled and stable', '    - element is visible, enabled and stable', '    - scrolling into view if needed', '    - done scrolling', '    - performing click action' ]
+  }
+
+test at test/browser/focus.check.mjs:121:11
+✖ production: повний keyboard-only шлях у двох темах, desktop і narrow, усі панелі та scroll (9280.530344ms)
+  page.goto: Timeout 5000ms exceeded.
+  Call log:
+  [2m  - navigating to "http://127.0.0.1:33327/", waiting until "load"[22m
+  
+      at open (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/focus.check.mjs:87:16)
+      at async TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/focus.check.mjs:124:22)
+      at async TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/focus.check.mjs:121:3) {
+    name: 'TimeoutError',
+    log: [ '  - navigating to "http://127.0.0.1:33327/", waiting until "load"' ]
+  }
+
+test at test/browser/focus.check.mjs:158:11
+✖ production: дві теми, narrow/low viewport, фокус і доступна кнопка закриття (7202.570306ms)
+  page.goto: Timeout 5000ms exceeded.
+  Call log:
+  [2m  - navigating to "http://127.0.0.1:33327/", waiting until "load"[22m
+  
+      at open (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/focus.check.mjs:87:16)
+      at async TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/focus.check.mjs:159:18)
+      at async TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/focus.check.mjs:158:3) {
+    name: 'TimeoutError',
+    log: [ '  - navigating to "http://127.0.0.1:33327/", waiting until "load"' ]
+  }
+
+test at test/browser/focus.check.mjs:277:11
+✖ fixture: довгий довільний вміст прокручується, остання дія й sticky close доступні в обох темах (56215.471476ms)
+  page.waitForFunction: Timeout 5000ms exceeded.
+      at waitForPong (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/worker-observer.mjs:21:14)
+      at open (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/focus.check.mjs:87:33)
+      at async TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/focus.check.mjs:278:18)
+      at async TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/focus.check.mjs:277:3) {
+    name: 'TimeoutError',
+    log: []
+  }
+
+test at test/browser/focus.check.mjs:56:1
+✖ E1.5: modal, переходи між панелями й ізоляція стану (96227.453146ms)
+  'test timed out after 90000ms'
+
+test at test/browser/keyboard-pan.check.mjs:19:11
+✖ E2.9c.2: production Tab/focus/keydown, document undo/redo and independent MathLive history (58641.377877ms)
+  locator.click: Timeout 15000ms exceeded.
+  Call log:
+  [2m  - waiting for locator('.expression-visibility-controls').getByRole('button', { name: 'Повторити останню зміну документа', exact: true })[22m
+  [2m    - locator resolved to <button type="button" title="Повторити останню зміну документа" aria-label="Повторити останню зміну документа">↷</button>[22m
+  [2m  - attempting click action[22m
+  [2m    - waiting for element to be visible, enabled and stable[22m
+  [2m    - element is visible, enabled and stable[22m
+  [2m    - scrolling into view if needed[22m
+  [2m    - done scrolling[22m
+  [2m    - performing click action[22m
+  
+      at TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/keyboard-pan.check.mjs:42:99)
+      at async TestContext.<anonymous> (/workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab/test/browser/keyboard-pan.check.mjs:19:3) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.expression-visibility-controls').getByRole('button', { name: 'Повторити останню зміну документа', exact: true })", '    - locator resolved to <button type="button" title="Повторити останню зміну документа" aria-label="Повторити останню зміну документа">↷</button>', '  - attempting click action', '    - waiting for element to be visible, enabled and stable', '    - element is visible, enabled and stable', '    - scrolling into view if needed', '    - done scrolling', '    - performing click action' ]
+  }
+npm error Lifecycle script `test:browser` failed with error:
+npm error code 1
+npm error path /workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab
+npm error workspace @courses-tools/neural-network-lab@0.1.0
+npm error location /workspace/scratch/bedae36c2e8e/review/tools/neural-network-lab
+npm error command failed
+npm error command sh -c node --test test/browser/*.check.mjs
+npm notice
+npm notice New major version of npm available! 11.9.0 -> 12.2.1
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.1
+npm notice To update run: npm install -g npm@12.2.1
+npm notice
+
+END ORIGINAL RAW REVIEWER LOG

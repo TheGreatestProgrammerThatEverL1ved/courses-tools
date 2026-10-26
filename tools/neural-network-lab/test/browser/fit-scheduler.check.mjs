@@ -17,7 +17,7 @@ const state = page => page.evaluate(() => window.__fitScheduler.state());
 const submit = (page, request = fitRequest()) => page.evaluate(r => window.__fitScheduler.submit(r.snapshot, r, r.intentId), request);
 function estimated(done, expected) {
   assert.equal(done.status, 'current', JSON.stringify(done));
-  const p = done.publication; assert.ok(isFitResponse(p)); assert.equal(p.result.status, 'estimated');
+  const p = done.publication; assert.ok(isFitResponse(p)); assert.equal(p.result.status, 'estimated', JSON.stringify(p));
   assert.deepEqual(p.result.sampleBounds, expected);
   assert.ok(p.result.bounds[0] <= expected[0] && p.result.bounds[1] >= expected[1]);
   assert.ok(p.result.bounds[1] - p.result.bounds[0] <= expected[1] - expected[0] + 0.2);

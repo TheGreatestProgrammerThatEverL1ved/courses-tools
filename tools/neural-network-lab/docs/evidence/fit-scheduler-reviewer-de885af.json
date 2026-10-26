@@ -1,0 +1,5343 @@
+{
+  "node": "v24.22.1",
+  "chrome": "153.0.8010.0",
+  "scenarios": [
+    {
+      "name": "default factory: незалежні числа, контекст, singleton, raw domain та math failures",
+      "records": []
+    },
+    {
+      "name": "cooperative supersession: одна active/latest pending, незмінний snapshot, ack і всі tickets",
+      "records": [
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/1",
+              "intentId": "intent-long",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "x-x"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 1e-30,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 1,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/1",
+              "intentId": "intent-long",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-cancel"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/101",
+              "intentId": "burst-99",
+              "documentEpoch": 1,
+              "mathRevision": 102,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 801,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/1",
+              "intentId": "intent-long",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-cancelled"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/101",
+              "intentId": "burst-99",
+              "documentEpoch": 1,
+              "mathRevision": 102,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 801,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -3.0000000000000124,
+                        5.000000000000016
+                      ],
+                      "slope": [
+                        1.9999999999999893,
+                        2.0000000000000107
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    -3
+                  ],
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    2,
+                    5
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 9,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 1,
+                  "elapsedMs": 7.100000000093132
+                },
+                "status": "estimated",
+                "bounds": [
+                  -3.0000000000000124,
+                  5.000000000000016
+                ],
+                "sampleBounds": [
+                  -3,
+                  5
+                ],
+                "residuals": [
+                  1.2434497875801753e-14,
+                  1.5987211554602254e-14
+                ],
+                "tolerance": 0.1
+              }
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/1"
+            },
+            {
+              "direction": "out",
+              "type": "fit-cancel",
+              "requestId": "fit-1/1"
+            },
+            {
+              "direction": "in",
+              "type": "fit-cancelled",
+              "requestId": "fit-1/1"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/101"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-1/101"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "delayed/duplicate справжні результати, latest-only і retired callbacks",
+      "records": [
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-cancel"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/2",
+              "intentId": "intent-second",
+              "documentEpoch": 2,
+              "mathRevision": 3,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "x^2"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -3.0000000000000124,
+                        5.000000000000016
+                      ],
+                      "slope": [
+                        1.9999999999999893,
+                        2.0000000000000107
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    -3
+                  ],
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    2,
+                    5
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 9,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 1,
+                  "elapsedMs": 37.299999999813735
+                },
+                "status": "estimated",
+                "bounds": [
+                  -3.0000000000000124,
+                  5.000000000000016
+                ],
+                "sampleBounds": [
+                  -3,
+                  5
+                ],
+                "residuals": [
+                  1.2434497875801753e-14,
+                  1.5987211554602254e-14
+                ],
+                "tolerance": 0.1
+              }
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/2",
+              "intentId": "intent-second",
+              "documentEpoch": 2,
+              "mathRevision": 3,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "x^2"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -5e-324,
+                        4.000000000000007
+                      ],
+                      "slope": [
+                        -4.000000000000014,
+                        4.000000000000014
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    4
+                  ],
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    2,
+                    4
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 8,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 2,
+                  "elapsedMs": 35.1999999997206
+                },
+                "status": "estimated",
+                "bounds": [
+                  -5e-324,
+                  4.000000000000007
+                ],
+                "sampleBounds": [
+                  0,
+                  4
+                ],
+                "residuals": [
+                  5e-324,
+                  7.105427357601002e-15
+                ],
+                "tolerance": 0.1
+              }
+            },
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -3.0000000000000124,
+                        5.000000000000016
+                      ],
+                      "slope": [
+                        1.9999999999999893,
+                        2.0000000000000107
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    -3
+                  ],
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    2,
+                    5
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 9,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 1,
+                  "elapsedMs": 37.299999999813735
+                },
+                "status": "estimated",
+                "bounds": [
+                  -3.0000000000000124,
+                  5.000000000000016
+                ],
+                "sampleBounds": [
+                  -3,
+                  5
+                ],
+                "residuals": [
+                  1.2434497875801753e-14,
+                  1.5987211554602254e-14
+                ],
+                "tolerance": 0.1
+              }
+            },
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/2",
+              "intentId": "intent-second",
+              "documentEpoch": 2,
+              "mathRevision": 3,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "x^2"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -5e-324,
+                        4.000000000000007
+                      ],
+                      "slope": [
+                        -4.000000000000014,
+                        4.000000000000014
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    4
+                  ],
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    2,
+                    4
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 8,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 2,
+                  "elapsedMs": 35.1999999997206
+                },
+                "status": "estimated",
+                "bounds": [
+                  -5e-324,
+                  4.000000000000007
+                ],
+                "sampleBounds": [
+                  0,
+                  4
+                ],
+                "residuals": [
+                  5e-324,
+                  7.105427357601002e-15
+                ],
+                "tolerance": 0.1
+              }
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -3.0000000000000124,
+                        5.000000000000016
+                      ],
+                      "slope": [
+                        1.9999999999999893,
+                        2.0000000000000107
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    -3
+                  ],
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    2,
+                    5
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 9,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 1,
+                  "elapsedMs": 37.299999999813735
+                },
+                "status": "estimated",
+                "bounds": [
+                  -3.0000000000000124,
+                  5.000000000000016
+                ],
+                "sampleBounds": [
+                  -3,
+                  5
+                ],
+                "residuals": [
+                  1.2434497875801753e-14,
+                  1.5987211554602254e-14
+                ],
+                "tolerance": 0.1
+              }
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/2",
+              "intentId": "intent-second",
+              "documentEpoch": 2,
+              "mathRevision": 3,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "x^2"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -5e-324,
+                        4.000000000000007
+                      ],
+                      "slope": [
+                        -4.000000000000014,
+                        4.000000000000014
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    4
+                  ],
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    2,
+                    4
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 8,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 2,
+                  "elapsedMs": 35.1999999997206
+                },
+                "status": "estimated",
+                "bounds": [
+                  -5e-324,
+                  4.000000000000007
+                ],
+                "sampleBounds": [
+                  0,
+                  4
+                ],
+                "residuals": [
+                  5e-324,
+                  7.105427357601002e-15
+                ],
+                "tolerance": 0.1
+              }
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/1"
+            },
+            {
+              "direction": "out",
+              "type": "fit-cancel",
+              "requestId": "fit-1/1"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-1/1"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/2"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-1/2"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-1/1"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-1/2"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-1/1"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-1/2"
+            }
+          ]
+        },
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2",
+              "requestId": "fit-1/3",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2",
+              "requestId": "fit-1/3",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -3.0000000000000124,
+                        5.000000000000016
+                      ],
+                      "slope": [
+                        1.9999999999999893,
+                        2.0000000000000107
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    -3
+                  ],
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    2,
+                    5
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 9,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 1,
+                  "elapsedMs": 27.100000000093132
+                },
+                "status": "estimated",
+                "bounds": [
+                  -3.0000000000000124,
+                  5.000000000000016
+                ],
+                "sampleBounds": [
+                  -3,
+                  5
+                ],
+                "residuals": [
+                  1.2434497875801753e-14,
+                  1.5987211554602254e-14
+                ],
+                "tolerance": 0.1
+              }
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/3"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-1/3"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "watchdog hard terminate, replay latest, main-thread responsiveness та незалежна interactive lane",
+      "records": [
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-cancel"
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/1"
+            },
+            {
+              "direction": "out",
+              "type": "fit-cancel",
+              "requestId": "fit-1/1"
+            }
+          ]
+        },
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2",
+              "requestId": "fit-1/2",
+              "intentId": "intent-latest",
+              "documentEpoch": 1,
+              "mathRevision": 3,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "f(x)"
+                },
+                "rows": [
+                  {
+                    "id": "a",
+                    "source": "a=5"
+                  },
+                  {
+                    "id": "f",
+                    "source": "f(t)=a*t+1"
+                  }
+                ],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2",
+              "requestId": "fit-1/2",
+              "intentId": "intent-latest",
+              "documentEpoch": 1,
+              "mathRevision": 3,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "f(x)"
+                },
+                "rows": [
+                  {
+                    "id": "a",
+                    "source": "a=5"
+                  },
+                  {
+                    "id": "f",
+                    "source": "f(t)=a*t+1"
+                  }
+                ],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -9.000000000000034,
+                        11.000000000000037
+                      ],
+                      "slope": [
+                        4.999999999999973,
+                        5.000000000000027
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    -9
+                  ],
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    2,
+                    11
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 9,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 1,
+                  "elapsedMs": 37.39999999990687
+                },
+                "status": "estimated",
+                "bounds": [
+                  -9.000000000000034,
+                  11.000000000000037
+                ],
+                "sampleBounds": [
+                  -9,
+                  11
+                ],
+                "residuals": [
+                  3.375077994860476e-14,
+                  3.730349362740526e-14
+                ],
+                "tolerance": 0.1
+              }
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/2"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-1/2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "bounded hang replay, error latch та explicit restart",
+      "records": [
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/1"
+            }
+          ]
+        },
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2"
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/1"
+            }
+          ]
+        },
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:3"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:3",
+              "requestId": "fit-1/3",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:3"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:3",
+              "requestId": "fit-1/3",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "status": "preparation-failed",
+                "diagnostic": {
+                  "code": "time-budget",
+                  "message": "Перевищено час обчислення."
+                }
+              }
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/3"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-1/3"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "справжні startup/error/malformed відмови та bounded recovery без підміни чисел",
+      "records": [
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            }
+          ],
+          "responses": [],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            }
+          ]
+        },
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -3.0000000000000124,
+                        5.000000000000016
+                      ],
+                      "slope": [
+                        1.9999999999999893,
+                        2.0000000000000107
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    -3
+                  ],
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    2,
+                    5
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 9,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 1,
+                  "elapsedMs": 36.299999999813735
+                },
+                "status": "estimated",
+                "bounds": [
+                  -3.0000000000000124,
+                  5.000000000000016
+                ],
+                "sampleBounds": [
+                  -3,
+                  5
+                ],
+                "residuals": [
+                  1.2434497875801753e-14,
+                  1.5987211554602254e-14
+                ],
+                "tolerance": 0.1
+              }
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/1"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-1/1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "справжні startup/error/malformed відмови та bounded recovery без підміни чисел",
+      "records": [
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/1"
+            }
+          ]
+        },
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -3.0000000000000124,
+                        5.000000000000016
+                      ],
+                      "slope": [
+                        1.9999999999999893,
+                        2.0000000000000107
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    -3
+                  ],
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    2,
+                    5
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 9,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 1,
+                  "elapsedMs": 28.100000000093132
+                },
+                "status": "estimated",
+                "bounds": [
+                  -3.0000000000000124,
+                  5.000000000000016
+                ],
+                "sampleBounds": [
+                  -3,
+                  5
+                ],
+                "residuals": [
+                  1.2434497875801753e-14,
+                  1.5987211554602254e-14
+                ],
+                "tolerance": 0.1
+              }
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/1"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-1/1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "справжні startup/error/malformed відмови та bounded recovery без підміни чисел",
+      "records": [
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            },
+            {
+              "type": "fit-result"
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/1"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result"
+            }
+          ]
+        },
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -3.0000000000000124,
+                        5.000000000000016
+                      ],
+                      "slope": [
+                        1.9999999999999893,
+                        2.0000000000000107
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    -3
+                  ],
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    2,
+                    5
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 9,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 1,
+                  "elapsedMs": 43.200000000186265
+                },
+                "status": "estimated",
+                "bounds": [
+                  -3.0000000000000124,
+                  5.000000000000016
+                ],
+                "sampleBounds": [
+                  -3,
+                  5
+                ],
+                "residuals": [
+                  1.2434497875801753e-14,
+                  1.5987211554602254e-14
+                ],
+                "tolerance": 0.1
+              }
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/1"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-1/1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "повторні cancel/restart/dispose, late callbacks і фактичне закриття Worker targets",
+      "records": [
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1",
+              "requestId": "fit-1/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "x-x"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 1e-30,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 1,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:1"
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/1"
+            }
+          ]
+        },
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2",
+              "requestId": "fit-1/2",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2",
+              "requestId": "fit-1/3",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "x-x"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 1e-30,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 1,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:2",
+              "requestId": "fit-1/2",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -3.0000000000000124,
+                        5.000000000000016
+                      ],
+                      "slope": [
+                        1.9999999999999893,
+                        2.0000000000000107
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    -3
+                  ],
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    2,
+                    5
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 9,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 1,
+                  "elapsedMs": 32.60000000009313
+                },
+                "status": "estimated",
+                "bounds": [
+                  -3.0000000000000124,
+                  5.000000000000016
+                ],
+                "sampleBounds": [
+                  -3,
+                  5
+                ],
+                "residuals": [
+                  1.2434497875801753e-14,
+                  1.5987211554602254e-14
+                ],
+                "tolerance": 0.1
+              }
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/2"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-1/2"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/3"
+            }
+          ]
+        },
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:3"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:3",
+              "requestId": "fit-1/4",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:3",
+              "requestId": "fit-1/5",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "x-x"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 1e-30,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 1,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:3"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-1:3",
+              "requestId": "fit-1/4",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -3.0000000000000124,
+                        5.000000000000016
+                      ],
+                      "slope": [
+                        1.9999999999999893,
+                        2.0000000000000107
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    -3
+                  ],
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    2,
+                    5
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 9,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 1,
+                  "elapsedMs": 26.90000000037253
+                },
+                "status": "estimated",
+                "bounds": [
+                  -3.0000000000000124,
+                  5.000000000000016
+                ],
+                "sampleBounds": [
+                  -3,
+                  5
+                ],
+                "residuals": [
+                  1.2434497875801753e-14,
+                  1.5987211554602254e-14
+                ],
+                "tolerance": 0.1
+              }
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/4"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-1/4"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-1/5"
+            }
+          ]
+        },
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-2:1"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-2:1",
+              "requestId": "fit-2/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-2:1",
+              "requestId": "fit-2/2",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "x-x"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 1e-30,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 1,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-2:1"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-2:1",
+              "requestId": "fit-2/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -3.0000000000000124,
+                        5.000000000000016
+                      ],
+                      "slope": [
+                        1.9999999999999893,
+                        2.0000000000000107
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    -3
+                  ],
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    2,
+                    5
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 9,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 1,
+                  "elapsedMs": 57.1999999997206
+                },
+                "status": "estimated",
+                "bounds": [
+                  -3.0000000000000124,
+                  5.000000000000016
+                ],
+                "sampleBounds": [
+                  -3,
+                  5
+                ],
+                "residuals": [
+                  1.2434497875801753e-14,
+                  1.5987211554602254e-14
+                ],
+                "tolerance": 0.1
+              }
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-2/1"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-2/1"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-2/2"
+            }
+          ]
+        },
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-2:2"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-2:2",
+              "requestId": "fit-2/3",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-2:2",
+              "requestId": "fit-2/4",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "x-x"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 1e-30,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 1,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-2:2"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-2:2",
+              "requestId": "fit-2/3",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -3.0000000000000124,
+                        5.000000000000016
+                      ],
+                      "slope": [
+                        1.9999999999999893,
+                        2.0000000000000107
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    -3
+                  ],
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    2,
+                    5
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 9,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 1,
+                  "elapsedMs": 44.6999999997206
+                },
+                "status": "estimated",
+                "bounds": [
+                  -3.0000000000000124,
+                  5.000000000000016
+                ],
+                "sampleBounds": [
+                  -3,
+                  5
+                ],
+                "residuals": [
+                  1.2434497875801753e-14,
+                  1.5987211554602254e-14
+                ],
+                "tolerance": 0.1
+              }
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-2/3"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-2/3"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-2/4"
+            }
+          ]
+        },
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-2:3"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-2:3",
+              "requestId": "fit-2/5",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-2:3",
+              "requestId": "fit-2/6",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "x-x"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 1e-30,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 1,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-2:3"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-2:3",
+              "requestId": "fit-2/5",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -3.0000000000000124,
+                        5.000000000000016
+                      ],
+                      "slope": [
+                        1.9999999999999893,
+                        2.0000000000000107
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    -3
+                  ],
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    2,
+                    5
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 9,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 1,
+                  "elapsedMs": 33.40000000037253
+                },
+                "status": "estimated",
+                "bounds": [
+                  -3.0000000000000124,
+                  5.000000000000016
+                ],
+                "sampleBounds": [
+                  -3,
+                  5
+                ],
+                "residuals": [
+                  1.2434497875801753e-14,
+                  1.5987211554602254e-14
+                ],
+                "tolerance": 0.1
+              }
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-2/5"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-2/5"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-2/6"
+            }
+          ]
+        },
+        {
+          "terminated": true,
+          "listeners": 0,
+          "requests": [
+            {
+              "type": "fit-init",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-3:1"
+            },
+            {
+              "type": "fit-request",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-3:1",
+              "requestId": "fit-3/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              }
+            }
+          ],
+          "responses": [
+            {
+              "type": "fit-ready",
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-3:1"
+            },
+            {
+              "protocol": 1,
+              "purpose": "fit",
+              "sessionId": "fit-3:1",
+              "requestId": "fit-3/1",
+              "intentId": "intent-fit-1",
+              "documentEpoch": 1,
+              "mathRevision": 2,
+              "inputRevision": 3,
+              "viewportRevision": 4,
+              "type": "fit-result",
+              "snapshot": {
+                "curve": {
+                  "id": "curve",
+                  "source": "2x+1"
+                },
+                "rows": [],
+                "viewport": {
+                  "xMin": -2,
+                  "xMax": 2,
+                  "yMin": -1,
+                  "yMax": 1
+                },
+                "extent": {
+                  "width": 800,
+                  "height": 600
+                },
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "limits": {
+                  "preparation": {
+                    "maxSourceLength": 20000,
+                    "maxSyntaxTokens": 10000,
+                    "maxNodes": 10000,
+                    "maxDepth": 128,
+                    "maxOperations": 10000,
+                    "maxAbsExponent": 1024,
+                    "maxTimeMs": 1000,
+                    "maxRationalBits": 4096,
+                    "maxRationalSteps": 10000,
+                    "maxRows": 1000,
+                    "maxTotalSourceLength": 200000,
+                    "maxTotalNodes": 100000,
+                    "maxDependencies": 10000,
+                    "maxExpansionNodes": 10000,
+                    "maxFunctionCalls": 1000,
+                    "maxParameters": 32,
+                    "maxDocumentTimeMs": 5000
+                  },
+                  "sampling": {
+                    "maxEvaluations": 20000,
+                    "maxVertices": 8192,
+                    "maxDepth": 24,
+                    "maxTimeMs": 1500,
+                    "maxIntervals": 2048,
+                    "maxChunkEvaluations": 32,
+                    "maxChunkMs": 8
+                  }
+                }
+              },
+              "result": {
+                "interval": {
+                  "xMin": -2,
+                  "xMax": 2
+                },
+                "accuracy": {
+                  "absoluteTolerance": 0.1,
+                  "relativeTolerance": 0
+                },
+                "coverage": [
+                  {
+                    "interval": {
+                      "xMin": -2,
+                      "xMax": 2,
+                      "xMinClosed": true,
+                      "xMaxClosed": true
+                    },
+                    "enclosure": {
+                      "domain": "valid",
+                      "range": [
+                        -3.0000000000000124,
+                        5.000000000000016
+                      ],
+                      "slope": [
+                        1.9999999999999893,
+                        2.0000000000000107
+                      ]
+                    }
+                  }
+                ],
+                "coverageComplete": true,
+                "probes": [
+                  [
+                    -2,
+                    -3
+                  ],
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    2,
+                    5
+                  ]
+                ],
+                "stats": {
+                  "evaluations": 3,
+                  "enclosures": 1,
+                  "astChecks": 9,
+                  "records": 4,
+                  "depth": 0,
+                  "yields": 1,
+                  "elapsedMs": 28
+                },
+                "status": "estimated",
+                "bounds": [
+                  -3.0000000000000124,
+                  5.000000000000016
+                ],
+                "sampleBounds": [
+                  -3,
+                  5
+                ],
+                "residuals": [
+                  1.2434497875801753e-14,
+                  1.5987211554602254e-14
+                ],
+                "tolerance": 0.1
+              }
+            }
+          ],
+          "events": [
+            {
+              "direction": "out",
+              "type": "fit-init"
+            },
+            {
+              "direction": "in",
+              "type": "fit-ready"
+            },
+            {
+              "direction": "out",
+              "type": "fit-request",
+              "requestId": "fit-3/1"
+            },
+            {
+              "direction": "in",
+              "type": "fit-result",
+              "requestId": "fit-3/1"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { ComputeEngine } from '@cortex-js/compute-engine';
+import { createCalculatorRuntime } from '../../src/calculator/dependencies.ts';
 import { createFitScheduler } from '../../src/workers/fit-scheduler.ts';
 import type { FitCompletion, FitSchedulerOptions } from '../../src/workers/fit-scheduler.ts';
 import { createFitEvaluator } from '../../src/workers/fit-evaluate.ts';
+import { createFitExecutor } from '../../src/workers/fit-executor.ts';
+import { matchesFitRequest } from '../../src/workers/fit-protocol.ts';
 import { fitIdentity, isFitWorkerResponse } from '../../src/workers/fit-worker-protocol.ts';
 import type { FitWorkerInput } from '../../src/workers/fit-worker-protocol.ts';
+import type { FitWorkerResponse } from '../../src/workers/fit-worker-protocol.ts';
 import type { FitRequest, FitResult } from '../../src/workers/fit-protocol.ts';
 import { fitRequest, type Mutable } from '../fixtures/fit.ts';
 
@@ -334,4 +339,62 @@ test('f.2: mathematical outcomes залишаються current без transport
     if (done.status === 'current') assert.equal(done.publication.result.status, expected);
     assert.equal(w.terminations, 0); assert.equal(h.workers.length, 1);
   }
+});
+
+test('i: preparation deadline після restart зберігає typed identity; наступний job має власний deadline без recovery', async t => {
+  const runtime = createCalculatorRuntime();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let clock = 0, expirePreparation = true, points = 0;
+  t.mock.method(performance, 'now', () => clock);
+  const parse = ComputeEngine.prototype.parse;
+  t.mock.method(ComputeEngine.prototype, 'parse', function (this: ComputeEngine, ...args: Parameters<typeof parse>) {
+    const value = Reflect.apply(parse, this, args);
+    // Час спливає після справжнього parsing, до чинного preparation gate.
+    if (expirePreparation) clock += 1001;
+    return value;
+  });
+  const preparationCaps: unknown[] = [];
+  const evaluate = createFitEvaluator({ ...runtime, prepareExplicitCurve: (curve, rows, limits) => {
+    preparationCaps.push({ real: limits?.maxTimeMs, document: limits?.maxDocumentTimeMs });
+    return runtime.prepareExplicitCurve(curve, rows, limits);
+  }, evaluateExplicitCurve: (...args) => { points++; return runtime.evaluateExplicitCurve(...args); } });
+  const h = harness(); t.after(() => h.scheduler.dispose());
+  const old = h.submit(), retired = h.workers[0]; retired.ready();
+  h.scheduler.restart(); assert.equal((await old.completion).status, 'restarted');
+  assert.equal(retired.terminations, 1); assert.equal(retired.countListeners, 0);
+  const failed = h.submit(), worker = h.workers[1], messages: FitWorkerResponse[] = [];
+  const endpoint = createFitExecutor(m => { messages.push(structuredClone(m)); worker.reply(m); }, () => evaluate);
+  endpoint(worker.requests[0]);
+  async function run(request: FitRequest) {
+    endpoint(request); clock += 5;
+    // Лише виконуємо заплановані fake tasks/microtasks; endpoint викликано один раз.
+    for (let n = 0; n < 100 && !messages.some(m => m.type === 'fit-result' && m.requestId === request.requestId); n++) {
+      t.mock.timers.tick(0); await Promise.resolve();
+    }
+    const m = messages.find(m => m.type === 'fit-result' && m.requestId === request.requestId);
+    assert.ok(m?.type === 'fit-result', 'endpoint має завершити один job'); return m;
+  }
+  const request = worker.jobs[0], timeout = await run(request);
+  assert.notEqual(request.sessionId, retired.jobs[0].sessionId);
+  assert.ok(matchesFitRequest(timeout, request)); assert.deepEqual(timeout.snapshot, snapshot());
+  assert.deepEqual(timeout.result, { status: 'preparation-failed',
+    diagnostic: { code: 'time-budget', message: 'Перевищено час обчислення.' } });
+  assert.equal(points, 0); assert.deepEqual(preparationCaps, [{ real: 1000, document: 1495 }]);
+  const done = await failed.completion; assert.equal(done.status, 'current');
+  if (done.status === 'current') assert.deepEqual(done.publication, timeout);
+  t.mock.timers.tick(60_000); assert.equal(h.workers.length, 2); assert.equal(worker.terminations, 0);
+  assert.equal(h.scheduler.getSnapshot().phase, 'current');
+  expirePreparation = false; clock += 1501; // Пізніше за весь deadline першого job.
+  const next = h.submit(3), nextRequest = worker.jobs[1], waiting = h.scheduler.getSnapshot();
+  assert.notEqual(nextRequest.requestId, request.requestId);
+  worker.reply(timeout); retired.late(response(retired.jobs[0]));
+  assert.equal(h.scheduler.getSnapshot(), waiting);
+  const success = await run(nextRequest);
+  assert.ok(matchesFitRequest(success, nextRequest)); current(await next.completion);
+  assert.equal(success.result.status, 'estimated'); assert.equal(points, 3);
+  assert.deepEqual(preparationCaps, [{ real: 1000, document: 1495 }, { real: 1000, document: 1495 }]);
+  const accepted = h.scheduler.getSnapshot(); worker.reply(timeout); t.mock.timers.tick(60_000);
+  assert.equal(h.scheduler.getSnapshot(), accepted); assert.equal(h.workers.length, 2);
+  h.scheduler.dispose();
+  assert.ok(h.workers.every(w => w.terminations === 1 && w.countListeners === 0));
 });

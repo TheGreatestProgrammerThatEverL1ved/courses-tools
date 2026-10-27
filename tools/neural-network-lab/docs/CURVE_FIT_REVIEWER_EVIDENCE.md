@@ -1,8 +1,8 @@
-# Curve-fit: reviewer evidence de885af, продовження E2.9d.2i
+# Curve-fit: сукупні browser-докази E2.9d.2i
 
-Це основне місце довготривалих reviewer-висновків E2.9d.2i. Класифікацію `b86ffa5`, refinement `2934fbb` (43/43 Worker/scheduler tests, typecheck, preparation deadline після restart, stale rejection, cleanup і строгий browser assertion) та документаційне очищення `7d9feaf` прийнято незалежним review за повідомленням користувача. Це прийняття конкретних результатів, не всього незеленого reviewer gate.
+Це основне місце довготривалих reviewer-висновків E2.9d.2i. Класифікацію `b86ffa5`, refinement `2934fbb` (43/43 Worker/scheduler tests, typecheck, preparation deadline після restart, stale rejection, cleanup і строгий browser assertion), документаційне очищення `7d9feaf` та g-ready diagnostic refinement `fc85d8c` прийнято незалежним review за повідомленням користувача. Це прийняття конкретних результатів, не всього E2.9d.2i.
 
-[Контракт і незалежні oracle](CURVE_FIT_CONTRACT.md#контрольні-приклади) лишаються основним місцем правил fit, [план](../IMPLEMENTATION_PLAN.md#curve-fit-steps) — критеріїв E2.9d.2i. **Reviewer gate 147 pass / 17 fail / 3 cancelled залишається незеленим; E2.9d.2i/E2.9d.2 відкриті.** Історичні факти нижче відділено від [нової цільової перевірки g-ready](#діагностика-g-ready-у-test-harness). Документаційне очищення від `2934fbbfbb0ade803929cc97bb10f1047b564365` саме по собі не було новим прогоном або продуктовою перевіркою.
+[Контракт і незалежні oracle](CURVE_FIT_CONTRACT.md#контрольні-приклади) лишаються основним місцем правил fit, [план](../IMPLEMENTATION_PLAN.md#curve-fit-steps) — критеріїв E2.9d.2i. **Актуальний сукупний browser-доказ у системному Google Chrome — 168/168, готовий до review; приймання E2.9d.2i/E2.9d.2 відкрите.** [Новий авторський gate](#повний-gate-у-системному-google-chrome-27102026), [reviewer 154/14/0 на тому самому HEAD](#reviewer-fc85d8c-154-pass--14-fail--0-cancelled) та історичний reviewer **147/17/3** нижче мають окремі середовища й межі застосовності. Успішний авторський run не робить два reviewer-прогони успішними й не встановлює причин їхніх відмов.
 ## Походження та цілісність
 
 Review head — `de885afd3b7a1814ed0f7329828703d0ef787797`. Повний log і пізніше знайдений fit-scheduler JSON походили **з того самого** failed reviewer run у `/workspace/scratch/bedae36c2e8e/review`; додатковий пакет не був новим запуском. Наведені SHA-256 звірено з metadata до очищення:
@@ -163,13 +163,101 @@ NNLAB_CHROMIUM=/opt/google/chrome/chrome NNLAB_ARTIFACTS=/tmp/nnlab-g-ready-xtan
 
 Diagnostic regressions — **10/10**, typecheck — успішний; результати exact-anchor transforms чотирьох модулів для fixture також пройшли TypeScript syntax stripping. Фінальний browser run після останньої правки — **10/10** (9 children + parent), **29771.563433 мс**, exit **0**, без fail/cancel/skip. Перед ним був один development run тієї самої browser-команди з `NNLAB_ARTIFACTS=/tmp/nnlab-g-ready-xtan4X/artifacts`, log `browser.log`: **8 pass / 2 fail / 0 cancelled**, **30292.505229 мс**, exit **1**. Усі вісім початкових children пройшли; впали новий child і parent summary через хибне порівняння JSON без undefined-полів із прямою browser-відповіддю. Виправлено лише новий assertion: обидві траси порівнюються в JSON-представленні. Фінальний повтор був потрібний через цю правку; assertions початкових сценаріїв не послаблено.
 
-**Історичний g-ready timeout не відтворився в жодному з цих двох запусків.** Контрольована відмова перевіряє діагностичний шлях, не встановлює причину reviewer timeout і не доводить його виправлення. Зависання/недоступність діагностики перевірені fake transport/clock у regressions, не природним browser stall. Повний browser gate, npm test/build та повтор preparation diagnostic не запускалися. Довготривалі факти перенесено сюди; під час завершальної перевірки одноразові logs/JSON і сам `/tmp/nnlab-g-ready-xtan4X` уже відсутні, у Git їх немає. Це не потрібні fixtures; збережені вище шляхи описують виконані команди, а не доступні артефакти. Поточний refinement очікує review.
+**Історичний g-ready timeout не відтворився в жодному з цих двох запусків.** Контрольована відмова перевіряє діагностичний шлях, не встановлює причину reviewer timeout і не доводить його виправлення. Зависання/недоступність діагностики перевірені fake transport/clock у regressions, не природним browser stall. У цьому refinement повний browser gate, npm test/build та повтор preparation diagnostic не запускалися. Довготривалі факти перенесено сюди; під час завершальної перевірки одноразові logs/JSON і сам `/tmp/nnlab-g-ready-xtan4X` уже були відсутні, у Git їх немає. Це не потрібні fixtures; збережені вище шляхи описують виконані команди, а не доступні артефакти. Refinement `fc85d8c` прийнято незалежним review за новим повідомленням користувача; це не приймання всього E2.9d.2i.
+## Reviewer fc85d8c: 154 pass / 14 fail / 0 cancelled
+
+Джерело цього розділу — нове доручення користувача 27.10.2026 про незалежний review HEAD **`fc85d8cad5794c07a65ccc04bf07fb1ff2f976f3`**. Raw log, executable та повні telemetry/Worker JSON цього reviewer-прогону в поточну задачу не передані; наведені факти не є нашим повторним зчитуванням його артефактів. Усі наступні авторські вимірювання відділені в окремому розділі.
+
+Повний штатний паралельний suite за повідомленням користувача — **168 результатів: 154 pass / 14 fail / 0 cancelled**, exit **1**, **158363.450279 мс**. **14 fail = 7 первинних child-відмов + 7 parent-зведень**, не 14 незалежних продуктових дефектів; cancelled parents — **0**, closed-target каскадів у наданому переліку немає. За цією класифікацією 146 child + 8 parent дають 154 pass, 7 child + 7 parent — 14 fail.
+
+Середовище reviewer: **Node 24.22.1**, **npm 11.9.0**, **Playwright 1.63.0**, **`@sparticuz/chromium` 153.0.0**, binary **Chromium 153.0.8010.0**. Cgroup — **8 CPU quota**, `memory.max=8589934592` (**8 GiB**). Точний executable path/SHA, OS/CPU/RAM та часові межі нового run у цьому повідомленні не наведені; дані `de885af` не переносимо на нього за припущенням.
+
+Із **157** memory-вибірок **43** мали `memory.current ≥99%` ліміту; спостережений максимум **8589934592 bytes**, приріст `memory.events.max` — **363143**, приросту `oom`/`oom_kill` немає. Це виміряний ресурсний контекст **цього нового run**, не пояснення історичного 147/17/3 і не доказ причинності всіх семи відмов. `max` не дорівнює OOM kill.
+
+| Child-відмова на fc85d8c | Конкретна операція | Межа висновку |
+| --- | --- | --- |
+| g, `curve-fit-session.check.mjs:126` | Перше очікування fit Worker result, **10000 мс**, у сценарії DOM extent/pending | **Після start fit**, не ready()/canFit() timeout. Історичний g-ready не відтворився. За повідомленням користувача g cleanupErrors=[], усі **35** fit Worker records terminated, listeners=0. |
+| `editor.check.mjs:287` | Очікування виходу фокуса з `MATH-FIELD` після Escape | Не математична assertion; конкретний focus/event state не переданий. |
+| h, `-(5+5)`, `plot-helpers.mjs:276` | `math-field` visibility у `open()` | **До create/source/click/fit**. Це інша стадія, ніж історичний h click actionability; не failure константного estimator. |
+| point-fit, `plot-helpers.mjs:177` | `currentPlot()` | Відмова current-layout/publication wait; конкретний captured state не переданий. |
+| `fit-scheduler.check.mjs:168` | `startup-timeout` замість `current` | Transport/readiness outcome; не повтор встановленої preparation time-budget після restart на рядку 163. Який recovery mode був активний, не повідомлено. |
+| `focus.check.mjs:36/135` | `locator.evaluate` навігаційного посилання в `tabTo()` | Не доказ неправильних math/history чисел; стан DOM/renderer не переданий. |
+| keyboard-pan, `keyboard-pan.check.mjs:23`, `plot-helpers.mjs:17` | `finish()` після вводу `x` | Очікування terminal plot phase; не попередній redo click timeout. |
+
+Прийняті diagnostic regressions **10/10**, targeted g **10/10** і typecheck `fc85d8c` лишаються придатними вузькими доказами. Вони не підміняють цей невдалий повний reviewer gate.
+## Повний gate у системному Google Chrome, 27.10.2026
+
+**Один штатний повний паралельний run на незміненому HEAD `fc85d8cad5794c07a65ccc04bf07fb1ff2f976f3` — 168 pass / 0 fail / 0 cancelled**, exit **0**, **97490.797489 мс**. Дерево було чистим до й після run; код, тести, scripts, parallelism, assertions, timeouts і продуктові budgets не змінювалися. Retries, skips, доданих очікувань/sleeps та повтору до green не було. Поточний сукупний browser-доказ **готовий до review**.
+
+| Параметр | Фактично зчитано перед run |
+| --- | --- |
+| Browser | Системний **Google Chrome 156.0.8078.47**, stable, headless; executable і realpath **`/opt/google/chrome/chrome`** |
+| Executable SHA-256 | **`95dc9473b4f904cb3ab0800fc7206081fcae12abc094a088bd741a13f1747b72`**, однаковий до й після run |
+| Node / npm / Playwright | **24.22.0 / 10.9.9 / 1.63.0**; Node executable `/home/olexandr/.npm/_npx/17533ff5f2b7389f/node_modules/node/bin/node`; `NODE_OPTIONS` не задано |
+| OS / kernel | **Linux Mint 22.1 Xia**, **Linux 7.0.0-38-generic**, x86_64 |
+| CPU | **AMD Ryzen 9 3900X**, 12 cores / **24 logical CPU**; affinity **0–23**, Node `availableParallelism=24` |
+| RAM / swap | MemTotal **67357437952 bytes**; SwapTotal **0** |
+| Cgroup v2 limits | На видимих leaf/ancestor рівнях `memory.max=max`; найближчий доступний `cpu.max=max 100000` і далі вгору без finite quota; root effective cpuset **0–23**. На самому leaf `cpu.max` відсутній. Це не reviewer limits 8 CPU / 8 GiB. |
+| UTC / wall interval | **2026-10-27 14:12:59.941534 → 14:14:37.608433 UTC**, зовнішня обгортка **97.667150 с**; runner duration наведено вище |
+
+Запущено саме `npm run test:browser -w @courses-tools/neural-network-lab`, чинний workspace script — `node --test test/browser/*.check.mjs`, без concurrency override. Зовнішня Python-обгортка відкрила log, викликала цей argv через `subprocess.Popen` з наведеним PATH/NNLAB env і збирала лише cgroup-вибірки під час очікування процесу. Shell-представлення тієї самої команди, cwd — корінь репозиторію:
+
+```sh
+PATH=/home/olexandr/.npm/_npx/17533ff5f2b7389f/node_modules/node/bin:$PATH \
+NNLAB_CHROMIUM=/opt/google/chrome/chrome \
+NNLAB_ARTIFACTS=/tmp/nnlab-i-gate-2srGgr/artifacts \
+npm run test:browser -w @courses-tools/neural-network-lab > /tmp/nnlab-i-gate-2srGgr/browser.log 2>&1
+```
+
+Зовнішня телеметрія має UTC та `time.monotonic()` elapsed у кожній із **99** вибірок: before, приблизно раз на секунду під час run, after; найбільший інтервал **1.003008 с**. Читали `memory.current`, `memory.events`, `cpu.stat` із cgroup, успадкованої від процесу обгортки: `/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.gnome.Terminal.slice/vte-spawn-030d6453-f0da-4668-ae7f-f91eb164a23b.scope` під `/sys/fs/cgroup`. Це лічильники всіх процесів цього scope та їхніх нащадків, не suite-only RSS.
+
+- `memory.current`: before **2087870464**, спостережений максимум **18481618944**, after **2170093568 bytes**. Це дискретний максимум вибірок, не гарантія відсутності коротших піків; облік включає file cache. За `memory.max=max` відсоток до cgroup limit не обчислюється.
+- Приріст усіх доступних `memory.events` — **0**, зокрема `max`, `oom`, `oom_kill`.
+- `cpu.stat.usage_usec` зріс на **586526746** (сукупні **586.526746 CPU-с**), user — **474396691**, system — **112130054** мкс. CPU час не є wall duration. На leaf немає полів `nr_throttled`/`throttled_usec`; їхній приріст не виміряний, нуль не припускаємо.
+
+Звірено **всі 168** terminal results у log, не лише footer: **153 child pass + 15 parent pass**, первинних child failures **0**, parent failure summaries **0**, parent cancellations **0**, closed-target каскадів **0**, skipped/todo **0**. Розподіл усіх результатів:
+
+| Набір | Child pass | Разом із parent |
+| --- | --- | --- |
+| E2.6 activations | 3 | 4 |
+| g curve-fit-session | 9 | 10 |
+| E2.2 editor | 5 | 6 |
+| h fit-curve | 21 | 22 |
+| E2.9d.1 fit-point | 8 | 9 |
+| f.2 fit-scheduler | 7 | 8 |
+| f.1 fit-worker | 4 | 5 |
+| E1.5 focus | 7 | 8 |
+| E2.9c.2 keyboard-pan | 5 | 6 |
+| E2.7c plot | 41 | 42 |
+| production | 3 | 4 |
+| E2.7b sampling | 16 | 17 |
+| E2.5 scheduler | 11 | 12 |
+| E1.4 theme | 7 | 8 |
+| E1.3 workspace | 6 | 7 |
+| **Разом** | **153** | **168** |
+
+Зчитано наявні g/h та Worker artifacts: g cleanupErrors=[], **33** fit Worker records terminated/listeners=0; f.2 — **21**, f.1 — **9**, sampling — **17** records із таким самим cleanup. JSON h, point-fit, keyboard-pan і plot підтверджують browserConnected=false, serversListening=[false,false], cleanup.errors=[]. Природного g-ready failure немає. Єдиний `fit-wait-failure-1.json` — **очікувана контрольована** g-помилка `x+q`: display error «Символ не визначено.», current publication `1:2`, request `1/1`, `unknown-symbol`, accepted guards false, **18** подій і transport=[] до cleanup. Це успішний diagnostic regression усередині 168/168, не прихований природний timeout. h controlled diagnostic та screenshot regression також пройшли. Попередні сім reviewer child-симптомів у цьому run не відтворилися; продуктових fixes не робили.
+
+Придатні попередні докази [unit/build та i numerical refinements](../README.md#актуальні-докази-та-межі), [43/43 Worker/scheduler](#детерміноване-покриття-й-діагностика-assertion) та прийняті **10/10 diagnostic regressions і typecheck fc85d8c** використано повторно. `git diff 40d3565 -- tools/neural-network-lab/src package.json tools/neural-network-lab/package.json package-lock.json ':(exclude)**/*.md'` порожній; наявний production `dist/index.html` має той самий SHA-256 **`e9ab47aa3d9982c22b5d1062ef1d6aa5a6afc8705b99ed1f232607b0c6fc8a1b`**. Окремі npm test/build/typecheck у цьому /goal не запускалися; штатні fixture builds усередині browser suite виконалися як частина gate. Production-код і діагностичну підсистему не розширювали.
+
+До очищення звірено SHA-256 власних одноразових артефактів:
+
+| Артефакт у `/tmp/nnlab-i-gate-2srGgr` | SHA-256 |
+| --- | --- |
+| `browser.log` | `ad70b956290d1de26be0ae6bab0cdb58dabec93448542c444aebefe61cd02014` |
+| `metadata.json` | `79d8648c803c38ce96f6d79418727248f6cf19ad3b87f1461e648317f840760e` |
+| `telemetry.jsonl` | `c3118eb96a23bbab9b6ffe2261116be9104481b9329ca7dcf918456ff536ed24` |
+| `result.json` | `b07238930f60ac1d202fe87d2662927ecc14abd264c7fb79c0204c5de71a6f1b` |
+
+Факти й межі доказів перенесено сюди; одноразову обгортку, logs/JSON/PNG цього run прибрано поза Git після аналізу. Наведені шляхи та hashes є provenance, не залежністю документа від збережених тимчасових файлів. Потрібні постійні fixtures і сторонню роботу збережено.
 ## Залишковий технічний блокер і потрібна перевірка
 
 Прогалину **«невідома typed diagnostic f.2 після restart» закрито** оригінальним артефактом. Підтверджений результат — дозволена контрактом preparation budget-відмова з правильною identity й cleanup. **Підтвердженого продуктового контрприкладу restart/deadline/fences серед цих доказів немає.** Це висновок про наявні докази, не універсальна гарантія відсутності дефектів.
 
-З дев'яти первинних child-симптомів один тепер ідентифіковано як `preparation-failed/time-budget`; підрахунок **147 pass / 17 fail / 3 cancelled** не змінюється. Решта **вісім** симптомів лишаються причинно невирішеними: g-ready, h `-(5+5)` actionability до fit, screenshot/font wait, inspector click, два navigation/load waits, Worker pong і keyboard-pan redo click. Три parent timeout та чотири closed-target каскади зберігають попередню класифікацію. Відмови не доводять неправильні математичні числа, history commit чи stale-result acceptance: відповідні assertions не є зафіксованою причиною падіння.
+В історичному reviewer `de885af` з дев'яти первинних child-симптомів один ідентифіковано як `preparation-failed/time-budget`; підрахунок **147 pass / 17 fail / 3 cancelled** не змінюється. Решта **вісім** симптомів лишаються причинно невирішеними: g-ready, h `-(5+5)` actionability до fit, screenshot/font wait, inspector click, два navigation/load waits, Worker pong і keyboard-pan redo click. Три parent timeout та чотири closed-target каскади зберігають попередню класифікацію. Відмови не доводять неправильні математичні числа, history commit чи stale-result acceptance: відповідні assertions не є зафіксованою причиною падіння.
 
-Перед сукупним прийманням потрібен конкретний технічний розбір цих восьми симптомів. Для g-ready тепер є [перевірений контрольованою помилкою collector](#діагностика-g-ready-у-test-harness), але failed-state природного timeout досі відсутній; для h — наявний collector `23b4ba5` при click; для font/load/pong/click — потрібні стани відповідної невдалої операції. За потреби нового цільового порівняння distributions слід зберегти ті самі source/limits/assertions і зафіксувати нові вимірювання. Це потрібні майбутні failure-state перевірки, **не повторне добування вже знайденої diagnostic, не повтор повного gate до green і не вимога недоступної історичної телеметрії**. Новий цільовий g run не розв'язує історичні причини.
+Сім child-симптомів reviewer `fc85d8c` також не мають доведеної причини. Зокрема новий g result wait відрізняється від історичного g-ready, а h visibility в open — від історичного h click wait. Їх не можна звести до одного дефекту лише через timeout або memory pressure. Природний g-ready failed-state досі відсутній; контрольоване покриття collector не реконструює старого стану.
 
-Авторський **167/167** та reviewer passing screenshot regression/themes/narrow/point-fit/f.1 не підміняють незелений reviewer gate. E2.9d.2i/E2.9d.2 залишаються відкритими; документаційне очищення й новий g-ready diagnostic coverage не закривають приймання; повний A-02 залежить від E2.11/E11.1, E2.9d/E2.9 і глобальні PERF/O-04 відкриті. E2.9e та наступні етапи не починаються.
+Новий повний авторський **168/168** на цьому HEAD надає потрібний актуальний сукупний browser-доказ у системному Chrome, **готовий до review**. Він не підміняє reviewer **147/17/3** або **154/14/0** й не доводить, який саме чинник різних distributions, версій, CPU/RAM чи cgroup limits спричинив розбіжність. Це один успішний вимір у наведеному середовищі, не універсальна гарантія стабільності або швидкодії. Подальші продуктові fixes потребують окремого конкретного висновку/review; у цій задачі їх немає. Немає вимоги повторювати gate до green, preparation diagnostic або недоступну історичну телеметрію.
+
+Приймання E2.9d.2i/E2.9d.2 залишається відкритим для review цього доказу та розбіжності reviewer-прогонів; повний A-02 залежить від E2.11/E11.1, E2.9d/E2.9 і глобальні PERF/O-04 відкриті. E2.9e та наступні етапи не починаються.

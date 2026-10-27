@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["node", "vite/client"]
   },
-  "include": ["vite.config.ts", "test/unit/*.test.ts", "test/browser/fixture/*.tsx", "test/browser/scheduler-fixture/main.ts", "test/browser/fit-worker-fixture/main.ts", "test/browser/fit-scheduler-fixture/main.ts", "test/browser/curve-fit-session-fixture/main.ts", "test/browser/plot-fixture/*.tsx"]
+  "include": ["vite.config.ts", "test/unit/*.test.ts", "test/browser/fixture/*.tsx", "test/browser/scheduler-fixture/main.ts", "test/browser/fit-worker-fixture/main.ts", "test/browser/fit-scheduler-fixture/main.ts", "test/browser/curve-fit-session-fixture/main.ts", "test/browser/plot-fixture/*.tsx", "test/browser/viewport-transform-fixture/*.tsx"]
 }

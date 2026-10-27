@@ -13,7 +13,7 @@
 - [Спільні активації E2.6](src/math/README.md#activations-e26) — реєстр, числові межі, source-форми, exact provenance та довідка.
 - [Контракт і відкриті пропозиції fit явних кривих](docs/CURVE_FIT_CONTRACT.md) — погоджені current-X/Y-only, 5% без мінімального span та constant-вікно; решта продуктових правил потребує review. [E2.9d.2b](src/plot/sampling/README.md#domain-analysis-e29d2b) реалізує лише Y-незалежне ядро та boundaries біля 0; [estimator E2.9d.2c](src/plot/sampling/README.md#curve-bounds-e29d2c) пройшов review; [арифметика viewport E2.9d.2d](docs/CURVE_FIT_CONTRACT.md#curve-fit-arithmetic-e29d2d) пройшла review (`9c056f3`) за повідомленням користувача; [wire-контракт e](src/workers/README.md#fit-protocol-e29d2e) реалізовано, очікує review; curve-fit UI та refinement h реалізовані, очікують review.
 - [Підгонка до окремої точки E2.9d.1](src/plot/README.md#підгонка-до-окремої-точки-e29d1) — accepted result, незмінні spans, числові відмови та спільна history.
-- [Контракт решти viewport-навігації E2.9f](docs/VIEWPORT_NAVIGATION_CONTRACT.md) — пропозиції wheel/touch/pinch, числові oracle та окремі implementation-ID; нові жести ще не реалізовано.
+- [Контракт решти viewport-навігації E2.9f](docs/VIEWPORT_NAVIGATION_CONTRACT.md) — f прийнято незалежним review за повідомленням користувача; P1/P2 погоджено, P3–P6 відкриті. [Чиста арифметика g.1](#числова-трансформація-viewport-e29g1) реалізована, очікує review; нових input handlers немає.
 - [Pan клавіатурою E2.9c.2](src/plot/README.md#pan-клавіатурою-e29c2) — фокус площини, кроки 10/40 px, окрема команда на кожен keydown.
 - [Pan мишею E2.9c.1](src/plot/README.md#pan-мишею-e29c1) — транзакція, числові bounds, скасування та cleanup.
 - [Початковий вид E2.9b](src/plot/README.md#початковий-вид-e29b) — спільні defaults, атомарна viewport history та no-op без Worker request.
@@ -34,6 +34,29 @@
 - [Промпт на планування](../../docs/prompts/neural-network-lab-plan.md) і [Linux-команди](../../docs/CODEX_START.md) — підготовка до роботи в Codex.
 
 TypeScript/React/Vite дозволені користувачем для E1.1. Для E1.3 користувач обрав компонування з трьома колонками й послідовними секціями на вузькому екрані. O-02 погоджено; остаточний математичний стек та інші відкриті рішення залишаються окремими.
+
+## Числова трансформація viewport E2.9g.1
+
+**Реалізовано, очікує review.** Початковий HEAD — `d668ee13c705710b47e6e042bc64ed27b354850b`, гілка `plan/neural-network-lab`. У прямому дорученні користувач підтвердив незалежне review документаційного E2.9f і погодив P1/P2; P3–P6 відкриті. [Чистий API](src/plot/README.md#числова-трансформація-viewport-e29g1) нормалізує wheel delta, переводить client/rect у нормований renderer anchor й повертає цілком перевірений anchor/scale viewport або український `RangeError`. Кнопковий zoom збережено. Нових input handlers, timers, gesture ownership/history, touch-action чи production lock/cancel logic немає.
+
+[Контракт і обґрунтування envelope](docs/VIEWPORT_NAVIGATION_CONTRACT.md#arithmetic-g1) зберігають точну інтерпретацію Float64, identity/no-drift, повну відмову без clamp і caps, контрприклади overflow перевірки та 25.99% втрати точності subnormal wheel factor. Усі проміжні геометричні операції й перевірки виконуються exact; endpoints округлюються один раз. P2 обчислюється через цілу/дробову експоненту, непридатні subnormal factors відхиляються за точністю; точні subnormal factors дозволені. Фізична ергономіка P2 ще не перевірена.
+
+Новий fractional renderer fixture виявив `801≠800`: JSXGraph повторно читав 800.5 px host під час `setBoundingBox`. [Adapter](src/plot/adapter.ts) тепер задає внутрішньому контейнеру цілі CSS width/height математичного extent; outer host лишається дробовим. Початковий targeted fixture мав 0/4 через цю розбіжність; після виправлення — 4/4 без зміни assertions. Початковий typecheck також виявив пропуски в installed JSXGraph declarations для test-only observation; додано явні локальні runtime types. При додаванні Decimal-контрприкладу один unit assertion (і перший запуск `npm test`, який його містив) мав зайве округлення `ratio−1`; операції переставлено до `(actual−ideal)/ideal` зі **збереженням того самого strict EPSILON bound**, після чого unit-набір успішний. Повторів незмінного failing gate до green не було.
+
+Фактично перевірено 27.10.2026 на **Node 24.21.0 / npm 11.19.0**, Linux x64, **Google Chrome 156.0.8078.47**. Node завантажено з офіційного nodejs.org у `/tmp/nnlab-e29g1-runtime`, SHA-256 перевірено; системний Node не змінено. Залежності/lockfile незмінні, `npm ci` не повторювався.
+
+- `node --test tools/neural-network-lab/test/unit/viewport-transform.test.ts tools/neural-network-lab/test/unit/plot-renderer.test.ts` — **15/15**, включно з 8 новими g.1 tests. Literal N1/N2/N5, mode/delta/invalid branches, identity, immutable inputs, fractional rect/outside anchors, великі/малі bounds, overflow/underflow/collapse, scale/anchor errors та атомарний test-only store-wrapper зі збереженням redo.
+- `python3 tools/neural-network-lab/test/fixtures/viewport-oracle.py --check` — **41 exact Fraction transform cases** (34 прийняті / 7 відмов; прийняті endpoints додатково звірено Decimal із 3000 digits), окремі **150-digit Decimal** N3, subnormal-контрприклад і 7 wheel factors. Expected fixtures генеруються незалежно від TypeScript helper; generator і споживаний JSON — постійні fixtures.
+- `npm test` — **4 серверні + 367 unit/integration**, без skips/cancellations.
+- `npm run build` — успішний strict UI/Worker/tools typecheck та Vite production build. Наявні попередження JSXGraph direct-eval/chunk-size збережені; numeric renderer не виконує source через цей parser.
+- `NNLAB_ARTIFACTS=/tmp/nnlab-e29g1/targeted-complete node --test tools/neural-network-lab/test/browser/viewport-transform.check.mjs tools/neural-network-lab/test/browser/plot.check.mjs` — **46/46** (чинний production plot 42/42, новий fixture 4/4), без retries/skips/cancellations. У fixture — 24 point/curve/N1/N5/extent/DPR комбінації, окремі literal bounds і screen assertions; production-набір підтвердив також кнопковий zoom/history, source/Worker/labels, resize/remount та поточні mouse/renderer сценарії.
+- `NNLAB_ARTIFACTS=/tmp/nnlab-e29g1/full npm run test:browser -w @courses-tools/neural-network-lab` — **179/179**, один повний штатний паралельний gate після остаточних змін коду/fixtures, з першого запуску; **0 failed, 0 skipped, 0 cancelled**, без retries та без зміни assertions, budgets, timeouts чи паралельності.
+- `git diff --check` і нові/змінені локальні посилання/якорі документації перевірено.
+
+Test-only wrapper демонструє лише відсутність запису на числовій відмові; його locked/cancelled flags не є production guards. Новий browser fixture передає production renderer **літеральні** N1/N5 bounds, окремо зіставляє helper candidate та незалежні screen coordinates світового anchor `(5,0)`, точки `(8,−4)`, кривої й обох labels. Fractional rect, DPR=1/2/3, desktop/light і narrow/dark — числова інтеграція, не wheel/pinch input acceptance. У переглянутих 8 screenshots підписи читабельні, не обрізані й відповідають видимій геометрії. Сирі звіти/скриншоти лежать поза Git у `/tmp/nnlab-e29g1/`, логи — `/tmp/nnlab-e29g1-*.log`; вони не замінюють постійні перевірки.
+
+**Межі:** g.2 автоматично не починався; нові production ownership/history/lock guards, реальні wheel/touch/pinch, фізичні пристрої та ергономіка — наступні окремі задачі. Сукупний E2.9, повні D-04/A-02 і глобальні PERF/O-04 залишаються відкритими. Власна перевірка g.1 не є review користувача; merge/deployment не виконувалися.
+
 ## Запуск і розробка
 
 Потрібен Node **24.x**. У кореневому `.env`: `COURSE_TOOL=neural-network-lab`.

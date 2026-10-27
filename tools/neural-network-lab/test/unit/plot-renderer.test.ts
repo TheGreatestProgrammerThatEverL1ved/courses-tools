@@ -23,7 +23,7 @@ test('E2.7c: окремі числові data plots, точні копії, upda
     },
     removeObject(item: object) { assert.ok(live.delete(item)); },
     suspendUpdate() { suspended++; }, unsuspendUpdate() { suspended--; },
-    resizeContainer(w: number, h: number, css: boolean) { assert.deepEqual([w, h, css], [800, 600, true]); },
+    resizeContainer(w: number, h: number, css: boolean) { assert.deepEqual([w, h, css], [800, 600, false]); },
     setBoundingBox(box: number[], aspect: boolean) { assert.deepEqual(box, [-2, 5, 2, -2]); assert.equal(aspect, false); },
   };
   const renderer = createNumericRenderer(board, () => freed++);

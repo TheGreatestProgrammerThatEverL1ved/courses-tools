@@ -59,7 +59,10 @@ export function createNumericRenderer<T extends NumericObject>(board: NumericBoa
       try {
         clear();
         if (viewport) {
-          board.resizeContainer(viewport.width, viewport.height, true);
+          // setBoundingBox re-reads the container's DOM dimensions. Keep the
+          // inner renderer at the exact integer extent used by sampling and
+          // labels, even when its outer host has a fractional CSS rectangle.
+          board.resizeContainer(viewport.width, viewport.height, false);
           board.setBoundingBox([viewport.xMin, viewport.yMax, viewport.xMax, viewport.yMin], false);
         }
         for (const parents of data) objects.push(board.create('curve', parents, {

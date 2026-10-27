@@ -215,4 +215,10 @@ Mouse down та застосування pan-frame перевіряють той
 
 Wheel/pinch/touch, налаштування осей та persistence не додані. Повні D-04/A-02 і глобальні PERF не оголошуються завершеними.
 
-[План решти wheel/touch/pinch E2.9f](../../docs/VIEWPORT_NAVIGATION_CONTRACT.md) — єдине основне місце нових пропозицій anchor/delta/history/lifecycle/Float64 та перевірок; це не фактичний API нових жестів. [Окремі implementation-ID](../../IMPLEMENTATION_PLAN.md#viewport-navigation-steps).
+[Контракт решти wheel/touch/pinch E2.9f](../../docs/VIEWPORT_NAVIGATION_CONTRACT.md) прийнято незалежним review за повідомленням користувача; P1/P2 погоджено, P3–P6 залишаються відкритими. Чисту арифметику g.1 реалізовано нижче; нових input handlers немає. [Окремі implementation-ID](../../IMPLEMENTATION_PLAN.md#viewport-navigation-steps).
+
+## Числова трансформація viewport E2.9g.1
+
+[viewport-transform.ts](viewport-transform.ts) надає `normalizeWheelDelta(mode, deltaY, rendererHeight)`, `wheelScale(totalDelta)`, `clientToViewportAnchor(client, rect, extent)` та `transformViewport(V0, initial, current, scale, extent)`. Усі функції чисті; відмова — `RangeError`, успіх transform — повністю перевірені bounds. Нормовані anchors `{u,v}` можуть виходити за host; Y спрямований догори, DPR не є множником. [Канонічний API, точна інтерпретація Float64, обґрунтування envelope й subnormal-контрприклад P2](../../docs/VIEWPORT_NAVIGATION_CONTRACT.md#arithmetic-g1) описані в одному місці.
+
+Зміна renderer задає цілі CSS-розміри його внутрішнього контейнера перед `setBoundingBox`, щоб fractional outer rect не давав інший масштаб. Кнопковий zoom та його API збережено. [Unit/oracle](../../test/unit/viewport-transform.test.ts) і [browser fixture](../../test/browser/viewport-transform.check.mjs) перевіряють числові N1–N3/N5/N7/N8 та geometry/labels/DPR. Test-only wrapper не доводить production lock/ownership/history; ці guards належать g.2. [Фактичні результати й межі](../../README.md#числова-трансформація-viewport-e29g1).

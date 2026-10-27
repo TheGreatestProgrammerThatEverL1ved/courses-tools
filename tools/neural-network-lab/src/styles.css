@@ -117,12 +117,17 @@ html:has(.inspector[open]) { overflow: hidden; }
 .plot-point-label, .plot-curve-label { position: absolute; z-index: 1; width: max-content; overflow: hidden; padding: 3px 5px; border-radius: 3px; color: var(--color-text); background: var(--color-surface); font-size: 13px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; pointer-events: none; }
 .plot-board svg { display: block; overflow: hidden; }
 .plot-board { cursor: grab; }
+.plot-board[data-locked="true"] { cursor: default; }
 .plot-board[data-panning] { cursor: grabbing; user-select: none; }
 .plot-board:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
 .plot-notice { flex: none; height: 224px; overflow: auto; padding: 10px 14px; border-top: 1px solid var(--color-divider); color: var(--color-text-muted); font-size: 13px; line-height: 1.4; }
 .plot-notice p { margin: 0; }
+.plot-notice > p[role="status"] { clear: both; }
 .plot-notice button { margin-top: 8px; font-size: 13px; }
-.plot-zoom { float: right; display: flex; gap: 4px; border: 0; padding: 0; margin: 0 0 6px 8px; }
+.plot-navigation { float: right; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 100%; margin: 0 0 6px 8px; }
+.plot-navigation .plot-lock { min-height: 32px; min-width: 112px; margin: 0; }
+.plot-lock[aria-pressed="true"] { color: var(--color-text); background: var(--color-focus-surface); border-color: var(--color-focus); }
+.plot-zoom { display: flex; gap: 4px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .plot-zoom button { min-width: 32px; min-height: 32px; margin: 0; padding: 2px 8px; font-size: 20px; }
 .plot-zoom button:disabled, .plot-zoom button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 .plot-curve-fit { clear: both; padding-top: 6px; }

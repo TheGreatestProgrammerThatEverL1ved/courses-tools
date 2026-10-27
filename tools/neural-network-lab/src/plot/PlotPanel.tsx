@@ -1,5 +1,5 @@
 import { CurveLabelOverlay } from './CurveLabelOverlay.tsx';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { DocumentStore } from '../state/index.ts';
 import { createComputationScheduler } from '../workers/scheduler.ts';
 import { mountPlotBoard } from './board.ts';
@@ -13,12 +13,15 @@ import { mountKeyboardPan } from './keyboard-pan.ts';
 import { CurveFitControl } from './CurveFitControl.tsx';
 import { CURVE_FIT_OPTIONS } from './curve-fit-ui.ts';
 import type { CurveFitState } from './curve-fit-command.ts';
+import { createViewportLock } from './viewport-lock.ts';
 
 export function PlotPanel({ store, transactionActive }: { store: DocumentStore; transactionActive: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const boardHost = useRef<HTMLDivElement>(null);
   const instructionsId = useId();
   const session = useRef<ReturnType<typeof createPlotSession> | null>(null);
+  const [viewportLock] = useState(createViewportLock);
+  const locked = useSyncExternalStore(viewportLock.subscribe, viewportLock.getSnapshot);
   const [panError, setPanError] = useState('');
   const [curveFitState, setCurveFitState] = useState<CurveFitState>({ status: 'idle' });
   const [state, setState] = useState<PlotDisplay>({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', style: defaultCurveStyle, pointStyle: defaultPointStyle, visible: store.getSnapshot().document.expressionVisible, pointLabel: store.getSnapshot().document.pointLabel, curveLabel: store.getSnapshot().document.curveLabel });
@@ -37,12 +40,12 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
       // cleared/hidden. Session owns intent validation and cancels pending work;
       // promise completions never write UI state or resurrect old messages.
       if (!next.curve || !next.visible) setCurveFitState({ status: 'idle' });
-    }, undefined, { readExtent: extent });
+    }, undefined, { readExtent: extent }, viewportLock);
     session.current = current;
     setCurveFitState(current.getCurveFitSnapshot());
     const unsubscribeFit = current.subscribeCurveFit(() => setCurveFitState(current.getCurveFitSnapshot()));
-    const pan = mountMousePan(host.current!, store, setPanError);
-    const keyboardPan = mountKeyboardPan(host.current!, store, setPanError);
+    const pan = mountMousePan(host.current!, store, setPanError, undefined, viewportLock);
+    const keyboardPan = mountKeyboardPan(host.current!, store, setPanError, viewportLock);
     const observer = new ResizeObserver(entries => {
       pan.cancel();
       const { width, height } = entries[0].contentRect;
@@ -50,24 +53,30 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
     });
     observer.observe(host.current!);
     return () => { unsubscribeFit(); observer.disconnect(); keyboardPan.dispose(); pan.dispose(); current.dispose(); renderer.dispose(); session.current = null; };
-  }, [store]);
+  }, [store, viewportLock]);
   return <div className="plot-panel" data-phase={state.phase} data-visible={state.visible} aria-busy={state.phase === 'waiting'}>
     <div className="plot-surface">
-      <div className="plot-board" ref={host} tabIndex={0} role="application" aria-label="Координатна площина графіка" aria-describedby={instructionsId}>
+      <div className="plot-board" ref={host} data-locked={locked} tabIndex={0} role="application" aria-label="Координатна площина графіка" aria-describedby={instructionsId}>
         <div className="plot-renderer" ref={boardHost} aria-hidden="true" />
       </div>
       <PointLabelOverlay display={state} />
       <CurveLabelOverlay display={state} />
     </div>
     <div className="plot-notice">
-      <p id={instructionsId} className="visually-hidden">Стрілки рухають графік на 10 пікселів, Shift зі стрілкою — на 40. Tab або Shift+Tab — вихід із площини.</p>
-      <ZoomControls store={store} disabled={transactionActive} extent={extent}
-        canFitPoint={!!session.current?.canFitPoint(extent())} fitPoint={() => { session.current?.fitPoint(extent()); }} />
+      <p id={instructionsId} className="visually-hidden">{locked ? 'Навігацію графіка заблоковано. ' : 'Стрілки рухають графік на 10 пікселів, Shift зі стрілкою — на 40. '}Tab або Shift+Tab — вихід із площини.</p>
+      <div className="plot-navigation">
+        <button type="button" className="plot-lock" aria-label="Блокування виду" aria-pressed={locked}
+          title={locked ? 'Розблокувати навігацію графіка' : 'Заблокувати навігацію графіка'}
+          onClick={() => viewportLock.setLocked(!viewportLock.getSnapshot())}>{locked ? 'Вид замкнено' : 'Вид вільний'}</button>
+        <ZoomControls disabled={transactionActive || locked}
+          zoom={direction => { session.current?.zoom(direction, extent()); }} home={() => { session.current?.home(); }}
+          canFitPoint={!!session.current?.canFitPoint(extent())} fitPoint={() => { session.current?.fitPoint(extent()); }} />
+      </div>
       {panError && <p className="plot-pan-error" role="alert">{panError}</p>}
       <p role="status" className={curveFitState.status === 'pending' || curveFitState.status === 'failed' ? 'visually-hidden' : undefined}>
         {!state.visible && 'Графік приховано. '}{state.message}</p>
       {state.phase === 'error' && <button onClick={() => session.current?.retry()}>Повторити побудову</button>}
-      <CurveFitControl state={curveFitState} available={!!session.current?.canFitCurve()} disabled={transactionActive}
+      <CurveFitControl state={curveFitState} available={!!session.current?.canFitCurve()} disabled={transactionActive || locked}
         fit={() => { void session.current?.fitCurve(CURVE_FIT_OPTIONS); }} retry={() => session.current?.retry()} />
     </div>
   </div>;

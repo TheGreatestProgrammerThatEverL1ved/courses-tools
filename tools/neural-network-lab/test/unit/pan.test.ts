@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { panViewport } from '../../src/plot/viewport.ts';
 import { mountMousePan } from '../../src/plot/pan.ts';
+import { createViewportLock } from '../../src/plot/viewport-lock.ts';
 import { createDocumentStore, createEmptyDocument, createNumericEntity } from '../../src/state/index.ts';
 
 const extent = { width: 800, height: 600 };
@@ -67,9 +68,10 @@ function harness() {
     pointLabel: { text: 'P', visible: true }, curveLabel: { text: 'C', visible: true } });
   store.select(entity.id); store.setNumericDraft(entity.id, '-');
   const messages: string[] = [];
+  const viewportLock = createViewportLock();
   const pan = mountMousePan(host as unknown as HTMLDivElement, store, m => messages.push(m), {
     request(cb) { all.push(cb); pending.set(++next, cb); return next; }, cancel(id) { pending.delete(id); },
-  });
+  }, viewportLock);
   function event(type: string, x = 0, y = 0, extra: Record<string, unknown> = {}) {
     const ev = Object.assign(new Event(type, { cancelable: true }), {
       pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 1, clientX: x, clientY: y, ...extra,
@@ -77,7 +79,7 @@ function harness() {
     (type === 'pointerdown' || type === 'lostpointercapture' ? host : win).dispatchEvent(ev);
   }
   function flush() { const callbacks = [...pending.values()]; pending.clear(); callbacks.forEach(cb => cb()); }
-  return { store, pan, host, win, rect, event, flush, pending, captures, all, messages };
+  return { store, pan, host, win, rect, event, flush, pending, captures, all, messages, viewportLock };
 }
 test('E2.9c.1: latest move per frame, final pointerup, one history entry, source/session/data preserved and undo/redo', () => {
   const h = harness(), before = h.store.getSnapshot();
@@ -112,12 +114,13 @@ test('E2.9c.1: click/return to origin preserve redo; rejected candidate does not
   h.pan.dispose();
 });
 test('E2.9c.1: Escape/cancel/lost capture/resize/blur/dispose restore start without history; stale callbacks are inert', () => {
-  for (const reason of ['Escape', 'pointercancel', 'lostpointercapture', 'resize', 'geometry', 'blur', 'dispose']) {
+  for (const reason of ['Escape', 'pointercancel', 'lostpointercapture', 'resize', 'geometry', 'blur', 'dispose', 'lock']) {
     const h = harness(), before = h.store.getSnapshot();
     h.event('pointerdown'); h.event('pointermove', 200, 150); h.flush(); h.store.setExpressionSource('x+2');
     h.event('pointermove', 400, 300);
     if (reason === 'Escape') h.event('keydown', 0, 0, { key: 'Escape' });
     else if (reason === 'dispose') h.pan.dispose();
+    else if (reason === 'lock') h.viewportLock.setLocked(true);
     else if (reason === 'geometry') { h.rect.width = 700; h.flush(); }
     else h.event(reason);
     assert.deepEqual(h.store.getSnapshot().document, { ...before.document, expressionSource: 'x+2' }, reason);
@@ -128,6 +131,34 @@ test('E2.9c.1: Escape/cancel/lost capture/resize/blur/dispose restore start with
     assert.strictEqual(h.store.getSnapshot(), foreign, reason);
     h.pan.dispose(); assert.strictEqual(h.store.getSnapshot(), foreign); h.store.cancelTransaction();
   }
+});
+
+test('E2.9e: lock rejects mouse down without transaction; lock/unlock revokes queued drag and never revives it', () => {
+  const h = harness();
+  h.store.dispatch({ type: 'set-viewport', viewport: { ...viewport, xMin: 0 } }); h.store.undo();
+  const before = h.store.getSnapshot();
+  let writes = 0; const unsubscribe = h.store.subscribe(() => writes++);
+  h.viewportLock.setLocked(true);
+  h.event('pointerdown'); h.event('pointermove', 200, 150); h.event('pointerup', 200, 150);
+  assert.strictEqual(h.store.getSnapshot(), before); assert.equal(writes, 0);
+  assert.equal(h.captures.size, 0); assert.equal(h.pending.size, 0);
+  h.viewportLock.setLocked(false);
+  h.event('pointerdown'); h.event('pointermove', 200, 150); h.flush();
+  h.event('pointermove', 400, 300); assert.equal(h.pending.size, 1);
+  h.viewportLock.setLocked(true);
+  assert.deepEqual(h.store.getSnapshot().document, before.document);
+  assert.deepEqual(h.store.getSnapshot().history, before.history);
+  assert.equal(h.captures.size, 0); assert.equal(h.pending.size, 0);
+  h.viewportLock.setLocked(false); const cancelled = h.store.getSnapshot();
+  h.all.forEach(cb => cb()); h.event('pointerup', 600, 400);
+  assert.strictEqual(h.store.getSnapshot(), cancelled);
+  h.event('pointerdown'); h.event('pointerup', 200, 150);
+  assert.deepEqual(h.store.getSnapshot().document.viewport, { xMin: -1, xMax: 11, yMin: -8, yMax: 8 });
+  assert.equal(h.store.getSnapshot().history.undoDepth, 1);
+  h.pan.dispose(); unsubscribe();
+  h.store.beginTransaction(); const foreign = h.store.getSnapshot();
+  h.viewportLock.setLocked(true); assert.strictEqual(h.store.getSnapshot(), foreign);
+  h.store.cancelTransaction();
 });
 test('E2.9c.1: replacement or external transaction end revokes ownership before another transaction; foreign/unsupported down ignored', () => {
   for (const replace of [true, false]) {

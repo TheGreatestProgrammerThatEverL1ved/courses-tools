@@ -35,17 +35,17 @@ export function fitDiagnosticsPlugin({ readiness = false } = {}) {
       ${trace}?.before('command-restart');
 `);
     } else if (id.endsWith('/src/plot/session.ts')) {
-      if (readiness && !source.includes(`    if (disposed || snapshot.history.transactionActive || !snapshot.document.expressionVisible
+      if (readiness && !source.includes(`    if (disposed || viewportLock.getSnapshot() || snapshot.history.transactionActive || !snapshot.document.expressionVisible
       || !acceptedCurve || acceptedCurve.key !== current.key || !isViewport(current.viewport)
       || extent.width !== width || extent.height !== height
       || computation.phase !== 'current' || computation.publication !== acceptedCurve.publication) return undefined;`))
         throw new Error('Fit readiness diagnostic guard changed');
-      source = replace(source, '  return {\n    canFitCurve:', `
+      source = replace(source, '  return {\n    viewportLock,', `
   ${trace}?.register(() => {
     const snapshot = store.getSnapshot(), computation = scheduler.getSnapshot();
 ${readiness ? `    const current = target(), fit = curveFit.getTestDiagnostics(), actual = fitOptions?.readExtent();
     const checks = { fitOptionsPresent: !!fitOptions, sessionLive: !disposed, commandLive: !fit.disposed, noPendingFit: !fit.pending,
-      noTransaction: !snapshot.history.transactionActive, visible: snapshot.document.expressionVisible,
+      navigationUnlocked: !viewportLock.getSnapshot(), noTransaction: !snapshot.history.transactionActive, visible: snapshot.document.expressionVisible,
       acceptedCurve: !!acceptedCurve, acceptedKey: acceptedCurve?.key === current.key,
       viewportValid: isViewport(current.viewport), extentMatches: actual?.width === width && actual?.height === height,
       publicationCurrent: computation.phase === 'current',
@@ -58,7 +58,7 @@ ${readiness ? `    const current = target(), fit = curveFit.getTestDiagnostics()
             gaps: c.result.value.gaps.slice(0, 16), segmentCount: c.result.value.segments.length } } })) } });
     const acceptedTarget = currentCurve();
 ` : ''}
-    return { disposed, target: target(), wanted, framePending: frame !== undefined,
+    return { disposed, locked: viewportLock.getSnapshot(), target: target(), wanted, framePending: frame !== undefined,
       extent: { width, height }, actualExtent: fitOptions?.readExtent(),
       history: snapshot.history, visible: snapshot.document.expressionVisible,
       display: lastDisplay && { phase: lastDisplay.phase, viewport: lastDisplay.viewport${readiness ? ', message: lastDisplay.message' : ''} },

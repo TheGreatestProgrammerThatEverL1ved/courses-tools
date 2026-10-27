@@ -1,11 +1,12 @@
 import type { DocumentStore } from '../state/index.ts';
 import { panViewport } from './viewport.ts';
+import type { ViewportLock } from './viewport-lock.ts';
 
 /** Each keydown (including repeat) is an independent document command.
  * Keep the listener local and require focus on the host itself. */
-export function mountKeyboardPan(host: HTMLDivElement, store: DocumentStore, report: (message: string) => void) {
+export function mountKeyboardPan(host: HTMLDivElement, store: DocumentStore, report: (message: string) => void, viewportLock?: ViewportLock) {
   function key(event: KeyboardEvent) {
-    if (event.target !== host || host.ownerDocument.activeElement !== host
+    if (viewportLock?.getSnapshot() || event.target !== host || host.ownerDocument.activeElement !== host
       || event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey
       || store.getSnapshot().history.transactionActive) return;
     const step = event.shiftKey ? 40 : 10;

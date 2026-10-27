@@ -92,7 +92,7 @@ test('g: повторний fit no-op з redo зберігає snapshot/publicat
 });
 
 const fences = ['source-return', 'math', 'input', 'viewport-return', 'epoch', 'resize-return', 'hidden-return', 'transaction-cancel',
-  'transaction-commit', 'retry', 'interactive-restart', 'interactive-publication', 'dispose'] as const;
+  'transaction-commit', 'retry', 'interactive-restart', 'interactive-publication', 'dispose', 'lock-return'] as const;
 for (const fence of fences) test(`g: негайний cancel ${fence} до rAF, повернення target не відновлює intent`, async t => {
   const h = setup(t); await h.render(); const before = h.store.getSnapshot(), job = h.start();
   const { store, session } = h;
@@ -109,11 +109,68 @@ for (const fence of fences) test(`g: негайний cancel ${fence} до rAF, 
     case 'interactive-restart': h.scheduler.restart(); break;
     case 'interactive-publication': h.scheduler.submit({ rows: [], plot: { curves: [{ id: 'editor-expression', source: '2x+1' }], viewport: { ...before.document.viewport, width: 800, height: 600 } } }, before.versions); break;
     case 'dispose': session.dispose(); break;
+    case 'lock-return': session.viewportLock.setLocked(true); session.viewportLock.setLocked(false); break;
   }
   assert.ok(job.w.terminated, 'hard cancel синхронно, до submit');
   const afterAction = store.getSnapshot();
   assert.equal((await job.finish()).done.status, 'cancelled'); assert.equal(store.getSnapshot(), afterAction);
   assert.equal((await job.promise).status, 'cancelled');
+});
+
+test('E2.9e: live lock fences saved zoom/Home/point-fit commands without dispatch, revisions, frames or history', async t => {
+  const h = setup(t, '(100,200)', { xMin: -2, xMax: 2, yMin: -4, yMax: 4 }); await h.render();
+  const { session, store } = h, extent = { width: 800, height: 600 };
+  const stale = [() => session.zoom('in', extent), () => session.zoom('out', extent), session.home, () => session.fitPoint(extent)];
+  assert.equal(session.canFitPoint(extent), true);
+  store.dispatch({ type: 'set-point-label', label: { text: 'redo', visible: true } }); store.undo();
+  const before = store.getSnapshot(), publication = h.scheduler.getSnapshot(), requests = h.workers[0].requests.length;
+  let notifications = 0, dispatches = 0;
+  store.subscribe(() => notifications++);
+  const dispatch = store.dispatch; store.dispatch = command => { dispatches++; return dispatch(command); };
+  session.viewportLock.setLocked(true); session.viewportLock.setLocked(true);
+  assert.equal(session.canFitPoint(extent), false); assert.equal(session.canFitCurve(), false);
+  for (const command of stale) assert.equal(command(), false);
+  assert.equal((await session.fitCurve(fitRequest().snapshot)).status, 'unavailable');
+  assert.equal(dispatches, 0); assert.equal(notifications, 0); assert.strictEqual(store.getSnapshot(), before);
+  assert.equal(h.frames.size, 0); assert.equal(h.fits.length, 0);
+  assert.equal(h.scheduler.getSnapshot(), publication); assert.equal(h.workers[0].requests.length, requests);
+  // History may restore bounds while locked; style/visibility/source edits remain usable.
+  store.redo(); assert.equal(store.getSnapshot().document.pointLabel.text, 'redo');
+  store.dispatch({ type: 'set-expression-visible', visible: false }); store.undo();
+  store.setExpressionSource('(101,201)'); await h.render();
+  const locked = store.getSnapshot(); session.viewportLock.setLocked(false);
+  assert.strictEqual(store.getSnapshot(), locked); assert.equal(h.frames.size, 0);
+  assert.equal(session.fitPoint(extent), true);
+  assert.deepEqual(store.getSnapshot().document.viewport, { xMin: 99, xMax: 103, yMin: 197, yMax: 205 });
+  session.viewportLock.setLocked(true); store.undo();
+  assert.deepEqual(store.getSnapshot().document.viewport, before.document.viewport);
+  store.redo(); assert.deepEqual(store.getSnapshot().document.viewport, { xMin: 99, xMax: 103, yMin: 197, yMax: 205 });
+  assert.equal(session.viewportLock.getSnapshot(), true);
+  session.viewportLock.setLocked(false);
+  assert.equal(session.zoom('in', extent), true);
+  assert.deepEqual(store.getSnapshot().document.viewport, { xMin: 100, xMax: 102, yMin: 199, yMax: 203 });
+  assert.equal(session.zoom('out', extent), true); assert.equal(session.home(), true);
+  session.dispose(); const disposed = store.getSnapshot();
+  for (const command of stale) assert.equal(command(), false);
+  session.viewportLock.setLocked(true); assert.strictEqual(store.getSnapshot(), disposed);
+});
+
+test('E2.9e: lock before fit continuation cancels held/duplicate result; unlock needs a fresh explicit intent', async t => {
+  const h = setup(t); await h.render(); const job = h.start(), before = h.store.getSnapshot();
+  const response = { ...job.request, type: 'fit-result', ...await fitEvaluator(job.request.snapshot, () => false) };
+  job.w.reply(response); // Promise settled, command continuation has not run yet.
+  h.session.viewportLock.setLocked(true);
+  assert.equal(h.session.getCurveFitSnapshot().status, 'cancelled');
+  assert.equal(job.w.terminated, true);
+  h.session.viewportLock.setLocked(false);
+  job.w.reply(response); job.w.reply(response);
+  assert.equal((await job.promise).status, 'cancelled'); assert.strictEqual(h.store.getSnapshot(), before);
+  assert.equal(h.frames.size, 0); assert.equal(h.fits.length, 1);
+  assert.equal(h.session.canFitCurve(), true);
+  const next = h.start(); assert.equal(h.fits.length, 2);
+  job.w.reply(response); assert.strictEqual(h.store.getSnapshot(), before);
+  assert.equal((await next.finish()).done.status, 'applied');
+  assert.equal(h.store.getSnapshot().history.undoDepth, 1);
 });
 
 test('g: фактичний extent до ResizeObserver, publication fence між result і continuation', async t => {

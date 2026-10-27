@@ -1,6 +1,7 @@
 import type { DocumentStore, Viewport } from '../state/index.ts';
 import type { FrameClock } from './session.ts';
 import { panViewport } from './viewport.ts';
+import type { ViewportLock } from './viewport-lock.ts';
 
 type Drag = {
   pointerId: number; epoch: number; viewport: Viewport;
@@ -11,9 +12,9 @@ const frameClock: FrameClock = { request: cb => requestAnimationFrame(cb), cance
 
 /** Owns only a mouse viewport transaction. Synchronous store notifications
  * revoke ownership before an old frame/event can touch a replacement document
- * or a subsequently opened transaction. No store writes from subscriptions. */
+ * or a subsequently opened transaction. No writes from store subscriptions. */
 export function mountMousePan(host: HTMLDivElement, store: DocumentStore, report: (message: string) => void,
-  clock = frameClock) {
+  clock = frameClock, viewportLock?: ViewportLock) {
   const win = host.ownerDocument.defaultView!;
   let drag: Drag | null = null;
   function owned(current: Drag) {
@@ -45,6 +46,7 @@ export function mountMousePan(host: HTMLDivElement, store: DocumentStore, report
   }
   function cancel() { finish(true); }
   function apply(current: Drag) {
+    if (viewportLock?.getSnapshot()) { cancel(); return; }
     if (!owned(current)) { detach(); return; }
     const rect = host.getBoundingClientRect();
     if (rect.width !== current.width || rect.height !== current.height) { cancel(); return; }
@@ -57,7 +59,7 @@ export function mountMousePan(host: HTMLDivElement, store: DocumentStore, report
     } catch (error) { report((error as Error).message); }
   }
   function down(event: PointerEvent) {
-    if (drag || event.pointerType !== 'mouse' || !event.isPrimary || event.button !== 0
+    if (viewportLock?.getSnapshot() || drag || event.pointerType !== 'mouse' || !event.isPrimary || event.button !== 0
       || store.getSnapshot().history.transactionActive
       || (event.target as Element | null)?.closest('button, input, select, textarea, a, [contenteditable], math-field')) return;
     const rect = host.getBoundingClientRect(), snapshot = store.getSnapshot();
@@ -103,13 +105,14 @@ export function mountMousePan(host: HTMLDivElement, store: DocumentStore, report
   const unsubscribe = store.subscribe(snapshot => {
     if (drag && (!snapshot.history.transactionActive || snapshot.versions.documentEpoch !== drag.epoch)) detach();
   });
+  const unsubscribeLock = viewportLock?.subscribe(() => { if (viewportLock.getSnapshot()) cancel(); });
   host.addEventListener('pointerdown', down);
   host.addEventListener('lostpointercapture', cancelPointer);
   win.addEventListener('resize', cancel);
   return {
     cancel,
     dispose() {
-      cancel(); unsubscribe();
+      cancel(); unsubscribe(); unsubscribeLock?.();
       host.removeEventListener('pointerdown', down);
       host.removeEventListener('lostpointercapture', cancelPointer);
       win.removeEventListener('resize', cancel);

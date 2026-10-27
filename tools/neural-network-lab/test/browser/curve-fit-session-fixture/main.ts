@@ -25,6 +25,7 @@ document.querySelector('#heartbeat')!.addEventListener('click', () => { document
 const api = {
   records, displays,
   create(source = '2x+1', viewport: Viewport = { xMin: -2, xMax: 2, yMin: 100, yMax: 200 }, hold = false) {
+    const delivery = { hold };
     trace('g-create', { source, viewport, hold });
     session?.dispose(); observer?.disconnect(); plane.style.width = '800px';
     store = createDocumentStore({ ...createEmptyDocument(), expressionSource: source, viewport,
@@ -42,7 +43,7 @@ const api = {
           const data = (event as MessageEvent).data;
           if (data.type === 'fit-result') {
             record.results.push(data); duplicate = () => { deliver(data); deliver(data); };
-            if (hold) { release = () => deliver(data); return; }
+            if (delivery.hold) { release = () => { delivery.hold = false; deliver(data); }; return; }
           }
           deliver(data);
         };
@@ -93,8 +94,10 @@ const api = {
     else if (action === 'restart') scheduler.restart();
     else if (action === 'retry') session.retry();
     else if (action === 'cancel') session.cancelCurveFit();
+    else if (action === 'lock-return') { session.viewportLock.setLocked(true); session.viewportLock.setLocked(false); }
     else if (action === 'dispose') { observer?.disconnect(); session.dispose(); }
   },
+  lock: (locked: boolean) => session.viewportLock.setLocked(locked),
   label: () => store.dispatch({ type: 'set-point-label', label: { text: 'keep', visible: true } }),
   undo: () => store.undo(), redo: () => store.redo(),
   dispose() { trace('g-dispose'); observer?.disconnect(); session?.dispose(); },

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mountKeyboardPan } from '../../src/plot/keyboard-pan.ts';
+import { createViewportLock } from '../../src/plot/viewport-lock.ts';
 import { createDocumentStore, createEmptyDocument, createNumericEntity } from '../../src/state/index.ts';
 
 const viewport = { xMin: 2, xMax: 18, yMin: -12, yMax: 12 };
@@ -17,14 +18,29 @@ function harness(v = viewport) {
   const messages: string[] = [], commands: unknown[] = [];
   const dispatch = store.dispatch;
   store.dispatch = command => { commands.push(command); return dispatch(command); };
-  const pan = mountKeyboardPan(host as unknown as HTMLDivElement, store, m => messages.push(m));
+  const viewportLock = createViewportLock();
+  const pan = mountKeyboardPan(host as unknown as HTMLDivElement, store, m => messages.push(m), viewportLock);
   function key(key: string, extra: Record<string, unknown> = {}, prevented = false) {
     const event = Object.assign(new Event('keydown', { cancelable: true }), { key, ...extra });
     if (prevented) event.preventDefault();
     host.dispatchEvent(event); return event;
   }
-  return { doc, rect, host, store, messages, commands, pan, key };
+  return { doc, rect, host, store, messages, commands, pan, key, viewportLock };
 }
+
+test('E2.9e: Arrow/Shift+Arrow/autorepeat check live lock; unlock alone is inert and new keydown works', () => {
+  const h = harness(), before = h.store.getSnapshot();
+  h.viewportLock.setLocked(true);
+  for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) for (const shiftKey of [false, true]) {
+    h.key(key, { shiftKey, repeat: true });
+  }
+  assert.strictEqual(h.store.getSnapshot(), before);
+  assert.deepEqual(h.commands, []); assert.deepEqual(h.messages, []);
+  h.viewportLock.setLocked(false); assert.strictEqual(h.store.getSnapshot(), before);
+  h.key('ArrowRight', { shiftKey: true });
+  assert.deepEqual(h.store.getSnapshot().document.viewport, { xMin: 1.2, xMax: 17.2, yMin: -12, yMax: 12 });
+  h.pan.dispose();
+});
 
 test('E2.9c.2: independent bounds for all four directions and Shift, integer renderer extent, atomic command/history', () => {
   for (const [key, normal, shifted] of [

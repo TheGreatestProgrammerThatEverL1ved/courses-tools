@@ -107,7 +107,7 @@ test('g: справжні store/session/fit Worker, execution-time fences та a
   });
   await scenario('негайні source/versions/extent/publication/visibility/transaction/epoch/retry fences до coalesced submit', async t => {
     const page = await open(t);
-    for (const action of ['source-return', 'math', 'input', 'viewport-return', 'resize-return', 'hidden-return', 'transaction', 'replace', 'publication', 'restart', 'retry']) {
+    for (const action of ['source-return', 'math', 'input', 'viewport-return', 'resize-return', 'hidden-return', 'transaction', 'replace', 'publication', 'restart', 'retry', 'lock-return']) {
       await create(page, '2x+1', undefined, true); const id = await start(page);
       await page.waitForFunction(() => window.__curveFit.records.at(-1).results.length === 1);
       const result = await page.evaluate(action => {
@@ -119,6 +119,24 @@ test('g: справжні store/session/fit Worker, execution-time fences та a
       await page.evaluate(() => { window.__curveFit.release(); window.__curveFit.duplicate(); });
       assert.deepEqual(await snapshot(page), result.snapshot, action);
     }
+  });
+  await scenario('E2.9e: lock скасовує held fit негайно; direct command, unlock і duplicate не відновлюють intent', async t => {
+    const page = await open(t); await create(page, '2x+1', undefined, true);
+    const before = await snapshot(page), id = await start(page);
+    await page.waitForFunction(() => window.__curveFit.records.at(-1).results.length === 1);
+    await page.evaluate(() => window.__curveFit.lock(true));
+    const cancelled = await page.evaluate(() => ({ state: window.__curveFit.state(), records: window.__curveFit.records }));
+    assert.equal(cancelled.state.status, 'cancelled'); assert.equal(cancelled.records.at(-1).terminated, true);
+    assert.equal(cancelled.records.at(-1).listeners, 0);
+    assert.equal((await complete(page, id)).status, 'cancelled');
+    assert.equal((await complete(page, await start(page))).status, 'unavailable');
+    assert.deepEqual(await snapshot(page), before);
+    await page.evaluate(() => { window.__curveFit.lock(false); window.__curveFit.release(); window.__curveFit.duplicate(); });
+    assert.deepEqual(await snapshot(page), before);
+    assert.equal(await page.evaluate(() => window.__curveFit.records.length), 1);
+    assert.equal(await page.evaluate(() => window.__curveFit.canFit()), true);
+    assert.equal((await complete(page, await start(page))).status, 'applied');
+    assert.equal((await snapshot(page)).history.undoDepth, 1);
   });
   await scenario('фактичний DOM extent до ResizeObserver та збереження accepted геометрії під час pending', async t => {
     const page = await open(t); await create(page, '2x+1', undefined, true);

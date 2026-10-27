@@ -1,9 +1,9 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-// Injected only into h's fixture build. Production sources/bundle have no hook.
+// Injected only into h/g fixture builds. Production sources/bundle have no hook.
 // Exact anchors fail the build if the observed implementation changes.
-export function fitDiagnosticsPlugin() {
+export function fitDiagnosticsPlugin({ readiness = false } = {}) {
   const replace = (source, anchor, addition) => {
     if (source.split(anchor).length !== 2) throw new Error(`Fit diagnostic anchor changed: ${anchor}`);
     return source.replace(anchor, addition + anchor);
@@ -35,16 +35,44 @@ export function fitDiagnosticsPlugin() {
       ${trace}?.before('command-restart');
 `);
     } else if (id.endsWith('/src/plot/session.ts')) {
+      if (readiness && !source.includes(`    if (disposed || snapshot.history.transactionActive || !snapshot.document.expressionVisible
+      || !acceptedCurve || acceptedCurve.key !== current.key || !isViewport(current.viewport)
+      || extent.width !== width || extent.height !== height
+      || computation.phase !== 'current' || computation.publication !== acceptedCurve.publication) return undefined;`))
+        throw new Error('Fit readiness diagnostic guard changed');
       source = replace(source, '  return {\n    canFitCurve:', `
   ${trace}?.register(() => {
     const snapshot = store.getSnapshot(), computation = scheduler.getSnapshot();
+${readiness ? `    const current = target(), fit = curveFit.getTestDiagnostics(), actual = fitOptions?.readExtent();
+    const checks = { fitOptionsPresent: !!fitOptions, sessionLive: !disposed, commandLive: !fit.disposed, noPendingFit: !fit.pending,
+      noTransaction: !snapshot.history.transactionActive, visible: snapshot.document.expressionVisible,
+      acceptedCurve: !!acceptedCurve, acceptedKey: acceptedCurve?.key === current.key,
+      viewportValid: isViewport(current.viewport), extentMatches: actual?.width === width && actual?.height === height,
+      publicationCurrent: computation.phase === 'current',
+      acceptedPublication: computation.phase === 'current' && !!acceptedCurve && computation.publication === acceptedCurve.publication };
+    const describe = (p: any) => p && ({ sessionId: p.sessionId, metadata: p.metadata, result: p.result,
+      geometry: p.geometry && { viewport: p.geometry.viewport, curves: p.geometry.curves.slice(0, 8).map((c: any) => ({
+        id: c.id, source: c.source, result: !c.result.ok || 'kind' in c.result.value ? c.result : {
+          ok: true, value: { status: c.result.value.status, stats: c.result.value.stats,
+            diagnostics: c.result.value.diagnostics.slice(0, 16), gapCount: c.result.value.gaps.length,
+            gaps: c.result.value.gaps.slice(0, 16), segmentCount: c.result.value.segments.length } } })) } });
+    const acceptedTarget = currentCurve();
+` : ''}
     return { disposed, target: target(), wanted, framePending: frame !== undefined,
       extent: { width, height }, actualExtent: fitOptions?.readExtent(),
       history: snapshot.history, visible: snapshot.document.expressionVisible,
-      display: lastDisplay && { phase: lastDisplay.phase, viewport: lastDisplay.viewport },
+      display: lastDisplay && { phase: lastDisplay.phase, viewport: lastDisplay.viewport${readiness ? ', message: lastDisplay.message' : ''} },
       accepted: acceptedCurve && { key: acceptedCurve.key, publication: ${trace}.summary(acceptedCurve.publication),
         samePublication: computation.phase === 'current' && computation.publication === acceptedCurve.publication },
-      interactive: ${trace}.summary(computation), fit: curveFit.getTestDiagnostics() };
+      interactive: ${trace}.summary(computation), fit: curveFit.getTestDiagnostics()${readiness ? `,
+      readiness: { canFit: curveFit.canFit(), checks, blockedBy: Object.keys(checks).filter(k => !(checks as any)[k]),
+        acceptedTarget: acceptedTarget && { key: acceptedTarget.key, versions: acceptedTarget.versions,
+          snapshot: acceptedTarget.snapshot, publication: describe(acceptedTarget.publication) },
+        acceptedPublication: describe(acceptedCurve?.publication),
+        interactive: { phase: computation.phase, ...('failure' in computation ? { failure: computation.failure } : {}),
+          ...('recovery' in computation ? { recovery: computation.recovery } : {}),
+          publication: 'publication' in computation ? describe(computation.publication) : undefined,
+          previous: 'previous' in computation ? describe(computation.previous) : undefined } }` : ''} };
   });
 `);
       source = replace(source, '    acceptedCurve = { key, publication };', `

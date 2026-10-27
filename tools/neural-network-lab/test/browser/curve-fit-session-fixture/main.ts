@@ -15,6 +15,7 @@ interface WorkerRecord { terminated: boolean; listeners: number; requests: FitWo
 const records: WorkerRecord[] = [];
 const completions: Promise<CurveFitState>[] = [];
 const displays: PlotDisplay[] = [];
+const trace = (event: string, data?: unknown) => (globalThis as any).__fitTrace?.record(event, data);
 let store: ReturnType<typeof createDocumentStore>, session: ReturnType<typeof createPlotSession>;
 let scheduler: ReturnType<typeof createComputationScheduler>;
 let release: (() => void) | undefined, duplicate: (() => void) | undefined;
@@ -24,11 +25,14 @@ document.querySelector('#heartbeat')!.addEventListener('click', () => { document
 const api = {
   records, displays,
   create(source = '2x+1', viewport: Viewport = { xMin: -2, xMax: 2, yMin: 100, yMax: 200 }, hold = false) {
+    trace('g-create', { source, viewport, hold });
     session?.dispose(); observer?.disconnect(); plane.style.width = '800px';
     store = createDocumentStore({ ...createEmptyDocument(), expressionSource: source, viewport,
       entities: [createNumericEntity({ kind: 'parameter', label: 'a', value: 1 }), createNumericEntity({ kind: 'input', label: 'b', value: 2 })] });
     scheduler = createComputationScheduler();
-    session = createPlotSession(store, scheduler, d => displays.push(d), undefined, { readExtent: extent,
+    session = createPlotSession(store, scheduler, d => {
+      displays.push(d); trace('g-display', { phase: d.phase, message: d.message, viewport: d.viewport });
+    }, undefined, { readExtent: extent,
       createFitScheduler: () => createFitScheduler({ createWorker: () => {
         // Only delivery is controlled; preparation/bounds always run in the real f.1 Worker.
         const worker = createFitWorker(), bridge = new EventTarget();
@@ -56,7 +60,9 @@ const api = {
         };
       } }),
     });
-    observer = new ResizeObserver(() => { const e = extent(); session.resize(e.width, e.height); }); observer.observe(plane);
+    observer = new ResizeObserver(() => {
+      const e = extent(); trace('g-resize-observer', e); session.resize(e.width, e.height);
+    }); observer.observe(plane);
     session.resize(800, 600);
   },
   start(options: CurveFitOptions) { completions.push(session.fitCurve(options)); return completions.length - 1; },
@@ -91,7 +97,7 @@ const api = {
   },
   label: () => store.dispatch({ type: 'set-point-label', label: { text: 'keep', visible: true } }),
   undo: () => store.undo(), redo: () => store.redo(),
-  dispose() { observer?.disconnect(); session?.dispose(); },
+  dispose() { trace('g-dispose'); observer?.disconnect(); session?.dispose(); },
 };
 Object.assign(window, { __curveFit: api });
 declare global { interface Window { __curveFit: typeof api } }

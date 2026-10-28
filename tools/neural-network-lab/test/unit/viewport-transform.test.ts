@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { transformViewport, normalizeWheelDelta, wheelScale, clientToViewportAnchor } from '../../src/plot/viewport-transform.ts';
 import type { RendererExtent, ViewportAnchor } from '../../src/plot/viewport-transform.ts';
 import { exact, rounded, add, div } from '../../src/plot/viewport-exact.ts';
+import { panViewport } from '../../src/plot/viewport.ts';
 import { createDocumentStore, createEmptyDocument } from '../../src/state/index.ts';
 import type { Viewport } from '../../src/state/index.ts';
 
@@ -87,6 +88,25 @@ test('E2.9g.1: exact identity, no drifting fractional endpoints, subnormal ties 
   assert.equal(rounded(add(exact(Number.MAX_VALUE), exact(2 ** 969))), Number.MAX_VALUE);
   assert.equal(rounded(add(exact(Number.MAX_VALUE), exact(2 ** 970))), Infinity);
   assert.equal(rounded(add(exact(-Number.MAX_VALUE), exact(-(2 ** 970)))), -Infinity);
+});
+
+test('E2.9g.1: округлений pan no-op залежить від anchor envelope; mouse pan зберігає власну семантику', () => {
+  const viewport = Object.freeze({ xMin: 1, xMax: 1 + Number.EPSILON, yMin: -1, yMax: 1 });
+  const initial = Object.freeze({ u: .5, v: .5 });
+  const large = Object.freeze({ u: .6, v: .5 });
+  const small = Object.freeze({ u: .5 + 2 ** -30, v: .5 });
+  const delta = Object.freeze({ x: 80, y: 0 });
+  const rendererExtent = Object.freeze({ width: 800, height: 600 });
+  const before = structuredClone({ viewport, initial, large, small, delta, rendererExtent });
+  // Незалежний literal: обидва округлені endpoints незмінні, span=2^-52.
+  // Світовий anchor=1+2^-53, отже його нормована позиція залишається .5.
+  // Scale error=0, X tolerance=2^-26: похибка ~.1 завелика, 2^-30 допустима.
+  const expected = { xMin: 1, xMax: 1.0000000000000002, yMin: -1, yMax: 1 };
+  assert.deepEqual(panViewport(viewport, delta, rendererExtent), expected);
+  assert.throws(() => transformViewport(viewport, initial, large, 1, rendererExtent), RangeError);
+  assert.deepEqual(transformViewport(viewport, initial, small, 1, rendererExtent), expected);
+  assert.strictEqual(transformViewport(viewport, initial, initial, 1, rendererExtent), viewport);
+  assert.deepEqual({ viewport, initial, large, small, delta, rendererExtent }, before);
 });
 
 test('E2.9g.1: client → renderer normalized geometry, fractional rect, outside host, stable intermediates', () => {

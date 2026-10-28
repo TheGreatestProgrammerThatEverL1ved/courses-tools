@@ -57,6 +57,18 @@ Test-only wrapper демонструє лише відсутність запи�
 
 **Межі:** g.2 автоматично не починався; нові production ownership/history/lock guards, реальні wheel/touch/pinch, фізичні пристрої та ергономіка — наступні окремі задачі. Сукупний E2.9, повні D-04/A-02 і глобальні PERF/O-04 залишаються відкритими. Власна перевірка g.1 не є review користувача; merge/deployment не виконувалися.
 
+### Уточнення округленого pan no-op E2.9g.1
+
+**28.10.2026, база `5b35024325ee4c4923f0fd1c40ed719422cf2943`; очікує review.** Перед змінами відтворено контрприклад із прямого доручення: mouse `panViewport` повертає незмінні bounds, `transformViewport` відхиляє великий відносний зсув і приймає малий округлений no-op. [Уточнений числовий контракт](docs/VIEWPORT_NAVIGATION_CONTRACT.md#rounded-pan-no-op-g1) пояснює граничні випадки, перевірку anchor при `s=1` та відсутність повної Float64-еквівалентності helpers. Узгоджено API-таблицю, загальний Float64-розділ і межі майбутньої міграції ownership у плані. Production-код, renderer, τ, `isViewport`, scale/anchor guards та постійні oracle fixtures незмінні; P1/P2 погоджені, P3–P6 відкриті.
+
+Додано один [regression](test/unit/viewport-transform.test.ts) із незалежними literal bounds і математично обґрунтованими anchor errors: відмова великого зсуву, допустимий малий no-op, незмінність входів та точна identity. Фактично виконано на **Node 24.21.0 / npm 11.19.0** (тимчасовий офіційний Node із перевіреним SHA-256):
+
+- `node --test tools/neural-network-lab/test/unit/viewport-transform.test.ts tools/neural-network-lab/test/unit/pan.test.ts` — **17/17** (9 g.1 + 8 mouse pan), без skips/cancellations.
+- `npm run typecheck -w @courses-tools/neural-network-lab` — успішний strict UI/Worker/tools typecheck, включно зі зміненим тестом.
+- `git diff --check`, змінені локальні посилання/якорі та відсутність production/oracle змін проти бази перевірені.
+
+Повні `npm test`, build і browser-набори **не повторювалися** за прямим дорученням: production-код незмінний, тому застосовні успішні авторські докази бази вище, включно з **179/179** повного browser gate. Окремо користувач у поточному дорученні повідомив про успішні **незалежні** перевірки бази: 4 серверні + 367 unit/integration, build/typecheck, 46/46 browser, 41 oracle cases та 1536 перевірок округлення; тут вони не запускалися повторно. Ці докази не означають повного приймання g.1: воно очікує review цього вузького уточнення. E2.9g.2 не розпочато.
+
 ## Запуск і розробка
 
 Потрібен Node **24.x**. У кореневому `.env`: `COURSE_TOOL=neural-network-lab`.

@@ -1,121 +1,114 @@
-import type { DocumentStore, Viewport } from '../state/index.ts';
+import type { DocumentStore } from '../state/index.ts';
 import type { FrameClock } from './session.ts';
 import { panViewport } from './viewport.ts';
+import { createViewportLock } from './viewport-lock.ts';
 import type { ViewportLock } from './viewport-lock.ts';
+import { createViewportGesture } from './viewport-gesture.ts';
+import type { ViewportGesture, ViewportGestureCoordinator } from './viewport-gesture.ts';
 
 type Drag = {
-  pointerId: number; epoch: number; viewport: Viewport;
+  token?: ViewportGesture; pointerId: number;
   x: number; y: number; latestX: number; latestY: number;
-  width: number; height: number; frame: number | null;
+  frame: number | null; frameGeneration: number;
+  detach: () => void;
 };
 const frameClock: FrameClock = { request: cb => requestAnimationFrame(cb), cancel: id => cancelAnimationFrame(id) };
 
-/** Owns only a mouse viewport transaction. Synchronous store notifications
- * revoke ownership before an old frame/event can touch a replacement document
- * or a subsequently opened transaction. No writes from store subscriptions. */
+/** Mouse input and numerical policy; session coordinator owns the transaction. */
 export function mountMousePan(host: HTMLDivElement, store: DocumentStore, report: (message: string) => void,
-  clock = frameClock, viewportLock?: ViewportLock) {
-  const win = host.ownerDocument.defaultView!;
-  let drag: Drag | null = null;
-  function owned(current: Drag) {
-    const snapshot = store.getSnapshot();
-    return drag === current && snapshot.history.transactionActive && snapshot.versions.documentEpoch === current.epoch;
-  }
-  function detach() {
-    const current = drag;
-    drag = null;
-    if (!current) return;
-    if (current.frame !== null) clock.cancel(current.frame);
-    win.removeEventListener('pointermove', move);
-    win.removeEventListener('pointerup', up);
-    win.removeEventListener('pointercancel', cancelPointer);
-    win.removeEventListener('keydown', key, true);
-    win.removeEventListener('blur', cancel);
-    delete host.dataset.panning;
-    if (host.hasPointerCapture(current.pointerId)) host.releasePointerCapture(current.pointerId);
-  }
-  function finish(cancelled: boolean) {
-    const current = drag;
-    if (!current) return;
-    const canFinish = owned(current);
-    detach(); // Release can emit lostpointercapture; ownership is already gone.
-    if (canFinish) {
-      if (cancelled) store.cancelTransaction();
-      else store.commitTransaction();
-    }
-  }
-  function cancel() { finish(true); }
-  function apply(current: Drag) {
-    if (viewportLock?.getSnapshot()) { cancel(); return; }
-    if (!owned(current)) { detach(); return; }
-    const rect = host.getBoundingClientRect();
-    if (rect.width !== current.width || rect.height !== current.height) { cancel(); return; }
-    try {
-      const viewport = panViewport(current.viewport,
-        { x: current.latestX - current.x, y: current.latestY - current.y },
-        { width: Math.floor(current.width), height: Math.floor(current.height) });
-      store.updateTransaction({ type: 'set-viewport', viewport });
-      report('');
-    } catch (error) { report((error as Error).message); }
-  }
+  clock = frameClock, viewportLock: ViewportLock = createViewportLock(), shared?: ViewportGestureCoordinator) {
+  const doc = host.ownerDocument, win = doc.defaultView!;
+  const gestures = shared ?? createViewportGesture(store, viewportLock, () => {});
+  let drag: Drag | undefined, disposed = false;
+  // Before begin returns, drag still denotes the reservation currently being
+  // opened. Cancel its reserved identity even when its token is not returned yet.
+  function cancel() { if (drag) gestures.cancel(drag.token); }
   function down(event: PointerEvent) {
-    if (viewportLock?.getSnapshot() || drag || event.pointerType !== 'mouse' || !event.isPrimary || event.button !== 0
+    if (disposed || viewportLock.getSnapshot() || drag || event.pointerType !== 'mouse' || !event.isPrimary || event.button !== 0
       || store.getSnapshot().history.transactionActive
       || (event.target as Element | null)?.closest('button, input, select, textarea, a, [contenteditable], math-field')) return;
-    const rect = host.getBoundingClientRect(), snapshot = store.getSnapshot();
-    // Validate the starting numerical geometry before opening a transaction.
-    try { panViewport(snapshot.document.viewport, { x: 0, y: 0 }, { width: Math.floor(rect.width), height: Math.floor(rect.height) }); }
+    const { left, top, width, height } = host.getBoundingClientRect();
+    try { panViewport(store.getSnapshot().document.viewport, { x: 0, y: 0 }, { width: Math.floor(width), height: Math.floor(height) }); }
     catch (error) { report((error as Error).message); return; }
-    host.setPointerCapture(event.pointerId);
-    event.preventDefault();
-    store.beginTransaction();
-    drag = { pointerId: event.pointerId, epoch: snapshot.versions.documentEpoch, viewport: snapshot.document.viewport,
-      x: event.clientX, y: event.clientY, latestX: event.clientX, latestY: event.clientY,
-      width: rect.width, height: rect.height, frame: null };
-    host.dataset.panning = 'true';
-    report('');
+    const current: Drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+      latestX: event.clientX, latestY: event.clientY, frame: null, frameGeneration: 0, detach };
+    // Reserve input identity before begin/fit-cancel can notify observers.
+    drag = current;
+    function owned() { return !disposed && drag === current && !!current.token && gestures.owned(current.token); }
+    function stop() { if (drag === current) cancel(); }
+    function detach() {
+      if (drag === current) drag = undefined;
+      if (current.frame !== null) clock.cancel(current.frame);
+      current.frame = null; current.frameGeneration++;
+      win.removeEventListener('pointermove', move);
+      win.removeEventListener('pointerup', up);
+      win.removeEventListener('pointercancel', cancelPointer);
+      win.removeEventListener('keydown', key, true);
+      win.removeEventListener('blur', stop);
+      host.removeEventListener('lostpointercapture', cancelPointer);
+      doc.removeEventListener?.('visibilitychange', hidden);
+      delete host.dataset.panning;
+      if (host.hasPointerCapture(current.pointerId)) host.releasePointerCapture(current.pointerId);
+    }
+    function apply() {
+      if (!owned()) return;
+      const rect = host.getBoundingClientRect();
+      if (rect.width !== width || rect.height !== height || rect.left !== left || rect.top !== top) { stop(); return; }
+      try {
+        const viewport = panViewport(current.token!.viewport,
+          { x: current.latestX - current.x, y: current.latestY - current.y },
+          { width: Math.floor(width), height: Math.floor(height) });
+        if (gestures.preview(current.token!, viewport) && owned()) report('');
+      } catch (error) { if (owned()) report((error as Error).message); }
+    }
+    function move(e: PointerEvent) {
+      if (!owned() || e.pointerId !== current.pointerId) return;
+      if (!(e.buttons & 1)) { stop(); return; }
+      current.latestX = e.clientX; current.latestY = e.clientY;
+      if (current.frame !== null) return;
+      const generation = ++current.frameGeneration;
+      current.frame = clock.request(() => {
+        // A cancelled/saved frame must not clear a newer frame or owner.
+        if (!owned() || current.frame === null || generation !== current.frameGeneration) return;
+        current.frame = null; apply();
+      });
+    }
+    function up(e: PointerEvent) {
+      if (!owned() || e.pointerId !== current.pointerId || e.button !== 0) return;
+      current.latestX = e.clientX; current.latestY = e.clientY;
+      apply(); // Final up coordinates participate even without a delivered frame.
+      if (owned()) gestures.finish(current.token!);
+    }
+    function cancelPointer(e: PointerEvent) { if (owned() && e.pointerId === current.pointerId) stop(); }
+    function key(e: KeyboardEvent) {
+      if (owned() && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stop(); }
+    }
+    function hidden() { if (doc.hidden) stop(); }
+    current.token = gestures.begin(detach);
+    if (!current.token || !owned()) { if (drag === current) detach(); return; }
+    // Install listeners before capture; capture can synchronously notify.
     win.addEventListener('pointermove', move);
     win.addEventListener('pointerup', up);
     win.addEventListener('pointercancel', cancelPointer);
     win.addEventListener('keydown', key, true);
-    win.addEventListener('blur', cancel);
+    win.addEventListener('blur', stop);
+    host.addEventListener('lostpointercapture', cancelPointer);
+    doc.addEventListener?.('visibilitychange', hidden);
+    try { host.setPointerCapture(event.pointerId); }
+    catch { stop(); return; }
+    if (!owned()) return;
+    event.preventDefault(); host.dataset.panning = 'true'; report('');
   }
-  function move(event: PointerEvent) {
-    const current = drag;
-    if (!current || event.pointerId !== current.pointerId) return;
-    // Missing mouseup (for example outside the browser) cancels the gesture.
-    if (!(event.buttons & 1)) { cancel(); return; }
-    current.latestX = event.clientX; current.latestY = event.clientY;
-    if (current.frame === null) current.frame = clock.request(() => {
-      current.frame = null;
-      if (drag === current) apply(current);
-    });
-  }
-  function up(event: PointerEvent) {
-    const current = drag;
-    if (!current || event.pointerId !== current.pointerId || event.button !== 0) return;
-    current.latestX = event.clientX; current.latestY = event.clientY;
-    apply(current); // Flush the final pointerup position, even before a frame.
-    finish(false);
-  }
-  function cancelPointer(event: PointerEvent) { if (drag?.pointerId === event.pointerId) cancel(); }
-  function key(event: KeyboardEvent) {
-    if (event.key === 'Escape' && drag) { event.preventDefault(); event.stopPropagation(); cancel(); }
-  }
-  const unsubscribe = store.subscribe(snapshot => {
-    if (drag && (!snapshot.history.transactionActive || snapshot.versions.documentEpoch !== drag.epoch)) detach();
-  });
-  const unsubscribeLock = viewportLock?.subscribe(() => { if (viewportLock.getSnapshot()) cancel(); });
   host.addEventListener('pointerdown', down);
-  host.addEventListener('lostpointercapture', cancelPointer);
   win.addEventListener('resize', cancel);
   return {
     cancel,
     dispose() {
-      cancel(); unsubscribe(); unsubscribeLock?.();
+      if (disposed) return;
+      disposed = true; cancel();
       host.removeEventListener('pointerdown', down);
-      host.removeEventListener('lostpointercapture', cancelPointer);
       win.removeEventListener('resize', cancel);
+      if (!shared) gestures.dispose();
     },
   };
 }

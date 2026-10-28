@@ -16,6 +16,7 @@
 | `setWorkspaceLayout(layout)` | Перевірені пропорції панелей; без document history та математичних ревізій. [Політика E1.3](#компонування-e13). |
 | `setExpressionSource(source)` | Source LaTeX одного MathLive-рядка в документі; без числової history; з E2.7c збільшує `mathRevision`. Активний MathLive керує undo/redo редагування. |
 | `getSnapshot()` | Стабільне посилання до наступної публікації. |
+| `isNotifying()` | Read-only guard: `true` лише всередині синхронної публікації. Lifecycle відкликає ownership одразу, а rollback планує після сповіщення. Не є identity транзакції чи дозволом запису зі слухача. |
 | `subscribe(listener)` | Синхронне повідомлення після узгодженого commit; аргумент і `getSnapshot()` — той самий snapshot. Повертає ідемпотентну відписку; початкового виклику немає. |
 | `dispatch(command)` | `add`, `delete`, `set-values`, `rename`, `set-visible`, `reorder`, `set-viewport`, `set-curve-style`, `set-point-style`, `set-expression-visible`, `set-point-label`, `set-curve-label`. `set-values` атомарно змінює кілька записів. `reorder.ids` — точна перестановка всіх ID. |
 | `beginTransaction()` → `updateTransaction(command)` → `commitTransaction()` / `cancelTransaction()` | Один жест, описаний нижче. |

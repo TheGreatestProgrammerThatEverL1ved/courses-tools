@@ -44,7 +44,7 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
     session.current = current;
     setCurveFitState(current.getCurveFitSnapshot());
     const unsubscribeFit = current.subscribeCurveFit(() => setCurveFitState(current.getCurveFitSnapshot()));
-    const pan = mountMousePan(host.current!, store, setPanError, undefined, viewportLock);
+    const pan = mountMousePan(host.current!, store, setPanError, undefined, viewportLock, current.viewportGestures);
     const keyboardPan = mountKeyboardPan(host.current!, store, setPanError, viewportLock);
     const observer = new ResizeObserver(entries => {
       pan.cancel();

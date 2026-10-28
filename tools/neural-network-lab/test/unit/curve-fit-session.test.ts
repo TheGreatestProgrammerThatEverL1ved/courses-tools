@@ -411,3 +411,46 @@ test('g refinement: незмінний target у reentrant style notification н
   assert.equal(h.frames.size, 1); await h.render(); assert.equal(h.session.canFitCurve(), true);
   assert.equal(h.store.getSnapshot().document.pointLabel.text, 'keep');
 });
+
+test('g.2: session cancels real pending fit before begin notification/first revision; click cancel and delayed duplicate never restore intent', async t => {
+  const h = setup(t); await h.render(); const job = h.start(), before = h.store.getSnapshot();
+  const states: string[] = [];
+  const off = h.store.subscribe(() => states.push(h.session.getCurveFitSnapshot().status));
+  const token = h.session.viewportGestures.begin(() => {})!;
+  assert.ok(token); assert.deepEqual(states, ['cancelled']);
+  assert.equal(job.w.terminated, true);
+  assert.deepEqual(h.store.getSnapshot().versions, before.versions);
+  h.session.viewportGestures.cancel(token); off();
+  const stopped = h.store.getSnapshot();
+  assert.deepEqual(stopped.document, before.document); assert.deepEqual(stopped.history, before.history);
+  const { done, response } = await job.finish(); assert.equal(done.status, 'cancelled');
+  job.w.reply(response); await Promise.resolve();
+  assert.strictEqual(h.store.getSnapshot(), stopped);
+  assert.equal(h.session.getCurveFitSnapshot().status, 'cancelled');
+});
+
+test('g.2: real session fit-cancel observer lock/dispose fences reservation before opening transaction', async t => {
+  for (const action of ['lock', 'dispose']) {
+    const h = setup(t); await h.render(); const job = h.start(), before = h.store.getSnapshot();
+    h.session.subscribeCurveFit(() => {
+      if (h.session.getCurveFitSnapshot().status !== 'cancelled') return;
+      if (action === 'lock') { h.session.viewportLock.setLocked(true); h.session.viewportLock.setLocked(false); }
+      else h.session.dispose();
+    });
+    assert.equal(h.session.viewportGestures.begin(() => {}), undefined);
+    assert.strictEqual(h.store.getSnapshot(), before);
+    assert.equal((await job.finish()).done.status, 'cancelled');
+  }
+});
+
+test('g.2: session extent change cancels only its gesture, preserves source, and never revives on resize back', async t => {
+  const h = setup(t); await h.render(); const before = h.store.getSnapshot();
+  const token = h.session.viewportGestures.begin(() => {})!;
+  h.session.viewportGestures.preview(token, { xMin: -1, xMax: 1, yMin: -2, yMax: 2 });
+  h.store.setExpressionSource('x+3'); h.session.resize(700, 600);
+  assert.deepEqual(h.store.getSnapshot().document, { ...before.document, expressionSource: 'x+3' });
+  assert.equal(h.store.getSnapshot().history.transactionActive, false);
+  h.session.resize(800, 600); assert.equal(h.session.viewportGestures.preview(token, before.document.viewport), false);
+  h.store.beginTransaction(); const foreign = h.store.getSnapshot(); h.session.resize(500, 400);
+  assert.strictEqual(h.store.getSnapshot(), foreign); h.store.cancelTransaction();
+});

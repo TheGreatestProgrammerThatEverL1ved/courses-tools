@@ -138,6 +138,9 @@ export function createDocumentStore(initialDocument: LabDocument = createEmptyDo
 
   return {
     getSnapshot: (): StoreSnapshot => snapshot,
+    // Read-only guard for lifecycle cleanup invoked reentrantly by observers.
+    // It grants no permission to write from a subscription.
+    isNotifying: () => notifying,
     setExpressionSource(source: string): boolean {
       assertWritable();
       if (typeof source !== 'string') throw new Error('Source виразу має бути текстом.');

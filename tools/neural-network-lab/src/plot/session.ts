@@ -17,6 +17,7 @@ import { fitPointViewport, zoomViewport } from './viewport.ts';
 import type { ZoomDirection } from './viewport.ts';
 import { defaultViewport } from '../state/index.ts';
 import { createViewportLock } from './viewport-lock.ts';
+import { createViewportGesture } from './viewport-gesture.ts';
 
 export const EDITOR_CURVE_ID = 'editor-expression';
 export interface PlotDisplay {
@@ -46,6 +47,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   let acceptedPoint: { key: string; publication: ComputationPublication; point: NumericPoint } | undefined;
   let acceptedCurve: { key: string; publication: ComputationPublication } | undefined;
   const curveFit = createCurveFitCommand(store, currentCurve, fitOptions?.createFitScheduler);
+  const viewportGestures = createViewportGesture(store, viewportLock, curveFit.cancel);
   const unsubscribeLock = viewportLock.subscribe(() => {
     if (viewportLock.getSnapshot()) curveFit.cancel();
   });
@@ -158,6 +160,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   }
   return {
     viewportLock,
+    viewportGestures,
     zoom(direction: ZoomDirection, extent: Readonly<{ width: number; height: number }>) {
       if (disposed || viewportLock.getSnapshot() || store.getSnapshot().history.transactionActive) return false;
       const viewport = zoomViewport(store.getSnapshot().document.viewport, direction, extent);
@@ -180,7 +183,12 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       const viewport = fitPointViewport(store.getSnapshot().document.viewport, point.coordinates, extent);
       return store.dispatch({ type: 'set-viewport', viewport });
     },
-    resize(w: number, h: number) { width = Math.floor(w); height = Math.floor(h); refresh(); },
+    resize(w: number, h: number) {
+      if (disposed) return;
+      if (width !== Math.floor(w) || height !== Math.floor(h)) viewportGestures.cancel();
+      if (disposed) return;
+      width = Math.floor(w); height = Math.floor(h); refresh();
+    },
     retry() {
       if (disposed) return;
       const generation = ++refreshGeneration;
@@ -191,6 +199,6 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       if (disposed || generation !== refreshGeneration) return;
       wanted = ''; refresh();
     },
-    dispose() { if (disposed) return; disposed = true; unsubscribeLock(); curveFit.dispose(); if (frame !== undefined) clock.cancel(frame); unsubscribe(); unsubscribeScheduler(); scheduler.dispose(); },
+    dispose() { if (disposed) return; disposed = true; viewportGestures.dispose(); unsubscribeLock(); curveFit.dispose(); if (frame !== undefined) clock.cancel(frame); unsubscribe(); unsubscribeScheduler(); scheduler.dispose(); },
   };
 }

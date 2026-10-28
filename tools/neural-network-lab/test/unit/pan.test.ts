@@ -56,9 +56,10 @@ test('E2.9c.1: atomic rejection of overflow/collapse/span/px-per-unit and invali
 function harness() {
   const win = new EventTarget(), captures = new Set<number>(), pending = new Map<number, () => void>();
   const all: (() => void)[] = []; let next = 0;
-  const rect = { width: 800, height: 600 };
+  const rect = { left: 10, top: 20, width: 800, height: 600 };
+  const doc = Object.assign(new EventTarget(), { defaultView: win, hidden: false });
   const host = Object.assign(new EventTarget(), {
-    ownerDocument: { defaultView: win }, dataset: {} as Record<string, string>, closest: () => null,
+    ownerDocument: doc, dataset: {} as Record<string, string>, closest: () => null,
     getBoundingClientRect: () => rect,
     setPointerCapture: (id: number) => { captures.add(id); }, hasPointerCapture: (id: number) => captures.has(id),
     releasePointerCapture: (id: number) => { captures.delete(id); },
@@ -79,7 +80,7 @@ function harness() {
     (type === 'pointerdown' || type === 'lostpointercapture' ? host : win).dispatchEvent(ev);
   }
   function flush() { const callbacks = [...pending.values()]; pending.clear(); callbacks.forEach(cb => cb()); }
-  return { store, pan, host, win, rect, event, flush, pending, captures, all, messages, viewportLock };
+  return { store, pan, host, win, doc, rect, event, flush, pending, captures, all, messages, viewportLock };
 }
 test('E2.9c.1: latest move per frame, final pointerup, one history entry, source/session/data preserved and undo/redo', () => {
   const h = harness(), before = h.store.getSnapshot();
@@ -179,4 +180,70 @@ test('E2.9c.1: replacement or external transaction end revokes ownership before 
     h.event('pointerdown'); h.event('pointermove', 200, 150); h.flush(); h.event('pointerup', 300, 200);
     assert.strictEqual(h.store.getSnapshot(), disposed, 'disposed host cannot start another gesture');
   }
+});
+
+test('g.2 mouse: hidden and full rect changes cancel, invalid preview keeps last valid bounds and final up commits them', () => {
+  for (const reason of ['hidden', 'left', 'top']) {
+    const h = harness(); h.event('pointerdown'); h.event('pointermove', 200, 150); h.flush();
+    if (reason === 'hidden') { h.doc.hidden = true; h.doc.dispatchEvent(new Event('visibilitychange')); }
+    else { h.rect[reason as 'left' | 'top']++; h.event('pointerup', 300, 200); }
+    assert.deepEqual(h.store.getSnapshot().document.viewport, viewport, reason);
+    assert.equal(h.store.getSnapshot().history.transactionActive, false);
+    assert.equal(h.captures.size, 0); assert.equal(h.pending.size, 0); h.pan.dispose();
+  }
+  const h = harness(); h.event('pointerdown'); h.event('pointermove', 200, 150); h.flush();
+  const valid = h.store.getSnapshot().document.viewport;
+  h.event('pointermove', 1e308, 1e308); h.flush();
+  assert.deepEqual(h.store.getSnapshot().document.viewport, valid);
+  h.event('pointerup', 1e308, 1e308);
+  assert.deepEqual(h.store.getSnapshot().document.viewport, valid);
+  assert.equal(h.store.getSnapshot().history.undoDepth, 1); h.pan.dispose();
+});
+
+test('g.2 mouse: dispose/lock reentrancy during begin/update leaves no capture/listeners/frame or orphan transaction', async () => {
+  for (const operation of ['begin', 'update']) for (const action of ['dispose', 'lock']) {
+    const h = harness(); let once = false;
+    const off = h.store.subscribe(s => {
+      if (!once && s.history.transactionActive && (operation === 'begin' || s.versions.viewportRevision > 0)) {
+        once = true;
+        if (action === 'dispose') h.pan.dispose(); else { h.viewportLock.setLocked(true); h.viewportLock.setLocked(false); }
+      }
+    });
+    h.event('pointerdown');
+    if (operation === 'update') { h.event('pointermove', 200, 150); h.flush(); }
+    assert.equal(h.captures.size, 0); assert.equal(h.pending.size, 0);
+    assert.equal(h.host.dataset.panning, undefined);
+    await Promise.resolve(); off();
+    assert.deepEqual(h.store.getSnapshot().document.viewport, viewport);
+    assert.equal(h.store.getSnapshot().history.transactionActive, false);
+    const after = h.store.getSnapshot(); h.all.forEach(cb => cb()); h.event('pointerup', 500, 300);
+    assert.strictEqual(h.store.getSnapshot(), after); h.pan.dispose();
+  }
+});
+
+test('g.2 mouse: 600 events keep one frame; saved event/frame callbacks cannot affect a new generation or remount', () => {
+  const h = harness(), saved: { type: string; callback: EventListenerOrEventListenerObject }[] = [];
+  const add = h.win.addEventListener.bind(h.win);
+  h.win.addEventListener = (type, callback, options) => { if (callback) saved.push({ type, callback }); add(type, callback, options); };
+  h.event('pointerdown');
+  for (let i = 1; i <= 600; i++) h.event('pointermove', i, i / 2);
+  assert.equal(h.pending.size, 1); assert.equal(h.all.length, 1);
+  h.flush(); const oldFrame = h.all[0];
+  h.event('pointermove', 610, 305); assert.equal(h.pending.size, 1);
+  const beforeDuplicate = h.store.getSnapshot(); oldFrame();
+  assert.strictEqual(h.store.getSnapshot(), beforeDuplicate); assert.equal(h.pending.size, 1);
+  h.event('pointercancel'); h.pan.dispose(); assert.equal(h.captures.size, 0);
+  const oldListeners = saved.splice(0);
+  const remount = mountMousePan(h.host as unknown as HTMLDivElement, h.store, () => {}, {
+    request(cb) { h.pending.set(999, cb); return 999; }, cancel(id) { h.pending.delete(id); },
+  }, h.viewportLock);
+  h.event('pointerdown'); h.event('pointermove', 20, 10);
+  const current = h.store.getSnapshot();
+  for (const { type, callback } of oldListeners) {
+    const e = Object.assign(new Event(type), { pointerId: 1, buttons: 1, button: 0, clientX: 700, clientY: 500, key: 'Escape' });
+    if (typeof callback === 'function') callback(e); else callback.handleEvent(e);
+  }
+  h.all.forEach(cb => cb());
+  assert.strictEqual(h.store.getSnapshot(), current); assert.equal(h.pending.size, 1); assert.equal(h.captures.size, 1);
+  remount.cancel(); remount.dispose(); assert.equal(h.pending.size, 0); assert.equal(h.captures.size, 0);
 });

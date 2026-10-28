@@ -128,6 +128,8 @@ Native button підтримує Enter/Space, Tab/Shift+Tab та спільни�
 
 ## Pan мишею E2.9c.1
 
+Історичний підкрок c.1 зберігає числові/input правила нижче; чинний ownership/session fit-cancel та cleanup розширено в [E2.9g.2](#lifecycle-viewport-жесту-e29g2).
+
 [pan.ts](pan.ts) підключає до `.plot-board` лише основну кнопку primary mouse pointer. Координатна площина (включно з числовою геометрією/осями) запускає жест; controls поза нею та інтерактивні елементи всередині host не запускають pan. Cursor grab/grabbing позначає доступну дію. Touch/pen, keyboard, wheel/pinch, fit/lock та налаштування осей не додані. Native JSXGraph navigation залишається вимкненою; renderer отримує тільки числа.
 
 [panViewport](viewport.ts) обчислює всі чотири bounds від початкового viewport і зсуву курсора: X зміщується на `−dx × spanX / width`, Y — на `dy × spanY / height`. Width/height — цілі розміри того самого renderer зі стартової геометрії host. Графік рухається за курсором, обидва span навмисно незмінні; звичайне округлення Float64 зберігається. Pixel fraction використовується першою; при її underflow/overflow — units/pixel, а при переповненні offset — сума половин endpoints/offset. Весь початковий і кінцевий viewport перевіряються чинним `isViewport`: скінченні endpoints/span/px-per-unit, строгий порядок, чинні межі розміру. Overflow/collapse відхиляється до єдиної `set-viewport`; нових координатних caps/clamp немає. Помилка показується через `role=alert`, останній допустимий viewport зберігається.
@@ -222,3 +224,25 @@ Wheel/pinch/touch, налаштування осей та persistence не до�
 [viewport-transform.ts](viewport-transform.ts) надає `normalizeWheelDelta(mode, deltaY, rendererHeight)`, `wheelScale(totalDelta)`, `clientToViewportAnchor(client, rect, extent)` та `transformViewport(V0, initial, current, scale, extent)`. Усі функції чисті; відмова — `RangeError`, успіх transform — повністю перевірені bounds. Нормовані anchors `{u,v}` можуть виходити за host; Y спрямований догори, DPR не є множником. [Канонічний API, точна інтерпретація Float64, обґрунтування envelope й subnormal-контрприклад P2](../../docs/VIEWPORT_NAVIGATION_CONTRACT.md#arithmetic-g1) описані в одному місці. [Округлений pan no-op](../../docs/VIEWPORT_NAVIGATION_CONTRACT.md#rounded-pan-no-op-g1) проходить лише за допустимих scale/anchor errors, включно із `s=1`; повної Float64-еквівалентності чинному `panViewport` немає. Міграція ownership має зберегти числові правила mouse pan.
 
 Зміна renderer задає цілі CSS-розміри його внутрішнього контейнера перед `setBoundingBox`, щоб fractional outer rect не давав інший масштаб. Кнопковий zoom та його API збережено. [Unit/oracle](../../test/unit/viewport-transform.test.ts) і [browser fixture](../../test/browser/viewport-transform.check.mjs) перевіряють числові N1–N3/N5/N7/N8 та geometry/labels/DPR. Test-only wrapper не доводить production lock/ownership/history; ці guards належать g.2. [Фактичні результати й межі](../../README.md#числова-трансформація-viewport-e29g1).
+
+## Lifecycle viewport-жесту E2.9g.2
+
+[viewport-gesture.ts](viewport-gesture.ts) створюється один раз у `createPlotSession` як `viewportGestures`, зі спільним `viewportLock` і `curveFit.cancel`. `PlotPanel` передає цей самий координатор у `mountMousePan(..., clock, viewportLock, viewportGestures)`. Окремий локальний координатор без fit callback лишається fallback для ізольованого mouse controller; у продукті використовується session-owned instance. Нових wheel/touch handlers немає.
+
+| API | Фактична поведінка |
+| --- | --- |
+| `createViewportGesture(store, lock, cancelFit, defer?)` | Лише viewport lifecycle. `defer` типово `queueMicrotask`, у tests керований. |
+| `begin(cleanup)` | Резервує token **до** fit-cancel/begin notifications; повертає frozen `{generation, epoch, viewport}` або `undefined` при відмові/скасуванні. Не ставить input у чергу. |
+| `owned(token)` | Перевіряє тотожність reservation, live transaction, epoch, lock і dispose; номер generation сам по собі не є capability. |
+| `preview(token, viewport)` | Явний fit-cancel, повторний guard, одна `updateTransaction(set-viewport)`; повертає чинність ownership після notifications, а не ознаку математичної зміни. Caller рахує та валідовує candidate. |
+| `finish(token)` | Відкликає ownership, прибирає ресурси, повторно перевіряє власну транзакцію та робить один commit; повертає ознаку підсумкової зміни. |
+| `cancel(token?)` | Скасовує вказаного власника (без token — поточного), fence **до** cleanup; rollback тільки його живої транзакції. |
+| `dispose()` | Ідемпотентний terminal fence/cancel/unsubscribe; новий mount має інший координатор. |
+
+Доказ ownership складається з object identity token, generation/epoch, reserved/opened/live станів та синхронного спостереження за **кожною межею** active→inactive/epoch. Відкладений rollback зберігає retiring reservation і підписку навіть після dispose, поки не перевірить її. Зовнішній commit/cancel/replacement назавжди забирає `live`, тому нова чужа транзакція того самого epoch не може пройти guard. До відкриття транзакції зміна viewportRevision під час fit-cancel також відкликає baseline; source-only зміна дозволена. Чужий input не краде reservation і не replay-иться.
+
+Store listener лише відкликає ownership/ресурси. Read-only `store.isNotifying()` дозволяє cancellation від lock/dispose observers відкласти rollback без спроби запису зі слухача. Звичайний cancel виконує rollback синхронно; reentrant cancel відкликає ownership негайно й повертає документ після notification у microtask. До завершення retiring reservation новий begin відхиляється. `cleanup` — лише видалення ресурсів controller, без записів у store. Session dispose та зміна extent теж скасовують власний gesture; pending fit не відновлюється при rollback/unlock.
+
+Mouse зберігає primary left input, `panViewport`, baseline bounds і останній валідний preview при числовій відмові. Він має один pending rAF, latest coordinates і guard окремого frame generation; фінальний pointerup застосовується до commit. Клік і повернення до початкових bounds зберігають redo. Gesture-local closures перевіряють свій token, тому старі callbacks із повторно використаним pointerId не дістають нового власника. Escape/blur/hidden/resize, відмінність width/height/**left/top** перед apply/up, lock, external end/replace та dispose спочатку fence-ять ownership, потім прибирають frame/listeners/capture. `touch-action:auto` і native JSXGraph navigation policy збережено.
+
+[Детерміновані coordinator tests](../../test/unit/viewport-gesture.test.ts), [mouse tests](../../test/unit/pan.test.ts), [session tests](../../test/unit/curve-fit-session.test.ts) та [цільовий browser suite](../../test/browser/viewport-gesture.check.mjs) перевіряють lifecycle; керовані N1→N2 preview не реалізують wheel/touch. [Результати, середовище й межі доказів](../../README.md#lifecycle-viewport-жесту-e29g2).

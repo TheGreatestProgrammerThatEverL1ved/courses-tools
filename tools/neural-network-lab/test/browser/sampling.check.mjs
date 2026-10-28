@@ -35,7 +35,7 @@ function geometry(done, source = 'f(x)') {
 test('E2.7b: справжній browser module Worker, геометрія та lifecycle', { timeout: 90000 }, async t => {
   const temporary = await mkdtemp(join(tmpdir(), 'nnlab-sampling-'));
   let server, browser;
-  const evidence = { scenarios: [], node: process.version, chrome: '' };
+  const evidence = { scenarios: [], primaryFailures: [], node: process.version, chrome: '' };
   t.after(async () => {
     try {
       await browser?.close();
@@ -77,12 +77,33 @@ test('E2.7b: справжній browser module Worker, геометрія та l
     const page = await open(t);
     let revision = 0;
     for (const fixture of peakCases.filter(f => f.name.startsWith(kind))) {
-      const done = await completion(page, await submit(page, snapshot(fixture.source, fixture.viewport), versions(++revision)));
-      const g = geometry(done, fixture.source);
-      const maxErrorPx = peakError(g, fixture);
-      assert.equal(g.status, 'sampled'); assert.deepEqual(g.gaps, []);
-      assert.deepEqual(done.publication.geometry.viewport, fixture.viewport);
-      evidence.scenarios.push({ name: fixture.name, maxErrorPx, stats: g.stats });
+      const input = snapshot(fixture.source, fixture.viewport), v = versions(++revision);
+      let requestId, done;
+      try {
+        requestId = await submit(page, input, v);
+        done = await completion(page, requestId);
+        const g = geometry(done, fixture.source);
+        const maxErrorPx = peakError(g, fixture);
+        assert.equal(g.status, 'sampled'); assert.deepEqual(g.gaps, []);
+        assert.deepEqual(done.publication.geometry.viewport, fixture.viewport);
+        evidence.scenarios.push({ name: fixture.name, maxErrorPx, stats: g.stats });
+      } catch (error) {
+        // Capture the exact completion and primary assertion before after-hooks
+        // dispose the Worker/page. No new request, delivery, retry or budget.
+        const failure = { capturedAt: new Date().toISOString(), scenario: t.name, fixture: fixture.name,
+          request: { requestId, ...v, snapshot: input }, completion: done,
+          error: { name: error.name, message: error.message, stack: error.stack, code: error.code,
+            actual: error.actual, expected: error.expected, operator: error.operator } };
+        evidence.primaryFailures.push(failure);
+        if (process.env.NNLAB_ARTIFACTS) {
+          try {
+            await mkdir(resolve(process.env.NNLAB_ARTIFACTS), { recursive: true });
+            await writeFile(join(resolve(process.env.NNLAB_ARTIFACTS), 'sampling-primary-failure.json'),
+              JSON.stringify(evidence.primaryFailures, null, 2));
+          } catch (diagnosticError) { failure.diagnosticError = String(diagnosticError); }
+        }
+        throw error; // A diagnostic failure must never replace the primary error.
+      }
     }
     assert.equal(page.workers().length, 1);
     assert.equal(await page.workers()[0].evaluate(() => self instanceof DedicatedWorkerGlobalScope), true);

@@ -1,0 +1,157 @@
+import type { DocumentStore, Viewport } from '../state/index.ts';
+import type { ViewportLock } from './viewport-lock.ts';
+import type { ViewportGesture, ViewportGestureCoordinator } from './viewport-gesture.ts';
+import { clientToViewportAnchor, normalizeWheelDelta, transformViewport, wheelScale } from './viewport-transform.ts';
+import type { ClientRect, RendererExtent, ViewportAnchor } from './viewport-transform.ts';
+
+export interface WheelClock {
+  now(): number;
+  request(callback: () => void): number;
+  cancel(id: number): void;
+  timeout(callback: () => void, delay: number): number;
+  clearTimeout(id: number): void;
+}
+const browserClock: WheelClock = {
+  now: () => performance.now(), request: cb => requestAnimationFrame(cb), cancel: id => cancelAnimationFrame(id),
+  timeout: (cb, delay) => window.setTimeout(cb, delay), clearTimeout: id => window.clearTimeout(id),
+};
+const idle = 180;
+type Tail = { ctrl: boolean; last: number };
+type Burst = Tail & {
+  token?: ViewportGesture; rect: ClientRect; extent: RendererExtent; anchor: ViewportAnchor;
+  total: number; candidate: Viewport; frame: number | null; frameGeneration: number;
+  normal: boolean; detach: () => void;
+};
+
+/** Host-local wheel input. Arithmetic is g.1; transaction authority is session-owned g.2. */
+export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, report: (message: string) => void,
+  lock: ViewportLock, gestures: ViewportGestureCoordinator, clock = browserClock) {
+  const doc = host.ownerDocument, win = doc.defaultView!;
+  let burst: Burst | undefined, tail: Tail | undefined, disposed = false;
+  let timer: number | null = null, timerGeneration = 0;
+  function clearTimer() {
+    if (timer !== null) clock.clearTimeout(timer);
+    timer = null; timerGeneration++;
+  }
+  function arm(state: Tail) {
+    clearTimer();
+    const generation = timerGeneration;
+    timer = clock.timeout(() => {
+      if (disposed || generation !== timerGeneration || (burst !== state && tail !== state)) return;
+      timer = null;
+      if (clock.now() - state.last < idle) { arm(state); return; }
+      if (burst === state) finish(burst);
+      else { tail = undefined; clearTimer(); }
+    }, Math.max(0, idle - (clock.now() - state.last)));
+  }
+  const owned = (b: Burst) => !disposed && burst === b && !!b.token && gestures.owned(b.token);
+  const sameRect = (b: Burst) => {
+    const r = host.getBoundingClientRect();
+    return r.left === b.rect.left && r.top === b.rect.top && r.width === b.rect.width && r.height === b.rect.height;
+  };
+  function cancel() { if (burst) gestures.cancel(burst.token); }
+  function apply(b: Burst) {
+    if (!owned(b)) return;
+    if (!sameRect(b)) { cancel(); return; }
+    gestures.preview(b.token!, b.candidate, () => sameRect(b));
+    // Fit-cancel and store observers can synchronously change layout.
+    if (owned(b) && !sameRect(b)) cancel();
+  }
+  function finish(b: Burst) {
+    if (!owned(b)) return;
+    apply(b); // Flush even when the last frame has not been delivered.
+    if (!owned(b)) return;
+    b.normal = true;
+    gestures.finish(b.token!);
+  }
+  function fail(ctrl: boolean, now: number, error: unknown) {
+    cancel();
+    if (disposed) return;
+    tail = { ctrl, last: now }; arm(tail);
+    report((error as Error).message);
+  }
+  function wheel(event: WheelEvent) {
+    if (disposed) return;
+    const now = clock.now();
+    // A delayed timer does not merge events across the deadline.
+    if (burst && now - burst.last >= idle) finish(burst);
+    if (tail && now - tail.last >= idle) { tail = undefined; clearTimer(); }
+    if (disposed) return;
+    if (burst && !sameRect(burst)) cancel();
+    const rect = host.getBoundingClientRect();
+    const outside = event.clientX < rect.left || event.clientX > rect.left + rect.width
+      || event.clientY < rect.top || event.clientY > rect.top + rect.height;
+    const excluded = event.composedPath().some(node =>
+      typeof (node as Element)?.matches === 'function'
+      && (node as Element).matches('button, input, select, textarea, a, [contenteditable], math-field'));
+    // Read mode BEFORE delta (some UAs adapt the delta units on access).
+    const mode = event.deltaMode, dy = event.deltaY, dx = event.deltaX, dz = event.deltaZ;
+    // Observe the cancelled class even while leaving its native default alone.
+    // Unlock/return inside must not revive momentum that never became quiet.
+    if (tail && tail.ctrl === event.ctrlKey && dy !== 0) { tail.last = now; arm(tail); }
+    // An uncancellable signal must never flush a pending zoom into a commit,
+    // including at a modifier/inside boundary.
+    if (!event.cancelable) { cancel(); return; }
+    if (burst && (outside || excluded || event.metaKey || event.altKey || event.shiftKey || event.ctrlKey !== burst.ctrl)) finish(burst);
+    if (disposed || lock.getSnapshot() || outside || excluded || event.metaKey || event.altKey || event.shiftKey
+      || event.defaultPrevented || (store.getSnapshot().history.transactionActive && (!burst || !owned(burst)))) return;
+    const valid = [0, 1, 2].includes(mode) && [dx, dy, dz].every(Number.isFinite);
+    if (valid && dy === 0) return; // Neither starts nor extends an idle deadline.
+    event.preventDefault();
+    if (!event.defaultPrevented) { cancel(); return; }
+    if (tail && tail.ctrl === event.ctrlKey) { tail.last = now; arm(tail); return; }
+    if (tail) { tail = undefined; clearTimer(); }
+    try {
+      if (!valid) throw new RangeError('Не вдалося масштабувати вид: некоректні дані коліщатка.');
+      const extent = burst?.extent ?? { width: Math.floor(rect.width), height: Math.floor(rect.height) };
+      const anchor = burst?.anchor ?? clientToViewportAnchor({ x: event.clientX, y: event.clientY }, rect, extent);
+      const total = (burst?.total ?? 0) + normalizeWheelDelta(mode, dy, extent.height);
+      const candidate = transformViewport(burst?.token?.viewport ?? store.getSnapshot().document.viewport,
+        anchor, anchor, wheelScale(total), extent);
+      if (!burst) {
+        const b: Burst = { ctrl: event.ctrlKey, last: now, rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+          extent, anchor, total, candidate, frame: null, frameGeneration: 0, normal: false, detach };
+        burst = b; // Reserve before begin can notify reentrant observers.
+        function stop() { if (burst === b) cancel(); }
+        function key(e: KeyboardEvent) {
+          if (owned(b) && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stop(); }
+        }
+        function hidden() { if (doc.hidden) stop(); }
+        function detach() {
+          if (burst !== b) return;
+          burst = undefined; clearTimer();
+          if (b.frame !== null) clock.cancel(b.frame);
+          b.frame = null; b.frameGeneration++;
+          win.removeEventListener('blur', stop); win.removeEventListener('resize', stop);
+          win.removeEventListener('keydown', key, true); doc.removeEventListener('visibilitychange', hidden);
+          // Cleanup may run inside store notification: no store writes here.
+          if (!b.normal && !disposed) { tail = { ctrl: b.ctrl, last: b.last }; arm(tail); }
+        }
+        b.token = gestures.begin(detach);
+        if (!b.token || !owned(b)) { detach(); return; }
+        win.addEventListener('blur', stop); win.addEventListener('resize', stop);
+        win.addEventListener('keydown', key, true); doc.addEventListener('visibilitychange', hidden);
+      }
+      const b = burst!;
+      if (!owned(b)) return;
+      b.total = total; b.candidate = candidate; b.last = now;
+      arm(b); report('');
+      if (!owned(b)) return;
+      if (b.frame !== null) return;
+      const generation = ++b.frameGeneration;
+      b.frame = clock.request(() => {
+        if (!owned(b) || b.frame === null || generation !== b.frameGeneration) return;
+        b.frame = null; apply(b);
+      });
+    } catch (error) { fail(event.ctrlKey, now, error); }
+  }
+  host.addEventListener('wheel', wheel, { passive: false });
+  return {
+    cancel,
+    dispose() {
+      if (disposed) return;
+      disposed = true; cancel(); tail = undefined; clearTimer();
+      host.removeEventListener('wheel', wheel);
+    },
+  };
+}

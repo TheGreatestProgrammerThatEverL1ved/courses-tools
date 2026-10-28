@@ -217,7 +217,7 @@ Mouse down та застосування pan-frame перевіряють той
 
 Wheel/pinch/touch, налаштування осей та persistence не додані. Повні D-04/A-02 і глобальні PERF не оголошуються завершеними.
 
-[Контракт решти wheel/touch/pinch E2.9f](../../docs/VIEWPORT_NAVIGATION_CONTRACT.md) прийнято незалежним review за повідомленням користувача; P1/P2 погоджено, P3–P6 залишаються відкритими. Чисту арифметику g.1 реалізовано нижче; нових input handlers немає. [Окремі implementation-ID](../../IMPLEMENTATION_PLAN.md#viewport-navigation-steps).
+[Контракт решти wheel/touch/pinch E2.9f](../../docs/VIEWPORT_NAVIGATION_CONTRACT.md) прийнято незалежним review за повідомленням користувача; P1–P4 і wheel rollback погоджено, touch P5/P6 залишаються відкритими. Чисту арифметику g.1, прийнятий lifecycle g.2 і wheel input g.3 описано нижче. [Окремі implementation-ID](../../IMPLEMENTATION_PLAN.md#viewport-navigation-steps).
 
 ## Числова трансформація viewport E2.9g.1
 
@@ -227,14 +227,14 @@ Wheel/pinch/touch, налаштування осей та persistence не до�
 
 ## Lifecycle viewport-жесту E2.9g.2
 
-[viewport-gesture.ts](viewport-gesture.ts) створюється один раз у `createPlotSession` як `viewportGestures`, зі спільним `viewportLock` і `curveFit.cancel`. `PlotPanel` передає цей самий координатор у `mountMousePan(..., clock, viewportLock, viewportGestures)`. Окремий локальний координатор без fit callback лишається fallback для ізольованого mouse controller; у продукті використовується session-owned instance. Нових wheel/touch handlers немає.
+[viewport-gesture.ts](viewport-gesture.ts) створюється один раз у `createPlotSession` як `viewportGestures`, зі спільним `viewportLock` і `curveFit.cancel`. `PlotPanel` передає цей самий координатор у `mountMousePan(..., clock, viewportLock, viewportGestures)`. Окремий локальний координатор без fit callback лишається fallback для ізольованого mouse controller; у продукті використовується session-owned instance. У g.2 нових wheel/touch handlers не було; g.3 використовує той самий координатор для wheel, touch не реалізовано.
 
 | API | Фактична поведінка |
 | --- | --- |
 | `createViewportGesture(store, lock, cancelFit, defer?)` | Лише viewport lifecycle. `defer` типово `queueMicrotask`, у tests керований. |
 | `begin(cleanup)` | Резервує token **до** fit-cancel/begin notifications; повертає frozen `{generation, epoch, viewport}` або `undefined` при відмові/скасуванні. Не ставить input у чергу. |
 | `owned(token)` | Перевіряє тотожність reservation, live transaction, epoch, lock і dispose; номер generation сам по собі не є capability. |
-| `preview(token, viewport)` | Явний fit-cancel, повторний guard, одна `updateTransaction(set-viewport)`; повертає чинність ownership після notifications, а не ознаку математичної зміни. Caller рахує та валідовує candidate. |
+| `preview(token, viewport, inputCurrent?)` | Явний fit-cancel, повторний guard ownership та optional geometry predicate після observers, одна `updateTransaction(set-viewport)`; повертає чинність ownership після notifications, а не ознаку математичної зміни. Caller рахує та валідовує candidate. |
 | `finish(token)` | Відкликає ownership, прибирає ресурси, повторно перевіряє власну транзакцію та робить один commit; повертає ознаку підсумкової зміни. |
 | `cancel(token?)` | Скасовує вказаного власника (без token — поточного), fence **до** cleanup; rollback тільки його живої транзакції. |
 | `dispose()` | Ідемпотентний terminal fence/cancel/unsubscribe; новий mount має інший координатор. |
@@ -246,3 +246,13 @@ Store listener лише відкликає ownership/ресурси. Read-only `
 Mouse зберігає primary left input, `panViewport`, baseline bounds і останній валідний preview при числовій відмові. Він має один pending rAF, latest coordinates і guard окремого frame generation; фінальний pointerup застосовується до commit. Клік і повернення до початкових bounds зберігають redo. Gesture-local closures перевіряють свій token, тому старі callbacks із повторно використаним pointerId не дістають нового власника. Escape/blur/hidden/resize, відмінність width/height/**left/top** перед apply/up, lock, external end/replace та dispose спочатку fence-ять ownership, потім прибирають frame/listeners/capture. `touch-action:auto` і native JSXGraph navigation policy збережено.
 
 [Детерміновані coordinator tests](../../test/unit/viewport-gesture.test.ts), [mouse tests](../../test/unit/pan.test.ts), [session tests](../../test/unit/curve-fit-session.test.ts) та [цільовий browser suite](../../test/browser/viewport-gesture.check.mjs) перевіряють lifecycle; керовані N1→N2 preview не реалізують wheel/touch. [Результати, середовище й межі доказів](../../README.md#lifecycle-viewport-жесту-e29g2).
+
+## Wheel-zoom E2.9g.3
+
+[mountWheelZoom](wheel-zoom.ts) встановлює host-local `wheel` listener з `{passive:false}` і використовує session-owned `viewportGestures` та той самий `ViewportLock`. Погоджені правила й числова політика мають основне місце в [контракті](../../docs/VIEWPORT_NAVIGATION_CONTRACT.md#wheel); [результати](../../README.md#wheel-zoom-e29g3) — у README тулу.
+
+Контролер до begin перевіряє перший кандидат через g.1 helpers; усі події накопичують D від frozen viewport/anchor/rect. Один frame застосовує останній повний кандидат; один idle timer звіряє clock deadline, terminal flush робить один commit. Identity кожного frame/timer і per-burst listener не дозволяє старим callbacks торкатися нового власника. Cleanup із coordinator лише відкликає локальні ресурси й готує suppression; записів зі store listener немає. `preview(token, candidate, inputCurrent?)` перевіряє додатковий wheel rect guard після reentrant fit-cancel; після store notification wheel повторно звіряє rect до finish. Чинний mouse API/арифметика не змінені.
+
+`cancel()` відкликає тільки власний burst; `dispose()` ідемпотентно прибирає listeners/frames/timer. Tail того самого modifier class не відкриває нової transaction до 180 мс тиші; lock/outside залишають browser default доступним, але спостережені wheel-події подовжують suppression. Нульові/горизонтальні події не подовжують її. Українська видима інструкція включає перехоплення Ctrl-wheel; єдиний доступний опис площини містить також wheel/сторінка/Escape, hover не змінює focus. Видимий overlay має `pointer-events:none`, не змінює renderer extent/notice й розташований нижче labels. Числова помилка використовує чинний `role=alert`.
+
+[Детерміновані тести](../../test/unit/wheel-zoom.test.ts) керують clock/frame/timer і production store/coordinator; [browser-набір](../../test/browser/wheel-zoom.check.mjs) розділяє native wheel та synthetic branches, перевіряє geometry/labels і held Worker replies. Touch handlers, touch-action, модель документа та persistence не змінювалися.

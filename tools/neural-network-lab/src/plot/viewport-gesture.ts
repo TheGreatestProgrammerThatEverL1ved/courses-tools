@@ -77,11 +77,11 @@ export function createViewportGesture(store: DocumentStore, lock: ViewportLock, 
       return token;
     },
     owned,
-    preview(token: ViewportGesture, viewport: Viewport): boolean {
+    preview(token: ViewportGesture, viewport: Viewport, inputCurrent: () => boolean = () => true): boolean {
       if (!owned(token) || store.isNotifying()) return false;
       // Explicitly cancel before the first update as well as before begin.
       cancelFit();
-      if (!owned(token) || store.isNotifying()) return false;
+      if (!owned(token) || store.isNotifying() || !inputCurrent()) return false;
       store.updateTransaction({ type: 'set-viewport', viewport });
       return owned(token);
     },

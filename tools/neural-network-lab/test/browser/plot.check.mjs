@@ -1699,11 +1699,11 @@ test('E2.7c: продуктовий renderer, числові координат�
     await page.waitForFunction(stroke => window.__plot.stats().curves[0].stroke !== stroke, beforeStyle);
     assert.notEqual((await page.evaluate(() => window.__plot.stats())).curves[0].stroke, beforeStyle);
     const box = (await page.evaluate(() => window.__plot.stats())).box;
+    // Block owned wheel and mouse gestures while checking native JSXGraph navigation.
+    // Production input/history are covered by the wheel and mouse suites.
+    await page.evaluate(() => window.__plot.store.beginTransaction());
     const host = page.locator('.plot-board'); await host.hover(); await page.mouse.wheel(0, -600);
     await host.dblclick(); const rect = await host.boundingBox();
-    // Block the owned pan gesture while testing that native JSXGraph pan stays disabled.
-    // Primary mouse pan through store is covered separately by E2.9c.1.
-    await page.evaluate(() => window.__plot.store.beginTransaction());
     await page.mouse.move(rect.x + 30, rect.y + 30); await page.mouse.down(); await page.mouse.move(rect.x + 130, rect.y + 90); await page.mouse.up();
     assert.deepEqual((await page.evaluate(() => window.__plot.stats())).box, box);
     assert.equal(await page.evaluate(() => window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length), requests);

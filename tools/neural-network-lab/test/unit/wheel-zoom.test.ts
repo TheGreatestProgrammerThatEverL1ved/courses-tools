@@ -1,0 +1,251 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mountWheelZoom } from '../../src/plot/wheel-zoom.ts';
+import { createViewportGesture } from '../../src/plot/viewport-gesture.ts';
+import { createViewportLock } from '../../src/plot/viewport-lock.ts';
+import { createDocumentStore, createEmptyDocument } from '../../src/state/index.ts';
+
+const V = { xMin: 2, xMax: 14, yMin: -12, yMax: 4 };
+const N1 = { xMin: 3.5, xMax: 9.5, yMin: -6, yMax: 2 };
+function setup(viewport = V) {
+  let time = 0, id = 0, fits = 0, forbidden = 0, onFit = () => {};
+  const frames = new Map<number, () => void>(), timers = new Map<number, { cb: () => void; at: number }>();
+  const wheelCallbacks: EventListener[] = [];
+  const saved: (() => void)[] = [], listeners: (() => void)[] = [], deferred: (() => void)[] = [];
+  function target() {
+    const t = new EventTarget(), add = t.addEventListener.bind(t);
+    t.addEventListener = (type, cb, options) => {
+      if (type === 'wheel') wheelCallbacks.push(cb as EventListener);
+      if (type !== 'wheel') listeners.push(() => (cb as EventListener)(Object.assign(new Event(type), type === 'keydown' ? { key: 'Escape' } : {})));
+      add(type, cb, options);
+    };
+    return t;
+  }
+  const win = target(), doc = Object.assign(target(), { defaultView: win, hidden: false });
+  const rect = { left: 10, top: 20, width: 800, height: 600 };
+  const host = Object.assign(target(), { ownerDocument: doc, getBoundingClientRect: () => rect });
+  const store = createDocumentStore({ ...createEmptyDocument(), viewport, expressionSource: 'x' });
+  for (const key of ['beginTransaction', 'updateTransaction', 'commitTransaction', 'cancelTransaction'] as const) {
+    const original = store[key];
+    (store as any)[key] = (...args: any[]) => { if (store.isNotifying()) forbidden++; return (original as any)(...args); };
+  }
+  const lock = createViewportLock(), messages: string[] = [];
+  const gestures = createViewportGesture(store, lock, () => { fits++; onFit(); }, cb => deferred.push(cb));
+  const clock = {
+    now: () => time,
+    request(cb: () => void) { saved.push(cb); frames.set(++id, cb); return id; }, cancel(n: number) { frames.delete(n); },
+    timeout(cb: () => void, delay: number) { saved.push(cb); timers.set(++id, { cb, at: time + delay }); return id; },
+    clearTimeout(n: number) { timers.delete(n); },
+  };
+  let wheel = mountWheelZoom(host as any, store, m => messages.push(m), lock, gestures, clock);
+  function event(extra: Record<string, unknown> = {}, cancelable = true) {
+    const e = Object.assign(new Event('wheel', { cancelable }), { clientX: 210, clientY: 170,
+      deltaMode: 0, deltaY: -600, deltaX: 0, deltaZ: 0, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...extra });
+    host.dispatchEvent(e); return e;
+  }
+  function frame() { const batch = [...frames.values()]; frames.clear(); batch.forEach(cb => cb()); }
+  function tick(t: number, deliver = true) {
+    time = t;
+    if (deliver) for (const [n, v] of [...timers]) if (v.at <= time) { timers.delete(n); v.cb(); }
+  }
+  return { host, win, doc, store, lock, gestures, event, frame, tick, frames, timers, saved, listeners, wheelCallbacks, rect, messages,
+    fits: () => fits, forbidden: () => forbidden, onFit(fn: () => void) { onFit = fn; },
+    cancel: () => wheel.cancel(), dispose: () => wheel.dispose(), drain: () => deferred.splice(0).forEach(cb => cb()),
+    remount() { wheel.dispose(); wheel = mountWheelZoom(host as any, store, m => messages.push(m), lock, gestures, clock); } };
+}
+
+test('g.3 N1/N3: all deltas accumulated, fixed anchor despite moving cursor, one frame/Undo, all modes/frequencies', () => {
+  for (const [mode, count, delta] of [[0, 6, -100], [0, 60, -10], [0, 600, -1], [1, 1, -37.5], [2, 1, -1]]) {
+    const h = setup(), before = h.store.getSnapshot();
+    for (let i = 0; i < count; i++) assert.equal(h.event({ deltaMode: mode, deltaY: delta,
+      clientX: i === 0 ? 210 : 400, clientY: i === 0 ? 170 : 400 }).defaultPrevented, true);
+    assert.equal(h.frames.size, 1); assert.equal(h.timers.size, 1);
+    assert.deepEqual(h.store.getSnapshot().document.viewport, V);
+    h.frame(); assert.deepEqual(h.store.getSnapshot().document.viewport, N1);
+    assert.equal(h.fits(), 2); h.tick(180);
+    assert.deepEqual(h.store.getSnapshot().history, { undoDepth: 1, redoDepth: 0, transactionActive: false });
+    h.store.undo(); assert.deepEqual(h.store.getSnapshot().document, before.document);
+    h.store.redo(); assert.deepEqual(h.store.getSnapshot().document.viewport, N1); h.dispose();
+  }
+});
+
+test('g.3 N2: literal out/center/edge bounds, mixed deltas, and final timer flush before rAF', () => {
+  for (const [extra, expected] of [
+    [{ deltaY: 600 }, { xMin: -1, xMax: 23, yMin: -24, yMax: 8 }],
+    [{ clientX: 410, clientY: 320 }, { xMin: 5, xMax: 11, yMin: -8, yMax: 0 }],
+    [{ clientX: 10, clientY: 20, deltaX: 30, deltaZ: -9 }, { xMin: 2, xMax: 8, yMin: -4, yMax: 4 }],
+  ] as const) {
+    const h = setup(); h.event(extra); h.tick(180);
+    assert.deepEqual(h.store.getSnapshot().document.viewport, expected);
+    assert.equal(h.frames.size, 0); assert.equal(h.store.getSnapshot().history.undoDepth, 1); h.dispose();
+  }
+});
+
+test('g.3: exact deadline t=0/100/279/280, early and overdue timers, new event on either side', () => {
+  for (const next of [279, 280, 400]) {
+    const h = setup(); h.event({ deltaY: -300 });
+    const old = h.saved.at(-2)!; h.tick(100, false); h.event({ deltaY: -300 });
+    old(); assert.equal(h.store.getSnapshot().history.transactionActive, true);
+    h.tick(279); assert.equal(h.store.getSnapshot().history.undoDepth, 0);
+    h.tick(next, false); h.event({ deltaY: -600 }); h.tick(next + 180);
+    assert.equal(h.store.getSnapshot().history.undoDepth, next < 280 ? 1 : 2);
+    h.store.undo(); assert.deepEqual(h.store.getSnapshot().document.viewport, next < 280 ? V : N1); h.dispose();
+  }
+  const h = setup(); h.event(); h.tick(100, false); h.event(); h.tick(279);
+  assert.equal(h.store.getSnapshot().history.transactionActive, true); h.tick(280);
+  assert.equal(h.store.getSnapshot().history.transactionActive, false); h.dispose();
+});
+
+test('g.3: zero/horizontal neither begin nor extend; modifiers/actual rect/excluded targets/default prevented/foreign pass through', () => {
+  const h = setup(), start = h.store.getSnapshot();
+  for (const extra of [{ deltaY: 0 }, { deltaY: 0, deltaX: 20 }, { deltaY: 0, deltaZ: 20 },
+    { metaKey: true }, { altKey: true }, { shiftKey: true }, { clientX: 9 }, { clientY: 621 },
+    { composedPath: () => [{ matches: () => true }] }]) assert.equal(h.event(extra).defaultPrevented, false);
+  assert.strictEqual(h.store.getSnapshot(), start);
+  const blocked = new Event('wheel', { cancelable: true }); blocked.preventDefault(); h.host.dispatchEvent(blocked);
+  assert.strictEqual(h.store.getSnapshot(), start);
+  h.store.beginTransaction(); const foreign = h.store.getSnapshot(); h.event(); h.tick(300);
+  assert.strictEqual(h.store.getSnapshot(), foreign); h.store.cancelTransaction();
+  h.tick(400); h.event(); h.tick(500, false); h.event({ deltaY: 0 }); h.tick(580);
+  assert.equal(h.store.getSnapshot().history.transactionActive, false); h.dispose();
+});
+
+test('g.3: plain↔Ctrl and outside/excluded modifiers finish previous series; hover never focuses', () => {
+  for (const extra of [{ ctrlKey: true }, { clientX: 0 }, { altKey: true }, { metaKey: true }, { shiftKey: true },
+    { composedPath: () => [{ matches: () => true }] }]) {
+    const h = setup(); h.event(); const e = h.event(extra);
+    assert.equal(h.store.getSnapshot().history.undoDepth, 1);
+    assert.equal(e.defaultPrevented, 'ctrlKey' in extra);
+    h.tick(180); assert.equal(h.store.getSnapshot().history.undoDepth, 'ctrlKey' in extra ? 2 : 1); h.dispose();
+  }
+});
+
+test('g.3 N8: first candidate failure preserves snapshot/redo and never opens transaction; invalid modes/deltas/sum/factor', () => {
+  for (const extra of [{ deltaMode: 3 }, { deltaY: NaN }, { deltaX: Infinity }, { deltaZ: NaN },
+    { deltaY: Infinity }, { deltaY: 1e308 }, { deltaY: -1e308 }, { deltaY: Number.MIN_VALUE }]) {
+    const h = setup(); h.store.dispatch({ type: 'set-viewport', viewport: N1 }); h.store.undo();
+    const start = h.store.getSnapshot(); assert.equal(h.event(extra).defaultPrevented, true);
+    assert.strictEqual(h.store.getSnapshot(), start); assert.equal(h.fits(), 0);
+    assert.ok(h.messages.at(-1)); assert.equal(h.frames.size, 0);
+    h.event(); assert.strictEqual(h.store.getSnapshot(), start); h.tick(180); h.event(); h.tick(360);
+    assert.deepEqual(h.store.getSnapshot().document.viewport, N1); h.dispose();
+  }
+  const h = setup({ xMin: 1, xMax: 1 + Number.EPSILON, yMin: -1, yMax: 1 });
+  const before = h.store.getSnapshot(); h.event(); assert.strictEqual(h.store.getSnapshot(), before); h.dispose();
+});
+
+test('g.3: numeric failure after preview rolls whole viewport back, keeps source/redo and suppresses tail until quiet', () => {
+  const h = setup(); h.store.dispatch({ type: 'set-viewport', viewport: N1 }); h.store.undo();
+  const before = h.store.getSnapshot(); h.event(); h.frame(); h.store.setExpressionSource('x+2');
+  h.tick(100, false); h.event({ deltaMode: 99 });
+  const cancelled = h.store.getSnapshot();
+  assert.deepEqual(cancelled.document.viewport, V); assert.equal(cancelled.document.expressionSource, 'x+2');
+  assert.deepEqual(cancelled.history, before.history); assert.ok(cancelled.versions.viewportRevision > before.versions.viewportRevision);
+  h.tick(279, false); assert.equal(h.event().defaultPrevented, true); h.tick(458);
+  assert.strictEqual(h.store.getSnapshot(), cancelled); h.tick(459); h.event(); h.tick(639);
+  assert.deepEqual(h.store.getSnapshot().document.viewport, N1); h.dispose();
+});
+
+test('g.3: roundtrip D=0 retains redo and current source; noncancelable cancels rather than previews', () => {
+  const h = setup(); h.store.dispatch({ type: 'set-viewport', viewport: N1 }); h.store.undo();
+  h.event(); h.frame(); h.event({ deltaY: 600 }); h.tick(180);
+  assert.deepEqual(h.store.getSnapshot().document.viewport, V); assert.equal(h.store.getSnapshot().history.redoDepth, 1);
+  h.event(); h.frame(); assert.equal(h.event({}, false).defaultPrevented, false);
+  assert.deepEqual(h.store.getSnapshot().document.viewport, V); assert.equal(h.store.getSnapshot().history.redoDepth, 1); h.dispose();
+});
+
+test('g.3: all cancellation paths and saved frames/timers/listeners cannot affect a new same-epoch owner', () => {
+  for (const action of ['lock', 'cancel', 'resize', 'rect', 'blur', 'hidden', 'Escape', 'replace', 'external', 'remount']) {
+    const h = setup(); h.event(); h.frame(); const old = [...h.saved, ...h.listeners];
+    if (action === 'lock') { h.lock.setLocked(true); assert.equal(h.event().defaultPrevented, false); h.lock.setLocked(false); }
+    if (action === 'cancel') h.cancel();
+    if (action === 'resize') h.win.dispatchEvent(new Event('resize'));
+    if (action === 'rect') { h.rect.left++; h.tick(180); }
+    if (action === 'blur') h.win.dispatchEvent(new Event('blur'));
+    if (action === 'hidden') { h.doc.hidden = true; h.doc.dispatchEvent(new Event('visibilitychange')); }
+    if (action === 'Escape') h.win.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }));
+    if (action === 'replace') h.store.replaceDocument(createEmptyDocument());
+    if (action === 'external') h.store.commitTransaction();
+    if (action === 'remount') {
+      const previous = [...h.wheelCallbacks]; h.remount();
+      old.push(() => previous.forEach(cb => cb(Object.assign(new Event('wheel', { cancelable: true }), { deltaMode: 0, deltaY: -600,
+        deltaX: 0, deltaZ: 0, clientX: 210, clientY: 170, ctrlKey: false }))));
+    }
+    h.store.beginTransaction(); h.store.updateTransaction({ type: 'set-viewport', viewport: N1 });
+    const foreign = h.store.getSnapshot(); old.forEach(cb => cb()); h.drain();
+    assert.strictEqual(h.store.getSnapshot(), foreign); assert.equal(h.forbidden(), 0);
+    h.store.cancelTransaction(); h.tick(500); h.event(); h.tick(680);
+    assert.equal(h.store.getSnapshot().history.transactionActive, false); h.dispose();
+  }
+});
+
+test('g.3: reentrant begin/preview lock or dispose fences before writing and defers rollback outside notifications', () => {
+  for (const stage of ['fit-begin', 'fit-update', 'begin', 'update']) for (const action of ['lock', 'dispose']) {
+    const h = setup(); let fired = false;
+    const act = () => { if (fired) return; fired = true; if (action === 'lock') { h.lock.setLocked(true); h.lock.setLocked(false); } else h.dispose(); };
+    if (stage.startsWith('fit')) h.onFit(() => { if (h.fits() === (stage === 'fit-begin' ? 1 : 2)) act(); });
+    else h.store.subscribe(s => { if (s.history.transactionActive && (stage === 'begin' || s.versions.viewportRevision > 0)) act(); });
+    h.event(); h.frame(); h.drain(); const saved = h.store.getSnapshot();
+    h.saved.forEach(cb => cb());
+    assert.strictEqual(h.store.getSnapshot(), saved); assert.deepEqual(saved.document.viewport, V);
+    assert.equal(saved.history.transactionActive, false); assert.equal(h.forbidden(), 0); h.dispose();
+  }
+});
+
+
+test('g.3: locked/outside tail extends suppression without taking default; stale callbacks cannot cancel fresh wheel', () => {
+  const h = setup(); h.event(); h.frame(); const old = [...h.saved, ...h.listeners];
+  h.lock.setLocked(true); h.tick(100, false); assert.equal(h.event().defaultPrevented, false);
+  h.lock.setLocked(false); h.tick(200, false); assert.equal(h.event({ clientX: 0 }).defaultPrevented, false);
+  h.tick(379, false); assert.equal(h.event().defaultPrevented, true);
+  assert.deepEqual(h.store.getSnapshot().document.viewport, V);
+  h.tick(559); h.event(); const fresh = h.store.getSnapshot(); old.forEach(cb => cb());
+  assert.strictEqual(h.store.getSnapshot(), fresh); h.frame(); h.tick(739);
+  assert.deepEqual(h.store.getSnapshot().document.viewport, N1); h.dispose();
+});
+
+test('g.3: mode is read before delta, invalid rect/extent atomic, synchronous preventDefault before begin', () => {
+  for (const rect of [{ width: 0 }, { height: .5 }, { width: Infinity }, { width: 100001 }]) {
+    const h = setup(); Object.assign(h.rect, rect); const s = h.store.getSnapshot(); h.event({ clientX: 10, clientY: 20 });
+    assert.strictEqual(h.store.getSnapshot(), s); assert.ok(h.messages.at(-1)); h.dispose();
+  }
+  const h = setup(); const order: string[] = []; let prevented = false;
+  const event = Object.assign(new Event('wheel', { cancelable: true }), { clientX: 210, clientY: 170,
+    deltaX: 0, deltaZ: 0, ctrlKey: false });
+  Object.defineProperties(event, { deltaMode: { get() { order.push('mode'); return 0; } },
+    deltaY: { get() { order.push('delta'); return -600; } } });
+  h.onFit(() => { prevented = event.defaultPrevented; }); h.host.dispatchEvent(event);
+  assert.deepEqual(order, ['mode', 'delta']); assert.equal(prevented, true); h.dispose();
+});
+
+test('g.3: geometry is rechecked after fit-cancel and update observers before committing', () => {
+  for (const stage of ['fit', 'store']) {
+    const h = setup();
+    if (stage === 'fit') h.onFit(() => { if (h.fits() === 2) h.rect.left++; });
+    else h.store.subscribe(s => { if (s.versions.viewportRevision === 1) h.rect.left++; });
+    h.event(); h.tick(180); h.drain();
+    assert.deepEqual(h.store.getSnapshot().document.viewport, V);
+    assert.equal(h.store.getSnapshot().history.undoDepth, 0);
+    assert.equal(h.store.getSnapshot().history.transactionActive, false); assert.equal(h.forbidden(), 0); h.dispose();
+  }
+});
+
+
+test('g.3: events between delivered frames still use frozen bounds, and every modifier combination', () => {
+  const h = setup(); h.event({ deltaY: -300 }); h.frame();
+  h.event({ deltaY: -300, clientX: 600, clientY: 500 }); h.frame(); h.tick(180);
+  assert.deepEqual(h.store.getSnapshot().document.viewport, N1); assert.equal(h.store.getSnapshot().history.undoDepth, 1); h.dispose();
+  for (let mask = 0; mask < 16; mask++) {
+    const h = setup(); const e = h.event({ ctrlKey: !!(mask & 1), altKey: !!(mask & 2), metaKey: !!(mask & 4), shiftKey: !!(mask & 8) });
+    assert.equal(e.defaultPrevented, mask < 2); h.tick(180);
+    assert.equal(h.store.getSnapshot().history.undoDepth, mask < 2 ? 1 : 0); h.dispose();
+  }
+});
+
+test('g.3: noncancelable signal cancels pending preview even across modifier/outside boundaries', () => {
+  for (const extra of [{}, { ctrlKey: true }, { shiftKey: true }, { clientX: 0 }]) {
+    const h = setup(); h.event(); assert.equal(h.event(extra, false).defaultPrevented, false);
+    h.tick(180); assert.deepEqual(h.store.getSnapshot().document.viewport, V);
+    assert.equal(h.store.getSnapshot().history.undoDepth, 0); assert.equal(h.frames.size, 0); h.dispose();
+  }
+});

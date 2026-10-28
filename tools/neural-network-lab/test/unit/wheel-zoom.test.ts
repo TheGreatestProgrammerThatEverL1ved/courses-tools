@@ -13,14 +13,18 @@ function setup(viewport = V) {
   const wheelCallbacks: EventListener[] = [];
   const saved: (() => void)[] = [], listeners: (() => void)[] = [], deferred: (() => void)[] = [];
   function target() {
-    const t = new EventTarget(), add = t.addEventListener.bind(t);
+    const t = new EventTarget(), add = t.addEventListener.bind(t), remove = t.removeEventListener.bind(t);
+    const live = new Map<string, Set<EventListenerOrEventListenerObject>>();
     t.addEventListener = (type, cb, options) => {
       if (type === 'wheel') wheelCallbacks.push(cb as EventListener);
       if (type !== 'wheel') listeners.push(() => (cb as EventListener)(Object.assign(new Event(type), type === 'keydown' ? { key: 'Escape' } : {})));
+      if (cb) { const set = live.get(type) ?? new Set(); set.add(cb); live.set(type, set); }
       add(type, cb, options);
     };
-    return t;
+    t.removeEventListener = (type, cb, options) => { if (cb) live.get(type)?.delete(cb); remove(type, cb, options); };
+    return Object.assign(t, { listenerCount: (type: string) => live.get(type)?.size ?? 0 });
   }
+  const outside = target();
   const win = target(), doc = Object.assign(target(), { defaultView: win, hidden: false });
   const rect = { left: 10, top: 20, width: 800, height: 600 };
   const host = Object.assign(target(), { ownerDocument: doc, getBoundingClientRect: () => rect });
@@ -48,7 +52,7 @@ function setup(viewport = V) {
     time = t;
     if (deliver) for (const [n, v] of [...timers]) if (v.at <= time) { timers.delete(n); v.cb(); }
   }
-  return { host, win, doc, store, lock, gestures, event, frame, tick, frames, timers, saved, listeners, wheelCallbacks, rect, messages,
+  return { host, outside, win, doc, store, lock, gestures, event, frame, tick, frames, timers, saved, listeners, wheelCallbacks, rect, messages,
     fits: () => fits, forbidden: () => forbidden, onFit(fn: () => void) { onFit = fn; },
     cancel: () => wheel.cancel(), dispose: () => wheel.dispose(), drain: () => deferred.splice(0).forEach(cb => cb()),
     remount() { wheel.dispose(); wheel = mountWheelZoom(host as any, store, m => messages.push(m), lock, gestures, clock); } };
@@ -247,5 +251,66 @@ test('g.3: noncancelable signal cancels pending preview even across modifier/out
     const h = setup(); h.event(); assert.equal(h.event(extra, false).defaultPrevented, false);
     h.tick(180); assert.deepEqual(h.store.getSnapshot().document.viewport, V);
     assert.equal(h.store.getSnapshot().history.undoDepth, 0); assert.equal(h.frames.size, 0); h.dispose();
+  }
+});
+
+
+test('g.3 outside regression: genuine leave boundary flushes pending/applied preview before unrelated native input', () => {
+  for (const applied of [false, true]) {
+    const h = setup(); h.store.dispatch({ type: 'set-viewport', viewport: N1 }); h.store.undo();
+    assert.equal(h.host.listenerCount('mouseleave'), 0);
+    h.event(); if (applied) h.frame();
+    assert.equal(h.host.listenerCount('mouseleave'), 1);
+    assert.equal(h.store.getSnapshot().history.transactionActive, true);
+    h.store.setExpressionSource('x+8'); h.tick(40, false);
+    // mouseleave naturally targets the old host with a different relatedTarget.
+    // The following wheel is delivered ONLY to that unrelated element.
+    h.host.dispatchEvent(Object.assign(new Event('mouseleave'), { relatedTarget: h.outside, clientX: 0, clientY: 170 }));
+    const after = h.store.getSnapshot();
+    assert.deepEqual(after.document.viewport, N1); assert.equal(after.document.expressionSource, 'x+8');
+    assert.deepEqual(after.history, { undoDepth: 1, redoDepth: 0, transactionActive: false });
+    assert.equal(h.host.listenerCount('mouseleave'), 0); assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 0);
+    const native = Object.assign(new Event('wheel', { cancelable: true }), { deltaY: 100, clientX: 0, clientY: 170 });
+    h.outside.dispatchEvent(native); assert.equal(native.defaultPrevented, false);
+    h.rect.top -= 100; // Simulate default scroll only after the outside delivery.
+    h.tick(180); h.saved.forEach(cb => cb()); h.listeners.forEach(cb => cb());
+    assert.strictEqual(h.store.getSnapshot(), after);
+    h.store.undo(); assert.deepEqual(h.store.getSnapshot().document.viewport, V); assert.equal(h.store.getSnapshot().document.expressionSource, 'x+8');
+    h.store.redo(); assert.deepEqual(h.store.getSnapshot().document.viewport, N1); assert.equal(h.forbidden(), 0); h.dispose();
+  }
+});
+
+test('g.3 outside boundary preserves roundtrip redo, and its saved listener cannot finish a new owner', () => {
+  const h = setup(); h.store.dispatch({ type: 'set-viewport', viewport: N1 }); h.store.undo();
+  h.event(); h.frame(); h.event({ deltaY: 600 }); const old = [...h.listeners, ...h.saved];
+  h.host.dispatchEvent(Object.assign(new Event('mouseleave'), { relatedTarget: h.outside }));
+  assert.deepEqual(h.store.getSnapshot().document.viewport, V); assert.equal(h.store.getSnapshot().history.redoDepth, 1);
+  h.event(); const fresh = h.store.getSnapshot(); old.forEach(cb => cb());
+  assert.strictEqual(h.store.getSnapshot(), fresh); assert.equal(h.host.listenerCount('mouseleave'), 1);
+  h.cancel(); assert.equal(h.host.listenerCount('mouseleave'), 0);
+  h.store.beginTransaction(); h.store.updateTransaction({ type: 'set-viewport', viewport: N1 });
+  const foreign = h.store.getSnapshot(); old.forEach(cb => cb()); assert.strictEqual(h.store.getSnapshot(), foreign);
+  h.store.cancelTransaction(); h.dispose(); assert.equal(h.host.listenerCount('mouseleave'), 0);
+});
+
+test('g.3: layout/lifecycle interruption still rolls back; leave cleanup and reentrant observers keep ownership', () => {
+  for (const applied of [false, true]) for (const action of ['rect', 'resize', 'lock', 'blur', 'hidden', 'Escape', 'dispose', 'fit-rect', 'fit-lock']) {
+    const h = setup(); h.event(); if (applied) h.frame();
+    const old = [...h.listeners, ...h.saved];
+    if (action === 'rect') h.rect.top++;
+    if (action === 'resize') h.win.dispatchEvent(new Event('resize'));
+    if (action === 'lock') h.lock.setLocked(true);
+    if (action === 'blur') h.win.dispatchEvent(new Event('blur'));
+    if (action === 'hidden') { h.doc.hidden = true; h.doc.dispatchEvent(new Event('visibilitychange')); }
+    if (action === 'Escape') h.win.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }));
+    if (action === 'dispose') h.dispose();
+    if (action === 'fit-rect') h.onFit(() => { h.rect.width++; });
+    if (action === 'fit-lock') h.onFit(() => h.lock.setLocked(true));
+    h.host.dispatchEvent(Object.assign(new Event('mouseleave'), { relatedTarget: h.outside })); h.drain();
+    assert.deepEqual(h.store.getSnapshot().document.viewport, V); assert.equal(h.store.getSnapshot().history.undoDepth, 0);
+    assert.equal(h.store.getSnapshot().history.transactionActive, false); assert.equal(h.host.listenerCount('mouseleave'), 0);
+    h.store.beginTransaction(); h.store.updateTransaction({ type: 'set-viewport', viewport: N1 });
+    const foreign = h.store.getSnapshot(); old.forEach(cb => cb()); assert.strictEqual(h.store.getSnapshot(), foreign);
+    assert.equal(h.forbidden(), 0); h.store.cancelTransaction(); h.dispose();
   }
 });

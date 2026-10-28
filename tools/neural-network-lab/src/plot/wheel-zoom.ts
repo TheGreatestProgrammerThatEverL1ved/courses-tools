@@ -117,6 +117,12 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
           if (owned(b) && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stop(); }
         }
         function hidden() { if (doc.hidden) stop(); }
+        function leave() {
+          // The next native wheel can target an unrelated element. Finish
+          // before its scroll changes the rect; finish still rejects a rect
+          // already changed by resize/layout and keeps all ownership guards.
+          if (owned(b)) finish(b);
+        }
         function detach() {
           if (burst !== b) return;
           burst = undefined; clearTimer();
@@ -124,6 +130,7 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
           b.frame = null; b.frameGeneration++;
           win.removeEventListener('blur', stop); win.removeEventListener('resize', stop);
           win.removeEventListener('keydown', key, true); doc.removeEventListener('visibilitychange', hidden);
+          host.removeEventListener('mouseleave', leave);
           // Cleanup may run inside store notification: no store writes here.
           if (!b.normal && !disposed) { tail = { ctrl: b.ctrl, last: b.last }; arm(tail); }
         }
@@ -131,6 +138,7 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
         if (!b.token || !owned(b)) { detach(); return; }
         win.addEventListener('blur', stop); win.addEventListener('resize', stop);
         win.addEventListener('keydown', key, true); doc.addEventListener('visibilitychange', hidden);
+        host.addEventListener('mouseleave', leave, { passive: true });
       }
       const b = burst!;
       if (!owned(b)) return;

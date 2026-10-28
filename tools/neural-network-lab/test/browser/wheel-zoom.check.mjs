@@ -60,7 +60,9 @@ test('E2.9g.3: wheel input, native default and viewport ownership', { timeout: 1
       window.__wheel = [];
       document.addEventListener('wheel', e => {
         const r = document.querySelector('.plot-board').getBoundingClientRect();
-        window.__wheel.push({ trusted: e.isTrusted, prevented: e.defaultPrevented, ctrl: e.ctrlKey,
+        window.__wheel.push({ trusted: e.isTrusted, prevented: e.defaultPrevented, ctrl: e.ctrlKey, at: performance.now(),
+          target: e.target.tagName, overBoard: e.composedPath().some(el => el.classList?.contains('plot-board')),
+          path: e.composedPath().map(el => el.tagName ?? el.constructor.name),
           x: e.clientX, y: e.clientY, dy: e.deltaY, mode: e.deltaMode, rect: { x: r.x, y: r.y, width: r.width, height: r.height },
           scale: visualViewport.scale, dpr: devicePixelRatio, scroll: scrollY });
       }, { passive: true });
@@ -123,6 +125,62 @@ test('E2.9g.3: wheel input, native default and viewport ownership', { timeout: 1
     await frame(page); assert.equal(await page.evaluate(() => window.__wheel.at(-1).prevented), false);
     assert.deepEqual((await plotSnapshot(page)).snapshot, locked);
     assert.equal(before.history.undoDepth, 0);
+  });
+
+  await scenario('native active burst → outside target → actual page scroll preserves zoom and one Undo/Redo', async page => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const start = { xMin: -10, xMax: 10, yMin: -10, yMax: 10 };
+    for (const [kind, atEdge] of [['point', false], ['curve', false], ['point', true]]) {
+      await page.evaluate(() => window.scrollTo(0, 0)); await frame(page);
+      await load(page, kind, start);
+      if (kind === 'point') {
+        await page.evaluate(() => window.__plot.store.setExpressionSource('(2,4)'));
+        await currentPlot(page, kind, 'reviewer source');
+      }
+      const { r } = await position(page);
+      const x = Math.floor(r.x + r.width / 2), y = Math.floor(r.y + r.height / 2);
+      await page.mouse.move(x, y);
+      const before = (await plotSnapshot(page)).snapshot;
+      const scrolling = await page.evaluate(() => ({ y: scrollY, max: document.documentElement.scrollHeight - innerHeight }));
+      // A page-edge wheel alone leaves the rect unchanged and did not
+      // reproduce the old bug. Keep that control case distinct from real scroll.
+      if (atEdge) assert.equal(scrolling.y, 0);
+      else assert.ok(scrolling.max - scrolling.y >= 100, JSON.stringify(scrolling));
+      await nativeWheel(page, 0, -300);
+      await page.waitForFunction(rev => {
+        const s = window.__plot.store.getSnapshot(); return s.versions.viewportRevision > rev && s.history.transactionActive;
+      }, before.versions.viewportRevision);
+      const preview = (await plotSnapshot(page)).snapshot;
+      const first = await page.evaluate(() => window.__wheel.at(-1));
+      const wanted = expected(start, first.rect, first.x, first.y, 1 / Math.sqrt(2));
+      closeBounds(preview.document.viewport, wanted); assert.equal(preview.history.undoDepth, 0);
+      await page.mouse.move(2, y); await nativeWheel(page, 0, atEdge ? -100 : 100);
+      const second = await page.evaluate(() => window.__wheel.at(-1));
+      assert.ok(first.trusted && first.overBoard && first.prevented, JSON.stringify(first));
+      assert.ok(second.trusted && !second.overBoard && !second.prevented, JSON.stringify(second));
+      assert.ok(second.at - first.at < 180, JSON.stringify({ first, second }));
+      if (!atEdge) await page.waitForFunction(old => scrollY > old, scrolling.y);
+      await idle(page); await frame(page);
+      const after = (await plotSnapshot(page)).snapshot, scroll = await page.evaluate(() => scrollY);
+      if (atEdge) assert.equal(scroll, scrolling.y);
+      evidence.scenarios.push({ atEdge, name: 'outside transition', kind, first, second, scrolling, scroll, preview, after, wanted });
+      // Diagnostic evidence is emitted before the assertion so the unmodified
+      // production regression records its rollback rather than just a timeout.
+      t.diagnostic(JSON.stringify({ kind, atEdge, gap: second.at - first.at, scrollBefore: scrolling.y, scrollAfter: scroll,
+        preview: preview.document.viewport, after: after.document.viewport, history: after.history }));
+      closeBounds(after.document.viewport, wanted);
+      assert.deepEqual(after.history, { undoDepth: 1, redoDepth: 0, transactionActive: false });
+      await currentPlot(page, kind, 'outside scroll accepted');
+      const checkLabels = async () => {
+        if (kind === 'point') { const p = await publication(page); renderedPoint((await plotSnapshot(page)).stats, p.geometry, [2, 4], true); await pointLabelGeometry(page, 'Wheel P'); }
+        else await labels(page, kind);
+      };
+      await checkLabels();
+      await historyButton(page).click(); await currentPlot(page, kind, 'outside scroll Undo');
+      closeBounds((await plotSnapshot(page)).snapshot.document.viewport, start); await checkLabels();
+      await historyButton(page, true).click(); await currentPlot(page, kind, 'outside scroll Redo');
+      closeBounds((await plotSnapshot(page)).snapshot.document.viewport, wanted); await checkLabels();
+    }
   });
 
   await scenario('synthetic modes/invalid/noncancelable, roundtrip redo, source rollback, numerical alert and foreign transaction', async page => {

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>E2.9i — фізичне приймання</title></head>
+<body>
+<section id="physical" style="padding:12px;border-bottom:2px solid #888;font:16px system-ui">
+  <details open><summary>E2.9i — запис фізичних жестів</summary>
+    <p>Підготовка: вкажіть виконавця, пристрій, ОС/браузер і page zoom із меню. Оберіть точку/криву ДО запису. Дочекайтеся геометрії та підпису.</p>
+    <label>Виконавець <input id="performer" required maxlength="120"></label>
+    <label>Пристрій і модель <input id="device" required maxlength="160" placeholder="миша / трекпад / touchscreen + модель"></label>
+    <label>ОС і браузер/версія (UA автоматично) <input id="system" required maxlength="500" placeholder="уточніть скорочену ОС/версію за потреби"></label>
+    <label>Page zoom <input id="zoom" required maxlength="80" placeholder="100% із меню; mobile: початковий"></label>
+    <label>Сценарій <input id="scenario" required maxlength="120" placeholder="M1 / T1 / S1 + point/curve"></label>
+    <p><button id="point">Точка (8, −4)</button> <button id="curve">Крива x−12</button>
+    <button id="start">Почати запис</button> <button id="stop" disabled>Зупинити запис</button> <button id="save" disabled>Зберегти локально</button></p>
+    <p id="record-status" role="status">Ще немає запису. Дані надсилаються лише цьому локальному серверу після «Зберегти».</p>
+    <p>Записуйте одну коротку групу (до 120 с). Після жестів відпустіть усі пальці/клавіші, дочекайтеся готового графіка, тоді зупиніть запис. Ліміт — 1200 input events і 1200 змін стану; переповнення означає неповний доказ.</p>
+    <label>Спостереження: кроки, page scroll/zoom, Undo/Redo, geometry/labels, швидкість/плавність/захоплення сторінки/lock
+      <textarea id="notes" rows="3" maxlength="3000" style="width:100%"></textarea></label>
+    <p>Маршрут M1–S5 — у README тулу, розділ E2.9i. isTrusted не доводить фізичне походження. Не вводьте тут секрети.</p>
+  </details>
+</section>
+<div id="root"></div><div style="height:60vh;padding:12px">Поза графіком: місце для перевірки page scroll/pinch.</div>
+<script type="module" src="./main.ts"></script>
+</body></html>

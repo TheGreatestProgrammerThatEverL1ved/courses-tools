@@ -1,0 +1,60 @@
+// Local-only physical acceptance fixture. Does not serve repository files.
+import { once } from 'node:events';
+import { randomBytes } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { build } from 'vite';
+import config from '../../vite.config.ts';
+import { createToolServer } from '../../../../server.mjs';
+
+export async function servePhysical({ host = '127.0.0.1', port = 4173,
+  artifacts = process.env.NNLAB_PHYSICAL_ARTIFACTS || '/tmp/nnlab-e29i-sessions' } = {}) {
+  const temporary = await mkdtemp(join(tmpdir(), 'nnlab-physical-'));
+  const token = randomBytes(24).toString('hex');
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
+  let server;
+  try {
+    await mkdir(artifacts, { recursive: true });
+    await build({ ...config, configFile: false, root: resolve(import.meta.dirname, 'physical-fixture'), logLevel: 'warn',
+      plugins: [...config.plugins, { name: 'physical-session', transformIndexHtml: () => [
+        { tag: 'meta', attrs: { name: 'physical-build', content: head }, injectTo: 'head' },
+        { tag: 'meta', attrs: { name: 'physical-token', content: token }, injectTo: 'head' }] }],
+      build: { ...config.build, outDir: join(temporary, 'fixture/dist'), emptyOutDir: true } });
+    server = await createToolServer({ tool: 'fixture', toolsDirectory: temporary });
+    const [staticHandler] = server.listeners('request'); server.removeAllListeners('request');
+    server.on('request', async (req, res) => {
+      if (req.url !== '/__physical') return staticHandler(req, res);
+      if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json'
+        || req.headers.origin !== `http://${req.headers.host}`) { res.writeHead(403).end(); return; }
+      try {
+        let size = 0; const parts = [];
+        for await (const chunk of req) {
+          size += chunk.length; if (size > 8 * 1024 * 1024) { res.writeHead(413).end(); return; } parts.push(chunk);
+        }
+        const report = JSON.parse(Buffer.concat(parts).toString());
+        if (report.token !== token || report.schema !== 'nnlab-physical-v1'
+          || report.build !== head || !Array.isArray(report.events) || report.events.length > 1200
+          || !Array.isArray(report.states) || report.states.length > 1200) { res.writeHead(400).end(); return; }
+        delete report.token;
+        const name = `${Date.now()}-${randomBytes(4).toString('hex')}.json`;
+        await writeFile(join(artifacts, name), JSON.stringify(report, null, 2), { flag: 'wx' });
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(name);
+      } catch { if (!res.headersSent) res.writeHead(400).end(); }
+    });
+    server.listen(port, host); await once(server, 'listening');
+    return { server, head, artifacts, origin: `http://${host}:${server.address().port}`,
+      async close() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
+        await rm(temporary, { recursive: true, force: true }); } };
+  } catch (error) {
+    server?.close(); await rm(temporary, { recursive: true, force: true }); throw error;
+  }
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const harness = await servePhysical({ host: process.env.NNLAB_PHYSICAL_HOST || '127.0.0.1',
+    port: Number(process.env.NNLAB_PHYSICAL_PORT || 4173) });
+  console.log(JSON.stringify({ origin: harness.origin, head: harness.head, artifacts: harness.artifacts }));
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { await harness.close(); process.exit(0); });
+}

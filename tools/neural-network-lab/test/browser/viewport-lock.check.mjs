@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { writeFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createPlotHarness, input, finish, currentPlot, plotSnapshot, publication,
   renderedPoint, pointLabelGeometry, curveLabelGeometry, beginPan, closeBounds, panBounds } from './plot-helpers.mjs';
 import { fitDiagnosticsPlugin, fitDiagnosticDestination, preserveFitFailure, fitScreenshot } from './fit-diagnostics.mjs';
 import { observeFitDelivery } from './fit-delivery.mjs';
+import { currentEditorPublication, editorKeyboardReady, editorPublicationReady, installLockInputTrace,
+  markLockInput, readLockInput, captureLockInputFailure } from './lock-input.mjs';
 
 const lock = page => page.getByRole('button', { name: 'Блокування виду', exact: true });
 const zoomIn = page => page.getByRole('button', { name: 'Збільшити масштаб', exact: true });
@@ -26,16 +29,21 @@ test('E2.9e: shared viewport lock, execution guards, allowed edits/history and l
     const page = await open(t, product ? productOrigin : undefined);
     fitDiagnosticDestination(page, artifacts);
     await observeFitDelivery(page); await page.reload(); await page.locator('math-field').waitFor();
+    if (product) await installLockInputTrace(page);
     try {
       await body(page);
       evidence.scenarios.push({ name, snapshot: product ? undefined : (await plotSnapshot(page)).snapshot });
-    } catch (error) { await preserveFitFailure(page, name, error); }
+    } catch (error) { await captureLockInputFailure(page, artifacts, name, error); await preserveFitFailure(page, name, error); }
   });
 
   await scenario('production: native Enter/Space, focus/Tab, locked keyboard/mouse, permitted Undo/Redo and real editor', async page => {
-    const field = page.locator('math-field'); await field.click();
-    await page.waitForFunction(() => document.querySelector('math-field').shadowRoot.activeElement?.matches('[part="keyboard-sink"]'));
-    await page.keyboard.type('(100,200)'); await finish(page);
+    const field = page.locator('math-field');
+    await markLockInput(page, 'first editor click'); await field.click(); await editorKeyboardReady(page);
+    await markLockInput(page, 'first editor ready');
+    await page.keyboard.type('(100,200)');
+    const pointSource = await field.evaluate(f => f.value);
+    await editorPublicationReady(page, pointSource, 'point');
+    assert.deepEqual((await publication(page)).geometry.curves[0].result.value.coordinates, [100, 200]);
     await zoomIn(page).click(); await finish(page);
     const before = await publication(page);
     await lock(page).focus(); await page.keyboard.press('Enter');
@@ -51,10 +59,39 @@ test('E2.9e: shared viewport lock, execution guards, allowed edits/history and l
     await undo(page).click(); await finish(page); closeBounds((await publication(page)).geometry.viewport, defaults);
     assert.equal(await lock(page).getAttribute('aria-pressed'), 'true');
     await redo(page).click(); await finish(page); closeBounds((await publication(page)).geometry.viewport, before.geometry.viewport);
-    await field.click(); await page.keyboard.press('Control+a'); await page.keyboard.type('x'); await finish(page);
+    await markLockInput(page, 'before second editor click: old point is ready');
+    // A ready point publication cannot prove acceptance of the next source x.
+    assert.equal(await page.evaluate(currentEditorPublication, { source: 'x', kind: 'curve' }), false);
+    await field.click(); await editorKeyboardReady(page);
+    await markLockInput(page, 'second editor keyboard sink ready');
+    await page.keyboard.press('Control+a'); await page.keyboard.type('x');
+    await editorPublicationReady(page, 'x', 'curve');
+    await markLockInput(page, 'current x curve accepted');
     assert.equal(await lock(page).getAttribute('aria-pressed'), 'true');
     closeBounds((await publication(page)).geometry.viewport, before.geometry.viewport);
-    await lock(page).focus(); await page.keyboard.press('Space'); assert.equal(await lock(page).getAttribute('aria-pressed'), 'false');
+    await lock(page).focus();
+    assert.equal(await lock(page).evaluate(b => b === document.activeElement), true);
+    await markLockInput(page, 'native-space');
+    await page.keyboard.down('Space');
+    assert.equal(await lock(page).evaluate(b => b === document.activeElement), true);
+    await page.keyboard.up('Space');
+    // Native activation is dispatched at keyup; React's displayed state follows.
+    await page.waitForFunction(() => document.querySelector('.plot-lock').getAttribute('aria-pressed') === 'false');
+    assert.equal(await lock(page).getAttribute('aria-pressed'), 'false');
+    assert.equal(await lock(page).evaluate(b => b === document.activeElement && b.matches(':focus-visible')), true);
+    await markLockInput(page, 'native-space displayed');
+    const trace = await readLockInput(page), events = trace.entries.filter(e => e.stage === 'native-space');
+    for (const type of ['keydown', 'keyup']) {
+      const keys = events.filter(e => e.type === type && e.code === 'Space');
+      assert.equal(keys.length, 1); assert.ok(keys[0].trusted && keys[0].target.lock && keys[0].target.tag === 'BUTTON');
+      assert.equal(keys[0].path[0].tag, 'BUTTON'); assert.equal(keys[0].active.lock, true);
+    }
+    assert.equal(events.filter(e => e.type === 'click' && e.trusted && e.target.lock).length, 1);
+    assert.equal(trace.current.source, 'x'); assert.equal(trace.current.publication.source, 'x');
+    assert.equal(trace.current.publication.kind, 'curve'); assert.ok(trace.entries.length <= trace.limit);
+    // Capture before this scenario's final reload and before page cleanup.
+    await writeFile(join(artifacts, 'lock-input-space.json'), JSON.stringify(trace, null, 2));
+    evidence.scenarios.push({ name: 'native Space input proof', trace });
     await home(page).click(); await finish(page); closeBounds((await publication(page)).geometry.viewport, defaults);
     await lock(page).click(); await page.reload(); await lock(page).waitFor();
     assert.equal(await lock(page).getAttribute('aria-pressed'), 'false');

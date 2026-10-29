@@ -8,6 +8,7 @@ import { chromium } from 'playwright';
 import { build } from 'vite';
 import config from '../../vite.config.ts';
 import { createToolServer } from '../../../../server.mjs';
+import { samplingDiagnosticsPlugin } from './sampling-diagnostics.mjs';
 import { peakCases, peakError } from '../fixtures/sampling-peaks.ts';
 import { powerCases, powerForms, powerError } from '../fixtures/sampling-power.ts';
 
@@ -35,7 +36,7 @@ function geometry(done, source = 'f(x)') {
 test('E2.7b: справжній browser module Worker, геометрія та lifecycle', { timeout: 90000 }, async t => {
   const temporary = await mkdtemp(join(tmpdir(), 'nnlab-sampling-'));
   let server, browser;
-  const evidence = { scenarios: [], primaryFailures: [], node: process.version, chrome: '' };
+  const evidence = { workerGraphs: [], scenarios: [], primaryFailures: [], node: process.version, chrome: '' };
   t.after(async () => {
     try {
       await browser?.close();
@@ -48,7 +49,7 @@ test('E2.7b: справжній browser module Worker, геометрія та l
       await rm(temporary, { recursive: true, force: true });
     }
   });
-  await build({ ...config, configFile: false, root: resolve(import.meta.dirname, 'scheduler-fixture'), logLevel: 'warn',
+  await build({ ...config, worker: { ...config.worker, plugins: () => [samplingDiagnosticsPlugin(graph => evidence.workerGraphs.push(graph))] }, configFile: false, root: resolve(import.meta.dirname, 'scheduler-fixture'), logLevel: 'warn',
     build: { ...config.build, outDir: join(temporary, 'fixture/dist'), emptyOutDir: true } });
   server = await createToolServer({ tool: 'fixture', toolsDirectory: temporary });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
@@ -78,22 +79,49 @@ test('E2.7b: справжній browser module Worker, геометрія та l
     let revision = 0;
     for (const fixture of peakCases.filter(f => f.name.startsWith(kind))) {
       const input = snapshot(fixture.source, fixture.viewport), v = versions(++revision);
-      let requestId, done;
+      let requestId, done, timing, diagnosticError;
       try {
         requestId = await submit(page, input, v);
         done = await completion(page, requestId);
+        try {
+          timing = await page.evaluate(requestId => window.__compute.records.flatMap(r => r.diagnostics)
+            .find(d => d.request.requestId === requestId), requestId);
+        } catch (error) { diagnosticError = String(error); }
         const g = geometry(done, fixture.source);
         const maxErrorPx = peakError(g, fixture);
         assert.equal(g.status, 'sampled'); assert.deepEqual(g.gaps, []);
         assert.deepEqual(done.publication.geometry.viewport, fixture.viewport);
-        evidence.scenarios.push({ name: fixture.name, maxErrorPx, stats: g.stats });
+        if (fixture.name === 'sigmoid peak 0') {
+          assert.ok(timing, 'authoritative Worker timing must arrive before result');
+          assert.equal(timing.request.sessionId, done.publication.sessionId);
+          assert.equal(timing.request.documentEpoch, v.documentEpoch);
+          assert.equal(timing.request.mathRevision, v.mathRevision);
+          assert.equal(timing.request.inputRevision, v.inputRevision);
+          assert.equal(timing.request.viewportRevision, v.viewportRevision);
+        }
+        if (timing) {
+          assert.equal(timing.meter.maxTimeMs, done.publication.geometry.limits.maxTimeMs);
+          assert.equal(timing.yields.returned, g.stats.yields);
+          assert.equal(timing.yields.requested, timing.yields.returned);
+          assert.equal(timing.droppedPhases, 0);
+          const phase = Object.fromEntries(timing.phases.map(p => [p.phase, p.at]));
+          for (const key of ['shared-meter-start', 'document-start', 'document-end', 'preparation-start', 'preparation-end', 'sampling-start', 'sampling-end', 'request-end'])
+            assert.ok(Number.isFinite(phase[key]), `missing timing phase ${key}`);
+          assert.equal(phase['shared-meter-start'], timing.meter.start);
+          assert.ok(phase['sampling-start'] >= phase['preparation-end']);
+        }
+        evidence.scenarios.push({ name: fixture.name, maxErrorPx, stats: g.stats, timing, completion: done });
       } catch (error) {
         // Capture the exact completion and primary assertion before after-hooks
         // dispose the Worker/page. No new request, delivery, retry or budget.
         const failure = { capturedAt: new Date().toISOString(), scenario: t.name, fixture: fixture.name,
-          request: { requestId, ...v, snapshot: input }, completion: done,
+          request: { requestId, ...v, snapshot: input }, completion: done, timing, diagnosticError,
           error: { name: error.name, message: error.message, stack: error.stack, code: error.code,
             actual: error.actual, expected: error.expected, operator: error.operator } };
+        try {
+          failure.workerEvidence = await page.evaluate(() => window.__compute.records.map(r => ({
+            diagnostics: r.diagnostics, requests: r.requests.filter(m => m.type === 'evaluate').slice(0, 1) })));
+        } catch (diagnosticError) { failure.diagnosticError = String(diagnosticError); }
         evidence.primaryFailures.push(failure);
         if (process.env.NNLAB_ARTIFACTS) {
           try {

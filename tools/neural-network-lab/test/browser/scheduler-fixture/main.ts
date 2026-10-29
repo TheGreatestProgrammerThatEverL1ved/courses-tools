@@ -2,7 +2,9 @@ import { createComputationScheduler } from '../../../src/workers/scheduler.ts';
 import type { Completion, ComputationPublication, SchedulerOptions } from '../../../src/workers/scheduler.ts';
 import type { ComputeSnapshot, DocumentVersions } from '../../../src/workers/protocol.ts';
 
-const records: { terminated: boolean; listeners: number; requests: unknown[]; responses: unknown[] }[] = [];
+import type { SamplingTimingReport } from './sampling-timing.ts';
+
+const records: { diagnostics: SamplingTimingReport[]; terminated: boolean; listeners: number; requests: unknown[]; responses: unknown[] }[] = [];
 const saved: { listener: EventListener; event: Event }[] = [];
 const started: string[] = [];
 let release: (() => void) | undefined;
@@ -25,14 +27,17 @@ const api = {
       const worker = useFixture
         ? new Worker(new URL(`./adversarial.worker.ts`, import.meta.url), { type: 'module', name: mode })
         : new Worker(new URL('../../../src/workers/compute.worker.ts', import.meta.url), { type: 'module' });
-      const record = { terminated: false, listeners: 0, requests: [] as unknown[], responses: [] as unknown[] };
+      const record = { diagnostics: [] as SamplingTimingReport[], terminated: false, listeners: 0, requests: [] as unknown[], responses: [] as unknown[] };
       records.push(record);
       const nativeAdd = worker.addEventListener.bind(worker);
       const nativeRemove = worker.removeEventListener.bind(worker);
       const post = worker.postMessage.bind(worker), terminate = worker.terminate.bind(worker);
       release = () => post({ type: 'fixture-release' });
       nativeAdd('message', event => {
-        if (event.data?.type === 'fixture-started') {
+        if (event.data?.type === 'sampling-diagnostic') {
+          if (record.diagnostics.length < 1) record.diagnostics.push(event.data.timing);
+          event.stopImmediatePropagation();
+        } else if (event.data?.type === 'fixture-started') {
           started.push(event.data.requestId); event.stopImmediatePropagation();
         } else record.responses.push(event.data);
       });

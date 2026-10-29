@@ -76,6 +76,93 @@ Runtime PATH наведено вище. Результат — **204 total / 202
 
 Початкові нові unit fixtures виправлено до приймальних запусків: unary exponent syntax, fake window dispatch тепер зберігає справжній target/path host, N6 assertion обмежено стартовою V (повторний жест має інший baseline). Production helpers/числовий envelope та попередні assertions не послаблювалися. Перші unit діагностики виконувалися системним Node 22.23.4; приймальні результати вище — Node 24.22.2. Історичні process/readiness/time-budget failures h.1/g.2/g.3 не закриті targeted green. Сукупний E2.9, повні D-04/A-02 та глобальні PERF/O-04 відкриті; i, merge й deployment не виконувалися.
 
+<a id="sampling-time-diagnostic-h2"></a>
+### Вузька часова діагностика sampling для review h.2
+
+**Діагностичний обсяг виконано; h.2 лишається на review.** Початковий reviewed і фактичний HEAD — `79ff11f736159879698ffa49ba181af611b62481`, гілка `plan/neural-network-lab`, дерево спочатку чисте. За повідомленням користувача reviewer не знайшов блокерів touch-коду: незалежно 4+428 tests, build/typecheck, touch 14/14, mouse/wheel 11/11. Незалежний isolated sampling 17/17 на Node 24.22.1 / Chromium 153.0.8010.0 дав для peak 0 maxErrorPx `0.29139343451151095`, 549 evaluations, 138 vertices, depth 18, 31 yields, elapsed ≈370.8 мс. Це повідомлений reviewer-контроль, не власний повтор і не пояснення історичного gate 202/204 вище.
+
+**Межі причинності.** Прочитано runtime imports fixture `scheduler-fixture/main.ts` → `workers/scheduler.ts`/`protocol.ts`, його production `new Worker` та окремий adversarial Worker. Production Worker іде через `compute.worker.ts` → `evaluate.ts` → calculator runtime / sampling; ні touch controller, ні PlotPanel не входять у цей шлях. Фактичний Vite Worker graph контрольних builds підтвердив **15 локальних production-модулів**: `workers/{compute.worker,evaluate,protocol}.ts`, `plot/sampling/{contract,domain,explicit}.ts`, `calculator/{dependencies,limits,syntax/real-source}.ts`, `math/{activations,contract,engine-adapter,exact-exponent,runtime,symbols}.ts`; зовнішній runtime — pinned `@cortex-js/compute-engine`. Усі 15 файлів незмінні між базою до h.2 `b13a6b5`, reviewed `79ff11f` та цим діагностичним worktree; lockfile незмінний. SHA-256 упорядкованих шляхів/вмісту runtime import graph — `0a000fc0136f448c2bd6c686d53c12f53568c4e45a8ea860af5fd8c085af92a3`. Прямої залежності sampling від touch-зміни не виявлено. Спільне паралельне CPU/memory навантаження інших browser suites може впливати непрямо; це окрема гіпотеза, не доведена причина минулої відмови.
+
+**Test-only спостереження.** [Vite plugin](test/browser/sampling-diagnostics.mjs) увімкнено лише в Worker builds [sampling fixture](test/browser/sampling.check.mjs); точні anchors fail-ять build при зміні спостережуваного коду. Production source/API/config/bundle, sampler algorithm, оригінальні `performance.now`/`setTimeout(0)`/`await yieldTask`, budgets/tolerance/peak fixture і sampled/no-gaps assertions не змінені. [Recorder](test/browser/scheduler-fixture/sampling-timing.ts) приймає лише перший цільовий request `1/1` з точним source peak 0 у Worker: до **24 фаз**, **16 перших** і **8 найбільших** yield-інтервалів плюс агрегати всіх yield requests/returns; подальші requests не розширюють запис. Є markers shared meter, document evaluation (разом зі створенням його budget closure), preparation, wrapper/kernel sampling і request end; first refusal hook записує location (`before-preparation`, `numerical-check` або `domain-check`), фактичний limit, Worker timestamp, shared elapsed та meter counters. Чинна time-condition виконується перед hook без заміни clock/порогу. Перевірено три відмовні anchors, але у двох реальних контролях refusal **не відбувся**.
+
+Усі ці intervals — **один Worker `performance.now()`**. Yield request позначено безпосередньо перед чинним await, return — відразу після нього; сума охоплює timer/event-loop/promise scheduling та можливе descheduling. Решта wall time між yields **також не є CPU time**. Інструментація додає timestamps/невеликі bounded allocations/sorting і одне повідомлення після обчислення; її вплив не виміряно окремим A/B. Порівняння з іншим браузером/машиною reviewer не є оцінкою overhead. Результати нижче стосуються інструментованого fixture, не реконструюють попередній неінструментований запуск.
+
+Test-only повідомлення перехоплюється fixture до scheduler/protocol. Його send має окремий try/catch, який не замінює production result/fault. Request/session/revisions, typed completion (включно зі stats/gaps), timing і первинний assertion захоплюються **до cleanup**; збій додаткового reader/write додається як diagnosticError, а первинний error rethrow-иться. Чинний primary-failure файл пишеться перед dispose. Success evidence зберігається в пам'яті до after-hooks, потім у штатному JSON-звіті. Сирі reports тут не комітяться.
+
+**Перевірка самої діагностики перед контролями:**
+
+```sh
+node --test tools/neural-network-lab/test/diagnostics/sampling-diagnostics.test.mjs
+npm run typecheck -w @courses-tools/neural-network-lab
+```
+
+[Три тести](test/diagnostics/sampling-diagnostics.test.mjs) пройшли: identity/shared-meter/stages/refusal/yield wall accounting на керованому recorder clock, 10 000 events із bounded first/top/phase retention, парсинг усіх transformed TS sources зі збереженням оригінальних clock calls/таймера/двох await/умов часу та відмова на drift anchors. Це перевірка recorder/transform, не зміна clock у browser-контролях. Typecheck усіх трьох чинних конфігурацій пройшов, зокрема fixture/recorder. `stripTypeScriptTypes` у цільовому Node видає experimental warning. Незмінені npm test, build та окремі touch/math suites додатково не повторювалися; їхній новий browser-прогін відбувся лише як частина прямо дорученого повного gate.
+
+**Середовище й точні команди.** Виміряний code HEAD — `79ff11f736159879698ffa49ba181af611b62481` + поточний діагностичний patch (production `src/` незмінний). SHA-256 впорядкованого JSON `path → SHA-256` чотирьох runtime test-files (`sampling.check.mjs`, `sampling-diagnostics.mjs`, `scheduler-fixture/{main,sampling-timing}.ts`) — `68bec2beb3e24c3fa2db51212fb896f5d1f73f237732c8c4c201d54e4fc647fc`. **Node 24.22.2 / npm 10.9.9 / Google Chrome 156.0.8078.73**, Linux Mint 22.1 (Xia), kernel `7.0.0-42-generic` x86_64, **AMD Ryzen 9 3900X 12-Core / 24 logical CPUs**, affinity `0–23`, RAM **65 778 744 KiB ≈62.73 GiB**, swap 0. Browser headless, executable `/opt/google/chrome/chrome`. Runtime:
+
+```sh
+export PATH=/home/olexandr/.npm/_npx/387698761821791d/node_modules/node/bin:$PATH
+```
+
+Рівно один measured isolated контроль і один штатний повний паралельний gate, після перевірки діагностики:
+
+```sh
+NNLAB_ARTIFACTS=/tmp/nnlab-h2-sampling-control-GPsvTX/isolated-artifacts python3 /tmp/nnlab-h2-sampling-control-GPsvTX/measure.py isolated node --test tools/neural-network-lab/test/browser/sampling.check.mjs
+NNLAB_ARTIFACTS=/tmp/nnlab-h2-sampling-control-GPsvTX/parallel-artifacts python3 /tmp/nnlab-h2-sampling-control-GPsvTX/measure.py parallel npm run test:browser -w @courses-tools/neural-network-lab
+```
+
+`measure.py` — одноразовий read-only monitor: subprocess запускає саме наведені node/npm argv без зміни concurrency/таймаутів; читає `/proc/{stat,meminfo,loadavg,pressure/{cpu,memory,io}}` і доступні cgroup files до spawn, приблизно щосекунди через очікування живого процесу та після exit. У tests не додано sleeps/retries/skips. Команда isolated працювала **18:22:09–18:22:25 UTC**, 17 snapshots, node test duration **15.920 с** (monitor subprocess 15.982 с), **17/17**. Повний gate — **18:22:31–18:24:33 UTC**, 123 snapshots, node test duration **121.531 с** (monitor subprocess 121.701 с), **204/204**, **0 fail/cancel/skip**. Нових контрольних повторів для green не було.
+
+Для peak 0 в обох запусках: session `1:1`, request `1/1`, epoch/math/input/viewport revisions `1/1/0/0`; completion `current`, document result і curve result `ok`, curve `sampled`, gaps `[]`, diagnostics `[]`; viewport `[-2,2]×[-0.1,1.1]`, extent 800×600, фактичний shared limit **1500 мс**. Обидва мають **549 evaluations, 138 vertices, depth 18, maxErrorPx=0.29139343451151095**, відсутній time refusal, dropped phases 0. Нижче числа округлено до 0.1 мс; інтервали обчислено лише в межах одного Worker clock:
+
+| Вимір | Isolated | Повний parallel gate |
+| --- | ---: | ---: |
+| Document evaluation | 17.1 мс | 109.8 мс |
+| Preparation | 2.1 мс | 35.4 мс |
+| Sampling wrapper/init до kernel | 19.1 мс | 113.9 мс |
+| Shared meter → kernel start | 38.3 мс | 259.1 мс |
+| Sampling kernel | 222.1 мс | 726.0 мс |
+| Shared meter → kernel end | 260.4 мс | 985.1 мс |
+| Request start → end | 261.9 мс | 987.9 мс |
+| Yield requests/returns | 21/21 | 51/51 |
+| Yield total wall | 62.9 мс | 231.2 мс |
+| Yield largest wall | 4.2 мс | 11.2 мс |
+| Sampling wall поза yield intervals | 159.2 мс | 494.8 мс |
+
+Найбільші 8 yield intervals: `index: request→return (wall)`, **мс від start shared meter цього Worker**; це підтверджені request/return timestamps, не CPU counters:
+
+| Rank | Isolated | Parallel |
+| --- | --- | --- |
+| 1 | 10: 126.5→130.7 (4.2) | 22: 564.4→575.6 (11.2) |
+| 2 | 12: 151.1→155.3 (4.2) | 18: 505.2→514.2 (9.0) |
+| 3 | 14: 174.3→178.5 (4.2) | 41: 839.8→848.4 (8.6) |
+| 4 | 11: 138.9→143.0 (4.1) | 24: 599.4→606.8 (7.4) |
+| 5 | 13: 163.4→167.5 (4.1) | 23: 584.3→590.5 (6.2) |
+| 6 | 15: 186.6→190.7 (4.1) | 40: 825.5→830.9 (5.4) |
+| 7 | 18: 219.9→224.0 (4.1) | 44: 885.8→891.2 (5.4) |
+| 8 | 19: 229.9→234.0 (4.1) | 21: 550.4→555.7 (5.3) |
+
+**Ресурси до/під час/після.** Unified cgroup path — `/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.gnome.Terminal.slice/vte-spawn-bf4167c2-b42c-4b7b-a0de-9c57c9adcf42.scope`. У leaf та всіх доступних ancestors до user.slice `memory.max=memory.high=max`; доступні ancestor `cpu.max=max 100000` (app.slice/user@1000/user-1000/user.slice), root cpuset `0–23`, mems `0`. Leaf CPU/cpuset та root CPU/memory limit files відсутні (`ENOENT`); відсутній файл не трактовано як доведення відсутності будь-яких обмежень хосту. Leaf `memory.events` low/high/max/oom/oom_kill/oom_group_kill/sock_throttled =0 до й після обох запусків.
+
+| Метрика (before / екстремум during / after) | Isolated | Parallel |
+| --- | --- | --- |
+| MemAvailable, GiB (мінімум during) | 45.872 / 44.749 / 44.427 | 41.159 / 20.112 / 40.003 |
+| Cgroup memory.current, MiB (максимум during) | 1793.8 / 2585.2 / 1673.5 | 1633.1 / 20950.9 / 1323.4 |
+| System CPU PSI some avg10, % (максимум during) | 0.01 / 0.19 / 0.06 | 0.03 / 54.77 / 1.22 |
+| System memory PSI some avg10, % | 0.00 / 0.36 / 0.10 | 0.42 / 21.87 / 0.00 |
+| System IO PSI some avg10, % | 0.00 / 0.18 / 0.06 | 0.57 / 8.33 / 0.02 |
+| System CPU PSI some total delta, мс | 85.909 | 25208.337 |
+| System memory PSI some total delta, мс | 72.507 | 4543.796 |
+| System IO PSI some total delta, мс | 32.819 | 1702.028 |
+| Leaf cgroup CPU PSI some total delta, мс | 30.405 | 20635.877 |
+| Leaf cgroup memory PSI some total delta, мс | 108.818 | 4378.912 |
+
+Read-only monitor також додає власні читання/записи; його окремий overhead не вимірювався. Це широкі system/cgroup спостереження вікон build+tests, з історією усереднення PSI; не per-Worker CPU та не точне зіставлення з фазами request. Nonzero CPU/memory/IO pressure під паралельним запуском і більші wall intervals виміряні. Немає зафіксованого cgroup OOM/limit event; це не доводить відсутності scheduling/resource впливу. На основі цих даних не встановлено, яка частка wall поза yields була обчисленням, дескедулінгом чи instrumentation overhead, і не встановлено причину минулого time failure.
+
+**Висновок для review:** історичний typed `budget-exhausted`/gap reason `time` підтверджує вичерпання shared elapsed budget; старий `stats.elapsedMs` не містив document/preparation/init часу. Нові виміри розділяють ці складові та cooperative yield wall, але відмову **не відтворили**. Контрольний gate 204/204 є новим авторським доказом цього diagnostic patch; він не виправляє й не закриває історичних time/process/readiness failures. Production-виправлення sampler або зміна критеріїв не пропонуються як уже потрібне/доведене рішення; за повторної відмови recorder дасть місце refusal для окремого review. E2.9h.2 лишається на review, E2.9i/сукупний E2.9/PERF/O-04 відкриті.
+
+Звіти обох sampling controls не мають primaryFailures; усі recorded Workers завершено з listeners=0. Повний gate має 8 успішних cleanup reports plot harnesses (browser/servers закриті, errors `[]`). Факти перенесено сюди перед видаленням одноразового monitor, logs/dumps та artifacts; fixtures з постійним призначенням збережені. Перевірено staged diff/локальні посилання; merge/deployment не виконувалися.
+
 <a id="touch-pan-e29h1"></a>
 ## Touch pan E2.9h.1
 

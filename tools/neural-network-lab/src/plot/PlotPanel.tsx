@@ -65,12 +65,12 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
       <div className="plot-board" ref={host} data-locked={locked} tabIndex={0} role="application" aria-label="Координатна площина графіка" aria-describedby={instructionsId}>
         <div className="plot-renderer" ref={boardHost} aria-hidden="true" />
       </div>
-      <p className="plot-wheel-hint">Коліщатко / Ctrl+коліщатко — масштаб. Один палець — рух.</p>
+      <p className="plot-wheel-hint">Коліщатко / Ctrl+коліщатко — масштаб. Один палець — рух, два — масштаб.</p>
       <PointLabelOverlay display={state} />
       <CurveLabelOverlay display={state} />
     </div>
     <div className="plot-notice">
-      <p id={instructionsId} className="visually-hidden">{locked ? 'Навігацію графіка заблоковано. ' : 'Стрілки рухають графік на 10 пікселів, Shift зі стрілкою — на 40. '}Tab або Shift+Tab — вихід із площини. Коліщатко / Ctrl+коліщатко — масштаб графіка. Для масштабу сторінки перемістіть курсор за площину. Один палець рухає графік; другий скасовує рух. Для прокрутки сторінки заблокуйте вид або почніть поза площиною. Escape — скасувати жест.</p>
+      <p id={instructionsId} className="visually-hidden">{locked ? 'Навігацію графіка заблоковано. ' : 'Стрілки рухають графік на 10 пікселів, Shift зі стрілкою — на 40. '}Tab або Shift+Tab — вихід із площини. Коліщатко / Ctrl+коліщатко — масштаб графіка. Для масштабу сторінки перемістіть курсор за площину. Один палець рухає графік; два — рухають і масштабують. Третій скасовує жест. Для прокрутки сторінки заблокуйте вид або почніть поза площиною. Escape — скасувати жест.</p>
       <div className="plot-navigation">
         <button type="button" className="plot-lock" aria-label="Блокування виду" aria-pressed={locked}
           title={locked ? 'Розблокувати навігацію графіка' : 'Заблокувати навігацію графіка'}

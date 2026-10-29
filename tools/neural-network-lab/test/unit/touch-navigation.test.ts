@@ -69,8 +69,10 @@ function harness(viewport = V) {
   }
   function event(type: string, x = 100, y = 100, pointerId = 1, extra = {}, outside = false) {
     const e = Object.assign(new Event(type, { cancelable: true }), {
-      pointerType: 'touch', pointerId, clientX: x, clientY: y, ...extra,
+      pointerType: 'touch', pointerId, clientX: x, clientY: y,
+      composedPath: () => outside ? [win] : [host, win], ...extra,
     });
+    Object.defineProperty(e, 'target', { value: outside ? win : host });
     // Model capture phase on window then host bubbling for a new down.
     if (type === 'pointerdown') { win.dispatchEvent(e); if (!outside) host.dispatchEvent(e); }
     else (type === 'lostpointercapture' ? host : win).dispatchEvent(e);
@@ -354,4 +356,226 @@ test('h.1 isolation reverse: active mouse/wheel retain resources and fit intent 
     assert.equal(h.event('pointerdown', 100, 100, 2).defaultPrevented, true);
     h.event('pointerup', 120, 100, 2); assert.equal(h.store.getSnapshot().history.undoDepth, 2); h.clean();
   }
+});
+
+const N5 = { xMin: 2.75, xMax: 8.75, yMin: -6, yMax: 2 };
+function bounds(actual: typeof V, expected: typeof V) {
+  // Independent rational expectations; account for normalized Float64 anchors.
+  for (const k of ['xMin', 'xMax', 'yMin', 'yMax'] as const)
+    assert.ok(Math.abs(actual[k] - expected[k]) <= 32 * Number.EPSILON * 16, `${k}: ${actual[k]} ≠ ${expected[k]}`);
+}
+function pair(h: ReturnType<typeof harness>) {
+  h.event('pointerdown', 100, 150, 7); h.event('pointerdown', 300, 150, 42);
+}
+function n6Pinch(h: ReturnType<typeof harness>) {
+  h.event('pointerdown'); h.event('pointermove', 300, -50);
+  h.event('pointerdown', 100, 350, 2); // Flush N4 before its frame.
+  h.event('pointermove', 400, -250); h.event('pointermove', 0, 550, 2);
+}
+
+test('h.2 N5: stable non-primary IDs, baseline (no recursive drift), latest frame, final up and one Undo/Redo', () => {
+  for (const frames of [false, true]) for (const first of [7, 42]) {
+    const h = harness(), start = h.store.getSnapshot(); pair(h);
+    assert.strictEqual(h.store.getSnapshot(), start); assert.equal(h.fits(), 0); assert.deepEqual([...h.captures], [7, 42]);
+    for (let x = 302; x <= 500; x += 2) { h.event('pointermove', x, 150, 42); if (frames) h.flush(); }
+    assert.equal(h.pending.size, frames ? 0 : 1);
+    h.event('pointerup', first === 7 ? 100 : 500, 150, first);
+    assert.deepEqual(h.store.getSnapshot().document.viewport, N5);
+    assert.equal(h.store.getSnapshot().history.transactionActive, true);
+    assert.equal(h.store.getSnapshot().history.undoDepth, 0);
+    h.event('pointerup', first === 7 ? 500 : 100, 150, first === 7 ? 42 : 7);
+    assert.deepEqual(h.store.getSnapshot().document.viewport, N5);
+    assert.deepEqual(h.store.getSnapshot().history, { undoDepth: 1, redoDepth: 0, transactionActive: false });
+    h.store.undo(); assert.deepEqual(h.store.getSnapshot().document.viewport, V);
+    h.store.redo(); assert.deepEqual(h.store.getSnapshot().document.viewport, N5); h.clean();
+  }
+});
+
+test('h.2 N6: pan → pinch → either survivor pan; both up coordinates and latest other position before rAF', () => {
+  for (const lifted of [1, 2]) {
+    const h = harness(); n6Pinch(h); n4(h.store.getSnapshot().document.viewport); assert.equal(h.pending.size, 1);
+    h.event('pointerup', lifted === 1 ? 400 : 0, lifted === 1 ? -250 : 550, lifted);
+    bounds(h.store.getSnapshot().document.viewport, { xMin: .5, xMax: 6.5, yMin: -10, yMax: -2 });
+    const survivor = 3 - lifted, x = survivor === 1 ? 400 : 0, y = survivor === 1 ? -250 : 550;
+    h.event('pointerup', x + 80, y, survivor);
+    bounds(h.store.getSnapshot().document.viewport, { xMin: -1 / 10, xMax: 59 / 10, yMin: -10, yMax: -2 });
+    assert.equal(h.store.getSnapshot().history.undoDepth, 1);
+    h.store.undo(); assert.deepEqual(h.store.getSnapshot().document.viewport, V); h.clean();
+  }
+  const h = harness(); pair(h);
+  h.event('pointermove', 120, 150, 7); // Other pointer's latest, not yet flushed.
+  h.event('pointerup', 520, 150, 42); // Final position changes centroid AND distance.
+  bounds(h.store.getSnapshot().document.viewport, { xMin: 2.6, xMax: 8.6, yMin: -6, yMax: 2 });
+  h.event('pointerup', 120, 150, 7); h.clean();
+});
+
+test('h.2: equal distance pans centroid, stationary centroid zooms; rotation does not rotate axes', () => {
+  for (const [p, q, expected] of [
+    [[120, 120], [320, 120], { xMin: 1.7, xMax: 13.7, yMin: -12.8, yMax: 3.2 }],
+    [[0, 150], [400, 150], { xMin: 3.5, xMax: 9.5, yMin: -6, yMax: 2 }],
+    [[200, 50], [200, 250], V],
+  ] as const) {
+    const h = harness(); pair(h); h.event('pointermove', ...p, 7); h.event('pointermove', ...q, 42); h.flush();
+    bounds(h.store.getSnapshot().document.viewport, expected);
+    h.event('pointerup', ...p, 7); h.event('pointerup', ...q, 42); h.clean();
+  }
+});
+
+test('h.2: repeated rebases/reused ID fence old frames and expected lost capture before continuing one transaction', () => {
+  const h = harness(); pair(h); h.event('pointermove', 500, 150, 42);
+  const stale = h.saved.at(-1)!;
+  h.event('pointerup', 500, 150, 42); assert.deepEqual(h.store.getSnapshot().document.viewport, N5);
+  h.onRelease(() => h.event('lostpointercapture', 0, 0, 42));
+  h.event('pointerdown', 500, 150, 42);
+  h.event('pointermove', 700, 150, 42); const before = h.store.getSnapshot(); stale();
+  assert.strictEqual(h.store.getSnapshot(), before); h.flush();
+  bounds(h.store.getSnapshot().document.viewport, { xMin: 3, xMax: 7, yMin: -4, yMax: 4 / 3 });
+  h.event('pointerup', 700, 150, 42); assert.equal(h.captures.has(7), true);
+  h.event('pointerdown', 700, 150, 42); h.event('pointerup', 700, 150, 42); h.event('pointerup', 100, 150, 7);
+  assert.equal(h.store.getSnapshot().history.undoDepth, 1); h.store.undo(); assert.deepEqual(h.store.getSnapshot().document.viewport, V); h.clean();
+});
+
+test('h.2: deferred pair tap and exact pinch roundtrip keep redo and fit until changed valid preview', () => {
+  const h = harness(); h.store.dispatch({ type: 'set-viewport', viewport: N5 }); h.store.undo(); const start = h.store.getSnapshot();
+  pair(h); h.event('pointerup', 300, 150, 42); h.event('pointerup', 100, 150, 7);
+  assert.strictEqual(h.store.getSnapshot(), start); assert.equal(h.fits(), 0);
+  pair(h); h.event('pointermove', 500, 150, 42); h.flush(); h.event('pointermove', 300, 150, 42); h.flush();
+  h.event('pointerup', 300, 150, 42); h.event('pointerup', 100, 150, 7);
+  assert.deepEqual(h.store.getSnapshot().document.viewport, V); assert.deepEqual(h.store.getSnapshot().history, start.history); h.clean();
+});
+
+test('h.2 N8: zero baseline/current distance, invalid positions/scale/precision atomically refuse and drain', () => {
+  for (const preview of [false, true]) for (const reason of ['baseline-zero', 'current-zero', 'infinite', 'nan', 'overflow']) {
+    const h = harness(); h.store.dispatch({ type: 'set-viewport', viewport: N5 }); h.store.undo();
+    const before = h.store.getSnapshot();
+    if (reason === 'baseline-zero') {
+      h.event('pointerdown', 100, 150, 7);
+      if (preview) { h.event('pointermove', 120, 150, 7); h.flush(); }
+      h.event('pointerdown', preview ? 120 : 100, 150, 42);
+    } else {
+      pair(h);
+      if (preview) { h.event('pointermove', 500, 150, 42); h.flush(); h.store.setExpressionSource('x+9'); }
+      const x = reason === 'current-zero' ? 100 : reason === 'infinite' ? Infinity : reason === 'nan' ? NaN : 1e308;
+      h.event('pointermove', x, 150, 42); h.flush();
+    }
+    const after = h.store.getSnapshot(); assert.deepEqual(after.document.viewport, V, reason); assert.deepEqual(after.history, before.history);
+    if (!preview) { assert.strictEqual(after, before); assert.equal(h.fits(), 0); }
+    assert.equal(h.captures.size, 0); assert.match(h.messages.at(-1)!, /Не вдалося/);
+    h.event('pointerup', 0, 0, 7); h.event('pointercancel', 0, 0, 42); assert.equal(h.win.listeners.size, 0); h.clean();
+  }
+  for (const v of [{ ...V, xMin: 1, xMax: 1 + 2 ** -52 },
+    { xMin: 2 ** 1023, xMax: 1.5 * 2 ** 1023, yMin: -1.5 * 2 ** 1023, yMax: -(2 ** 1023) }]) {
+    const h = harness(v), before = h.store.getSnapshot(); pair(h);
+    h.event('pointermove', v.xMin === 1 ? 500 : 150, 150, 42); h.flush();
+    assert.strictEqual(h.store.getSnapshot(), before); assert.equal(h.fits(), 0); assert.equal(h.captures.size, 0); h.clean();
+  }
+});
+
+test('h.2: third contact inside/outside rolls back all segments and drains all IDs in arbitrary order', () => {
+  for (const outside of [false, true]) for (const order of [[1, 2, 3], [3, 1, 2], [2, 3, 1]]) {
+    const h = harness(); n6Pinch(h); h.event('pointerup', 0, 550, 2);
+    h.event('pointerup', 480, -250); // Complete N6; next gesture has multiple rebases before cancellation.
+    const start = h.store.getSnapshot(); n6Pinch(h); h.event('pointerup', 0, 550, 2);
+    h.event('pointerdown', 100, 350, 2); h.event('pointermove', 500, -250); h.flush();
+    h.store.setExpressionSource('x+8'); h.event('pointerdown', 200, 200, 3, {}, outside);
+    assert.deepEqual(h.store.getSnapshot().document.viewport, start.document.viewport);
+    assert.equal(h.store.getSnapshot().document.expressionSource, 'x+8');
+    assert.deepEqual(h.store.getSnapshot().history, start.history); assert.equal(h.captures.size, 0);
+    for (const id of order) { h.event('pointermove', 600, 600, id); h.event('pointerup', 600, 600, id, {}, true); }
+    assert.equal(h.win.listeners.size, 0); h.clean();
+  }
+});
+
+test('h.2: every terminal path in pinch and rebased pan restores entire contact with current source; stale callbacks/listeners cannot revive IDs', () => {
+  for (const phase of ['pinch', 'remaining']) for (const reason of ['pointercancel', 'lostpointercapture', 'lock', 'Escape', 'blur', 'hidden', 'resize', 'rect', 'dispose']) {
+    const h = harness(); n6Pinch(h); h.flush();
+    if (phase === 'remaining') h.event('pointerup', 0, 550, 2);
+    h.event('pointermove', 480, -250); h.store.setExpressionSource('x+4');
+    if (reason === 'lock') h.lock.setLocked(true);
+    else if (reason === 'Escape') h.event('keydown', 0, 0, 1, { key: 'Escape' });
+    else if (reason === 'hidden') { h.doc.hidden = true; h.doc.dispatchEvent(new Event('visibilitychange')); }
+    else if (reason === 'dispose') h.touch.dispose();
+    else if (reason === 'rect') { h.rect.left++; h.flush(); }
+    else h.event(reason);
+    h.drain(); const after = h.store.getSnapshot();
+    assert.deepEqual(after.document.viewport, V, `${phase}/${reason}`); assert.equal(after.document.expressionSource, 'x+4');
+    assert.equal(after.history.undoDepth, 0); assert.equal(after.history.transactionActive, false);
+    assert.equal(h.captures.size, 0); assert.equal(h.pending.size, 0);
+    const stale = h.win.saved.slice(); h.saved.forEach(cb => cb());
+    h.event('pointerup'); h.event('pointerup', 0, 0, 2); h.lock.setLocked(false); h.doc.hidden = false;
+    if (reason !== 'dispose') {
+      pair(h); h.event('pointermove', 500, 150, 42); const fresh = h.store.getSnapshot();
+      for (const { type, listener } of stale) {
+        const e = Object.assign(new Event(type), { pointerId: 7, pointerType: 'touch', clientX: 500, clientY: 500, key: 'Escape' });
+        if (typeof listener === 'function') listener(e); else listener.handleEvent(e);
+      }
+      assert.strictEqual(h.store.getSnapshot(), fresh); h.event('pointerup', 500, 150, 42); h.event('pointerup', 100, 150, 7);
+    }
+    h.clean();
+  }
+});
+
+test('h.2: second capture failure/reentrant lock/dispose/foreign transaction cancel entire gesture without notification writes', () => {
+  for (const action of ['throw', 'lock', 'dispose', 'foreign']) for (const preview of [false, true]) {
+    const h = harness(); h.event('pointerdown');
+    if (preview) { h.event('pointermove', 300, -50); h.flush(); }
+    h.onCapture(() => {
+      if (action === 'throw') throw new Error('second capture failed');
+      if (action === 'lock') h.lock.setLocked(true);
+      if (action === 'dispose') h.touch.dispose();
+      if (action === 'foreign') { if (h.store.getSnapshot().history.transactionActive) h.store.cancelTransaction(); h.store.beginTransaction(); }
+    });
+    h.event('pointerdown', 100, 350, 2); assert.deepEqual(h.store.getSnapshot().document.viewport, V);
+    assert.equal(h.captures.size, 0); assert.equal(h.store.getSnapshot().history.transactionActive, action === 'foreign');
+    if (action === 'foreign') h.store.cancelTransaction(); h.event('pointerup'); h.event('pointerup', 100, 350, 2); h.clean();
+  }
+});
+
+test('h.2: pinch fit/begin/update observers recheck rect/ownership; external end/replacement cannot touch same-epoch foreign transaction', () => {
+  for (const stage of ['fit', 'begin', 'update']) for (const action of (stage === 'fit' ? ['lock', 'dispose', 'rect', 'foreign', 'replace'] : ['lock', 'dispose', 'rect'])) {
+    const h = harness(); pair(h); let fired = false;
+    function act() {
+      if (fired) return; fired = true;
+      if (action === 'lock') { h.lock.setLocked(true); h.lock.setLocked(false); }
+      if (action === 'dispose') h.touch.dispose();
+      if (action === 'rect') h.rect.top++;
+      if (action === 'foreign') { if (h.store.getSnapshot().history.transactionActive) h.store.cancelTransaction(); h.store.beginTransaction(); }
+      if (action === 'replace') h.store.replaceDocument({ ...createEmptyDocument(), viewport: N4 });
+    }
+    // Store mutations from notification are prohibited: foreign/replace occur
+    // in fit observer; store observers exercise synchronous lock/rect/dispose.
+    const off = h.store.subscribe(s => {
+      if (stage !== 'fit' && s.history.transactionActive && (stage === 'begin' || s.versions.viewportRevision > 0)) act();
+    });
+    if (stage === 'fit') h.onFit(act);
+    h.event('pointermove', 500, 150, 42); h.flush(); off(); h.drain();
+    assert.deepEqual(h.store.getSnapshot().document.viewport, action === 'replace' ? N4 : V, `${stage}/${action}`);
+    assert.equal(h.captures.size, 0); assert.equal(h.store.getSnapshot().history.transactionActive, action === 'foreign');
+    if (action === 'foreign') {
+      h.store.updateTransaction({ type: 'set-viewport', viewport: N5 }); const foreign = h.store.getSnapshot();
+      h.saved.forEach(cb => cb()); h.event('pointerup', 500, 150, 42); h.event('pointerup', 100, 150, 7);
+      assert.strictEqual(h.store.getSnapshot(), foreign); h.store.cancelTransaction();
+    }
+    h.clean();
+  }
+  for (const terminal of ['commit', 'cancel', 'replace']) {
+    const h = harness(); n6Pinch(h); h.flush();
+    if (terminal === 'replace') h.store.replaceDocument({ ...createEmptyDocument(), viewport: V });
+    else if (terminal === 'commit') h.store.commitTransaction(); else h.store.cancelTransaction();
+    h.store.beginTransaction(); const foreign = h.store.getSnapshot(); h.saved.forEach(cb => cb());
+    h.event('pointerup', 400, -250); h.event('pointerup', 0, 550, 2); h.clean(); assert.strictEqual(h.store.getSnapshot(), foreign);
+    h.store.cancelTransaction();
+  }
+});
+
+
+test('h.2: transient zero separation cancels before rAF; multi-segment exact roundtrip preserves redo', () => {
+  const h = harness(); h.store.dispatch({ type: 'set-viewport', viewport: N5 }); h.store.undo();
+  const before = h.store.getSnapshot(); pair(h);
+  h.event('pointermove', 100, 150, 42); h.event('pointermove', 500, 150, 42); h.flush();
+  assert.strictEqual(h.store.getSnapshot(), before); assert.equal(h.fits(), 0); assert.equal(h.captures.size, 0);
+  h.event('pointerup', 500, 150, 42); h.event('pointerup', 100, 150, 7);
+  pair(h); h.event('pointermove', 500, 150, 42); h.event('pointerup', 500, 150, 42);
+  h.event('pointerdown', 500, 150, 42); h.event('pointerup', 300, 150, 42); h.event('pointerup', 100, 150, 7);
+  assert.deepEqual(h.store.getSnapshot().document.viewport, V); assert.deepEqual(h.store.getSnapshot().history, before.history); h.clean();
 });

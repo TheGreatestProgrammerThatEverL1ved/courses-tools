@@ -13,7 +13,7 @@
 - [Спільні активації E2.6](src/math/README.md#activations-e26) — реєстр, числові межі, source-форми, exact provenance та довідка.
 - [Контракт і відкриті пропозиції fit явних кривих](docs/CURVE_FIT_CONTRACT.md) — погоджені current-X/Y-only, 5% без мінімального span та constant-вікно; решта продуктових правил потребує review. [E2.9d.2b](src/plot/sampling/README.md#domain-analysis-e29d2b) реалізує лише Y-незалежне ядро та boundaries біля 0; [estimator E2.9d.2c](src/plot/sampling/README.md#curve-bounds-e29d2c) пройшов review; [арифметика viewport E2.9d.2d](docs/CURVE_FIT_CONTRACT.md#curve-fit-arithmetic-e29d2d) пройшла review (`9c056f3`) за повідомленням користувача; [wire-контракт e](src/workers/README.md#fit-protocol-e29d2e) реалізовано, очікує review; curve-fit UI та refinement h реалізовані, очікують review.
 - [Підгонка до окремої точки E2.9d.1](src/plot/README.md#підгонка-до-окремої-точки-e29d1) — accepted result, незмінні spans, числові відмови та спільна history.
-- [Контракт решти viewport-навігації E2.9f](docs/VIEWPORT_NAVIGATION_CONTRACT.md) — f прийнято незалежним review за повідомленням користувача; P1–P6 погоджено; g.2/g.3 прийнято review за повідомленням користувача. [Touch pan h.1](#touch-pan-e29h1) реалізовано, очікує review; h.2/i відкриті. [Чиста арифметика g.1](#числова-трансформація-viewport-e29g1) разом із rounded pan no-op прийнята незалежним review за повідомленням користувача. [Lifecycle g.2](#lifecycle-viewport-жесту-e29g2) прийнято review за повідомленням користувача в дорученні g.3; wheel/touch використовують той самий coordinator.
+- [Контракт решти viewport-навігації E2.9f](docs/VIEWPORT_NAVIGATION_CONTRACT.md) — f прийнято незалежним review за повідомленням користувача; P1–P6 погоджено; g.2/g.3 прийнято review за повідомленням користувача. [Touch pan h.1](#touch-pan-e29h1) разом із reservation-isolation прийнято незалежним review за повідомленням користувача в дорученні h.2. [Pinch h.2](#touch-pinch-e29h2) реалізовано, очікує review; i відкритий. [Чиста арифметика g.1](#числова-трансформація-viewport-e29g1) разом із rounded pan no-op прийнята незалежним review за повідомленням користувача. [Lifecycle g.2](#lifecycle-viewport-жесту-e29g2) прийнято review за повідомленням користувача в дорученні g.3; wheel/touch використовують той самий coordinator.
 - [Pan клавіатурою E2.9c.2](src/plot/README.md#pan-клавіатурою-e29c2) — фокус площини, кроки 10/40 px, окрема команда на кожен keydown.
 - [Pan мишею E2.9c.1](src/plot/README.md#pan-мишею-e29c1) — транзакція, числові bounds, скасування та cleanup.
 - [Початковий вид E2.9b](src/plot/README.md#початковий-вид-e29b) — спільні defaults, атомарна viewport history та no-op без Worker request.
@@ -35,10 +35,51 @@
 
 TypeScript/React/Vite дозволені користувачем для E1.1. Для E1.3 користувач обрав компонування з трьома колонками й послідовними секціями на вузькому екрані. O-02 погоджено; остаточний математичний стек та інші відкриті рішення залишаються окремими.
 
+<a id="touch-pinch-e29h2"></a>
+## Touch pinch і переходи E2.9h.2
+
+**Реалізовано, очікує review.** Початковий HEAD — `b13a6b562ad808fbe32e5f8d35251fd8cdce8d81`, гілка `plan/neural-network-lab`, дерево чисте. h.1/reservation-isolation прийнято користувачем за незалежним review; P1/P5/P6 погоджені. Чинний touch controller розширено двома captured pointers та переходами 1↔2 в одній coordinator reservation/history. [API, segment baseline й terminal fences](src/plot/README.md#touch-pinch-e29h2); основні правила й N5/N6/N8 — у [контракті](docs/VIEWPORT_NAVIGATION_CONTRACT.md#touch).
+
+Pinch переносить world-точку початкового centroid під поточний centroid із `s=d0/d1`. Baseline сегмента відділено від початку всього жесту; переходи flush/rebase не commit-ять history й не стрибають. Фінальна позиція up враховується до rebase/commit, один контакт — один Undo. Deferred begin, no-op/redo, source, fit-cancel, guards/notification safety й ізоляція mouse/wheel збережені. Видима та доступна інструкція пояснює масштаб двома пальцями й cancel третім. Модель документа, persistence, залежності/lockfile та scoped touch-action не змінені.
+
+Перевірки 29.10.2026: Linux x64, **Node 24.22.2 / npm 10.9.9 / Google Chrome 156.0.8078.73**, headless CDP, `PATH=/home/olexandr/.npm/_npx/387698761821791d/node_modules/node/bin:$PATH`. `npm ci`/E0 не повторювалися.
+
+- [Touch unit/integration](test/unit/touch-navigation.test.ts) — **26/26**: незалежні N5/N6/N8, distance/centroid, latest frame, обидва порядки up, фінальний up до rAF, повторні rebases/ID, весь rollback/current source, no-op/redo, capture failure, третій/зовнішній contact/drain, усі terminal paths у pinch/залишеному pan, reentrant fit/store/capture observers, notification writes guard, same-epoch foreign transaction, stale callbacks/listeners і cleanup. N5 exact dyadic bounds; N6 порівняно з незалежними раціональними `−1/10,59/10` в межах чинного Float64-профілю. Окремо transient zero separation скасовує до rAF; багатосегментний exact roundtrip зберігає redo.
+- `npm test` — **4/4 серверні + 428/428 unit/integration**; `npm run build` із трьома typecheck конфігураціями — успішний. Наявні JSXGraph eval/large-chunk warnings збережені.
+- Targeted mouse/wheel lifecycle: `node --test tools/neural-network-lab/test/browser/viewport-gesture.check.mjs tools/neural-network-lab/test/browser/wheel-zoom.check.mjs` — **11/11**.
+- [Touch browser suite](test/browser/touch-navigation.check.mjs) — **14/14** у targeted перевірці: h.1 regressions та pinch-in/out, moving centroid/equal-distance pan, point/curve/обидва labels, Undo/Redo/no-op/redo, 1→2→1 в обох порядках відриву, повторні rebases, capture outside, lock/cancel/resize/третій contact у pinch/залишеному pan, held fit і delayed/duplicate sampling replies. Screenshot matrix — point/curve × light/dark × desktop 1366/narrow 390; усі 8 знімків переглянуто, controls/notice/інструкція/labels читабельні.
+
+**Фінальний штатний повний паралельний gate після остаточних code/test змін:**
+
+```sh
+NNLAB_ARTIFACTS=/tmp/nnlab-h2-final-gate npm run test:browser -w @courses-tools/neural-network-lab
+```
+
+Runtime PATH наведено вище. Результат — **204 total / 202 pass / 2 fail / 0 cancel / 0 skip**, **112.9 с**. Це **незелений авторський gate**, без повторного запуску для green. Touch h.1/h.2 — **14/14**, mouse/wheel lifecycle — **11/11** у цьому gate. Assertions, budgets, timeouts, concurrency незмінні; нових sleeps/retries/skips немає.
+
+До cleanup прочитано `sampling-primary-failure.json`, `sampling-browser.json`, primary assertion і чинні незмінені sampling fixture/Worker/sampler. Єдина первинна відмова: `refinement: sigmoid peak у production module Worker`, fixture `sigmoid peak 0`, source `sigmoid(10000(x-0.10))-sigmoid(10000(x-0.12))`, request `1/1`, epoch/math/viewport revisions `1/1/0`, viewport `[-2,2]×[-0.1,1.1]`, extent 800×600. Completion `current`, result `budget-exhausted`, gap `[0.1201171875,2]` із reason **`time`**; незалежний probe `x=0.12017` не має geometry. Stats: **433 evaluations, 103 vertices, depth 18, 73 yields, elapsed 1371.3 мс**, diagnostics `[]`. Друга fail — батьківський sampling suite, не окремий дефект. ReLU й інші sampling-сценарії пройшли. Primary evidence підтверджує вичерпання time budget; **причину розподілу часу не встановлено**. Це новий випадок історичного класу sampling time-відмов, а не доказ його усунення чи доказ нового дефекту touch. Sampler/runtime/budgets/sampling test/peak fixture не змінювалися; unrelated стабілізація не входить до h.2. Targeted green не закриває цієї відмови.
+
+Звірено **8 cleanup reports** plot harnesses: browser disconnected, servers stopped, errors `[]`, temporary build-каталоги видалені. У sampling cleanup records Worker terminated/listeners=0; primary assertion збережено самим fixture до dispose. Фінальні 8 screenshots побайтово збігаються з переглянутими targeted screenshots, скопійованими в постійний каталог нижче. Сирі artifacts/logs не комітяться; потрібні для відтворення факти перенесено сюди перед очищенням.
+
+**Частковий CDP відрив перевірено в цільовому Chrome:** `Input.dispatchTouchEvent({type:'touchEnd',touchPoints:[liftedContact]})` завершує саме переданий контакт у перевіреному WebTouchEvent route; це відрізняється від короткого опису schema про порожній touchEnd. Fixture assert-ить рівно один trusted `pointerup` із DOM ID, отриманим із down, відсутність cancel/new down та capture/подальший trusted move іншого DOM pointer. CDP IDs 17/83 не прирівнюються до DOM pointerId. Цей маршрут не замінено synthetic PointerEvent. Інші Chromium input routes/версії не оголошуються перевіреними.
+
+**Native default спостерігається окремо:** single-touch page scroll працює під lock і поза host, graph pan утримує page. У mobile metrics 390×844 із незмінним viewport meta реальний CDP multi-touch дає `visualViewport.scale 1→1` для graph pinch, `1→1.4335999488830566` для locked plane та `1→1.4335999488830566` для notice поза host. Locked/outside document/history та explicit graph capture calls незмінні. Під графічним жестом scrollY незмінний. Це Chromium browser injection, **не фізична перевірка touchscreen**; i лишається відкритим.
+
+Постійні screenshots для review:
+
+| Режим | Світла тема | Темна тема |
+| --- | --- | --- |
+| Point, desktop 1366 | [PNG](docs/screenshots/e2.9h.2/point-light-1366.png) | [PNG](docs/screenshots/e2.9h.2/point-dark-1366.png) |
+| Point, narrow 390 | [PNG](docs/screenshots/e2.9h.2/point-light-390.png) | [PNG](docs/screenshots/e2.9h.2/point-dark-390.png) |
+| Curve, desktop 1366 | [PNG](docs/screenshots/e2.9h.2/curve-light-1366.png) | [PNG](docs/screenshots/e2.9h.2/curve-dark-1366.png) |
+| Curve, narrow 390 | [PNG](docs/screenshots/e2.9h.2/curve-light-390.png) | [PNG](docs/screenshots/e2.9h.2/curve-dark-390.png) |
+
+Початкові нові unit fixtures виправлено до приймальних запусків: unary exponent syntax, fake window dispatch тепер зберігає справжній target/path host, N6 assertion обмежено стартовою V (повторний жест має інший baseline). Production helpers/числовий envelope та попередні assertions не послаблювалися. Перші unit діагностики виконувалися системним Node 22.23.4; приймальні результати вище — Node 24.22.2. Історичні process/readiness/time-budget failures h.1/g.2/g.3 не закриті targeted green. Сукупний E2.9, повні D-04/A-02 та глобальні PERF/O-04 відкриті; i, merge й deployment не виконувалися.
+
 <a id="touch-pan-e29h1"></a>
 ## Touch pan E2.9h.1
 
-Поточний [refinement ізоляції reservation](#reservation-isolation-h1) готує h.1 до повторного review. Нижче збережено початковий авторський звіт для `0454219eecd8e0e017b5028b3771ed5958130a54`; його green не закриває знайдених reviewer дефектів A/B.
+**h.1 разом із [refinement ізоляції reservation](#reservation-isolation-h1) прийнято незалежним review за повідомленням користувача в дорученні h.2 для `b13a6b562ad808fbe32e5f8d35251fd8cdce8d81`: 4 серверні + 417 unit/integration, build/typecheck, touch 9/9, mouse/wheel lifecycle 11/11. Авторський повний gate 199/199 reviewer повністю не повторював; історичні process/readiness failures не оголошені виправленими.** Нижче збережено початковий авторський звіт для `0454219eecd8e0e017b5028b3771ed5958130a54`; його green не закриває знайдених reviewer дефектів A/B.
 
 **Реалізовано, очікує review.** Початковий HEAD — `696cd91286af2008671d9af1ac906d0201d8a330`, гілка `plan/neural-network-lab`, початкове дерево чисте. Користувач у дорученні h.1 прийняв g.3 разом із outside-scroll та readiness/focus refinement і явно погодив [P5/P6](docs/VIEWPORT_NAVIGATION_CONTRACT.md#decisions). Їхні точні правила зберігаються в контракті; pinch/transitions 1↔2 належать h.2.
 
@@ -70,7 +111,7 @@ CDP injection перевіряє Chromium input/capture/default behavior; це *
 <a id="reservation-isolation-h1"></a>
 ### Ізоляція deferred touch reservation від mouse/wheel
 
-**Виправлено для повторного review; h.1 не прийнято.** Початковий reviewed і фактичний HEAD — `0454219eecd8e0e017b5028b3771ed5958130a54`, гілка `plan/neural-network-lab`, дерево чисте. Користувач повідомив незалежні **4+414 npm tests**, build/typecheck і два детерміновані та trusted Chromium counterexamples: **A** — wheel над площиною втрачав browser default після touch down без руху; **B** — відхилений mouse down видаляв touch `data-panning`. Touch `pointerId=2` зберігав capture, document/history не змінювалися, `transactionActive=false`. Контроль із чужою відкритою transaction лишав wheel default і давав native `scrollY 0→100`.
+**Історичний звіт refinement перед review; поточний прийнятий статус — на початку розділу h.1 вище.** Початковий reviewed і фактичний HEAD — `0454219eecd8e0e017b5028b3771ed5958130a54`, гілка `plan/neural-network-lab`, дерево чисте. Користувач повідомив незалежні **4+414 npm tests**, build/typecheck і два детерміновані та trusted Chromium counterexamples: **A** — wheel над площиною втрачав browser default після touch down без руху; **B** — відхилений mouse down видаляв touch `data-panning`. Touch `pointerId=2` зберігав capture, document/history не змінювалися, `transactionActive=false`. Контроль із чужою відкритою transaction лишав wheel default і давав native `scrollY 0→100`.
 
 Причина A: transaction guard бачив лише відкриту store transaction; deferred contact уже мав coordinator reservation. Wheel викликав `preventDefault` до невдалого begin. Причина B: mouse створював локальну drag identity перед невдалим begin і запускав cleanup без власних marker/capture. Попередній regression перевіряв лише зворотний touch-under-mouse шлях; він не доводив взаємну ізоляцію всіх controllers.
 
@@ -107,7 +148,7 @@ Reviewer-запуск шести browser-наборів **19 pass / 17 fail** і
 
 Перевірено `git diff --check`, staged diff і **531 локальне посилання/якір у 4 змінених Markdown-файлах**; непотрібні тимчасові artifacts прибрано після перенесення фактів сюди.
 
-h.1 лишається на повторному review. P5/P6 погоджені; pinch/transitions 1↔2, h.2/i, сукупний E2.9 та глобальні PERF/O-04 відкриті. Сирі logs/dumps/reviewer bundles не входять до commit; потрібні постійні fixtures і попередні screenshots збережені.
+Стан на завершення цього історичного refinement: h.1 лишався на повторному review. P5/P6 погоджені; pinch/transitions 1↔2, h.2/i, сукупний E2.9 та глобальні PERF/O-04 відкриті. Сирі logs/dumps/reviewer bundles не входять до commit; потрібні постійні fixtures і попередні screenshots збережені.
 
 ## Wheel-zoom E2.9g.3
 

@@ -45,6 +45,35 @@ async function input(page) {
   };
 }
 const point = (p, dx = 0, dy = 0, id = 1) => ({ x: p.x + dx, y: p.y + dy, id });
+
+// Independent affine arithmetic from client positions, not production helpers.
+function pinched(v, r, p0, q0, p1, q1) {
+  const s = Math.hypot(q0.x - p0.x, q0.y - p0.y) / Math.hypot(q1.x - p1.x, q1.y - p1.y);
+  const u0 = ((p0.x + q0.x) / 2 - r.x) / r.width, u1 = ((p1.x + q1.x) / 2 - r.x) / r.width;
+  const v0 = 1 - ((p0.y + q0.y) / 2 - r.y) / r.height, v1 = 1 - ((p1.y + q1.y) / 2 - r.y) / r.height;
+  const sx = v.xMax - v.xMin, sy = v.yMax - v.yMin;
+  const ax = v.xMin + u0 * sx, ay = v.yMin + v0 * sy;
+  return { xMin: ax - u1 * sx * s, xMax: ax + (1 - u1) * sx * s,
+    yMin: ay - v1 * sy * s, yMax: ay + (1 - v1) * sy * s };
+}
+async function touchTrace(page) { return page.evaluate(() => window.__touch.events); }
+// Chromium's WebTouchEvent route ends the SUPPLIED contact on partial end.
+// Assert trusted DOM IDs from observed downs, never equate CDP IDs to pointerId.
+async function lift(page, touch, lifted, survivor, liftedDOM, survivorDOM) {
+  const n = (await touchTrace(page)).length;
+  await touch('touchEnd', [lifted]);
+  const events = (await touchTrace(page)).slice(n);
+  assert.deepEqual(events.filter(e => e.type === 'pointerup').map(e => e.id), [liftedDOM], JSON.stringify(events));
+  assert.ok(events.filter(e => e.type === 'pointerup').every(e => e.trusted && e.board));
+  assert.ok(!events.some(e => e.type === 'pointercancel' || e.type === 'pointerdown'));
+  assert.equal(await page.evaluate(id => document.querySelector('.plot-board').hasPointerCapture(id), survivorDOM), true);
+  const next = { ...survivor, x: survivor.x + 12 }, m = (await touchTrace(page)).length;
+  await touch('touchMove', [next]);
+  const moves = (await touchTrace(page)).slice(m).filter(e => e.type === 'pointermove');
+  assert.ok(moves.some(e => e.id === survivorDOM && e.trusted && e.board && e.capture), JSON.stringify(moves));
+  return next;
+}
+
 async function stableScroll(page) {
   await page.evaluate(() => new Promise((resolve, reject) => {
     let last = scrollY, same = 0, frames = 0;
@@ -86,7 +115,7 @@ async function nativeCompetitionWheel(page, dy) {
   await page.waitForFunction(n => window.__competition.events.length > n, n);
 }
 
-test('E2.9h.1: Chromium CDP touch pan/capture, cancellation and native page scroll', { timeout: 180000 }, async t => {
+test('E2.9h.1/h.2: Chromium CDP touch pan/pinch/capture, cancellation and native page scroll/zoom', { timeout: 180000 }, async t => {
   const { artifacts, evidence, open } = await createPlotHarness(t, 'touch-navigation', [fitDiagnosticsPlugin({ readiness: true })]);
   const scenario = (name, body) => t.test(name, async t => {
     const page = await open(t, undefined, true); fitDiagnosticDestination(page, artifacts);
@@ -361,13 +390,178 @@ test('E2.9h.1: Chromium CDP touch pan/capture, cancellation and native page scro
     await page.evaluate(() => window.__plot.store.cancelTransaction());
   });
 
+  await scenario('h.2 trusted pinch in/out and equal-distance moving centroid: current point/curve/labels, one Undo/Redo', async (page, touch) => {
+    for (const kind of ['point', 'curve']) for (const mode of ['in', 'out', 'pan']) {
+      await load(page, kind); const p = await position(page);
+      const a = point(p, -40, 0, 17), b = point(p, 40, 0, 83);
+      const a1 = { ...a, x: a.x + (mode === 'pan' ? 24 : mode === 'in' ? 20 : -20), y: a.y - 6 };
+      const b1 = { ...b, x: b.x + (mode === 'pan' ? 24 : mode === 'in' ? -20 : 20), y: b.y - 6 };
+      const start = (await plotSnapshot(page)).snapshot, scroll = await page.evaluate(() => [scrollY, visualViewport.scale]);
+      await touch('touchStart', [a, b]); assert.deepEqual((await plotSnapshot(page)).snapshot, start);
+      await touch('touchMove', [a1, b1]); await touch('touchEnd');
+      const expected = pinched(V, p.r, a, b, a1, b1);
+      closeBounds((await plotSnapshot(page)).snapshot.document.viewport, expected);
+      assert.deepEqual((await plotSnapshot(page)).snapshot.history, { undoDepth: 1, redoDepth: 0, transactionActive: false });
+      assert.deepEqual(await page.evaluate(() => [scrollY, visualViewport.scale]), scroll);
+      await currentPlot(page, kind, 'pinch accepted'); await labels(page, kind);
+      await history(page).click(); await currentPlot(page, kind, 'pinch Undo'); closeBounds((await plotSnapshot(page)).snapshot.document.viewport, V);
+      await labels(page, kind);
+      const redo = (await plotSnapshot(page)).snapshot;
+      await touch('touchStart', [a, b]); await touch('touchEnd'); assert.deepEqual((await plotSnapshot(page)).snapshot, redo);
+      await touch('touchStart', [a, b]); await touch('touchMove', [a1, b1]); await touch('touchMove', [a, b]); await touch('touchEnd');
+      assert.equal((await plotSnapshot(page)).snapshot.history.redoDepth, 1);
+      await history(page, true).click(); await currentPlot(page, kind, 'pinch Redo'); await labels(page, kind);
+      closeBounds((await plotSnapshot(page)).snapshot.document.viewport, expected);
+    }
+  });
+
+  await scenario('h.2 CDP partial end semantics: either lifted DOM pointer, survivor continues outside and repeated 1↔2 rebases', async (page, touch) => {
+    for (const first of [0, 1]) {
+      await load(page); const p = await position(page), a = point(p, -30, 0, 17), b = point(p, 30, 0, 83);
+      await touch('touchStart', [a]); const a1 = { ...a, x: a.x + 10, y: a.y - 5 };
+      await touch('touchMove', [a1]); const pan = translated(V, p.r, 10, -5);
+      closeBounds((await plotSnapshot(page)).snapshot.document.viewport, pan);
+      await touch('touchStart', [a1, b]); closeBounds((await plotSnapshot(page)).snapshot.document.viewport, pan);
+      const downs = (await touchTrace(page)).filter(e => e.type === 'pointerdown').slice(-2);
+      assert.ok(downs.every(e => e.trusted && e.board && e.prevented)); assert.notEqual(downs[0].id, downs[1].id);
+      const a2 = { ...a1, x: a1.x - 20 }, b2 = { ...b, x: b.x + 30, y: b.y - 10 };
+      await touch('touchMove', [a2, b2]); const pinch = pinched(pan, p.r, a1, b, a2, b2);
+      closeBounds((await plotSnapshot(page)).snapshot.document.viewport, pinch);
+      const lifted = [a2, b2][first], survivor = [b2, a2][first];
+      const next = await lift(page, touch, lifted, survivor, downs[first].id, downs[1 - first].id);
+      const rest = translated(pinch, p.r, 12, 0); closeBounds((await plotSnapshot(page)).snapshot.document.viewport, rest);
+      const outside = { ...next, x: Math.ceil(p.r.x + p.r.width + 20) };
+      await touch('touchMove', [outside]);
+      const outsideBounds = translated(rest, p.r, outside.x - next.x, 0);
+      closeBounds((await plotSnapshot(page)).snapshot.document.viewport, outsideBounds);
+      const moved = (await touchTrace(page)).filter(e => e.type === 'pointermove').at(-1);
+      assert.ok(moved.trusted && moved.board && moved.capture && moved.outside, JSON.stringify(moved));
+      // Reuse the CDP contact ID; Chromium supplies its own new DOM identity.
+      const again = { ...lifted, x: p.x, y: p.y };
+      await touch('touchStart', [outside, again]); closeBounds((await plotSnapshot(page)).snapshot.document.viewport, outsideBounds);
+      const outside2 = { ...outside, x: outside.x + 12 }, again2 = { ...again, y: again.y + 5 };
+      await touch('touchMove', [outside2, again2]);
+      const final = pinched(outsideBounds, p.r, outside, again, outside2, again2);
+      closeBounds((await plotSnapshot(page)).snapshot.document.viewport, final);
+      const pairMoves = (await touchTrace(page)).filter(e => e.type === 'pointermove').slice(-2);
+      assert.ok(pairMoves.every(e => e.trusted && e.board && e.capture)); assert.ok(pairMoves.some(e => e.outside));
+      await touch('touchEnd'); assert.equal((await plotSnapshot(page)).snapshot.history.undoDepth, 1);
+      await history(page).click(); await currentPlot(page, 'point', 'multi-segment Undo'); await labels(page, 'point');
+      closeBounds((await plotSnapshot(page)).snapshot.document.viewport, V);
+      await history(page, true).click(); await currentPlot(page, 'point', 'multi-segment Redo');
+      closeBounds((await plotSnapshot(page)).snapshot.document.viewport, final);
+    }
+  });
+
+  await scenario('h.2 pinch and surviving pan: lock/cancel/resize/third touch roll back the entire gesture with source', async (page, touch) => {
+    for (const phase of ['pinch', 'remaining']) for (const reason of ['lock', 'cancel', 'resize', 'third']) {
+      await load(page); const p = await position(page), a = point(p, -40, 0, 17), b = point(p, 40, 0, 83);
+      await touch('touchStart', [a]); await touch('touchMove', [{ ...a, x: a.x + 10 }]);
+      const a1 = { ...a, x: a.x + 10 }; await touch('touchStart', [a1, b]);
+      const a2 = { ...a1, x: a1.x - 25 }, b2 = { ...b, x: b.x + 25 };
+      await touch('touchMove', [a2, b2]); let active = [a2, b2];
+      if (phase === 'remaining') {
+        const downs = (await touchTrace(page)).filter(e => e.type === 'pointerdown').slice(-2);
+        active = [await lift(page, touch, b2, a2, downs[1].id, downs[0].id)];
+      }
+      await page.evaluate(() => window.__plot.store.setExpressionSource('(8,-3)'));
+      if (reason === 'lock') await page.evaluate(() => document.querySelector('.plot-lock').click());
+      if (reason === 'cancel') await touch('touchCancel');
+      if (reason === 'resize') await page.setViewportSize({ width: page.viewportSize().width === 1366 ? 1300 : 1366, height: 768 });
+      if (reason === 'third') {
+        // A third known contact, even if second was previously lifted: reach
+        // two again, then add the cancelling third, all through browser input.
+        if (active.length === 1) { active.push(b2); await touch('touchStart', active); }
+        active.push(point(p, 0, 20, 99)); await touch('touchStart', active);
+      }
+      await page.waitForFunction(() => !window.__plot.store.getSnapshot().history.transactionActive);
+      const cancelled = (await plotSnapshot(page)).snapshot;
+      closeBounds(cancelled.document.viewport, V); assert.equal(cancelled.document.expressionSource, '(8,-3)');
+      assert.equal(cancelled.history.undoDepth, 0);
+      if (reason === 'lock') await page.evaluate(() => document.querySelector('.plot-lock').click());
+      if (reason !== 'cancel') { await touch('touchMove', active.map(q => ({ ...q, y: q.y + 10 }))); await touch('touchEnd'); }
+      assert.deepEqual((await plotSnapshot(page)).snapshot.document, cancelled.document);
+      await currentPlot(page, 'point', 'multi cancel source'); await pointLabelGeometry(page, 'Touch P');
+    }
+  });
+
+  await scenario('h.2 held fit + delayed duplicate replies across pinch/rebase/rollback and accepted point/curve labels', async (page, touch) => {
+    for (const kind of ['curve', 'point']) {
+      await load(page, kind); const p = await position(page), a = point(p, -35, 0, 17), b = point(p, 35, 0, 83);
+      if (kind === 'curve') {
+        await page.waitForFunction(() => document.querySelector('.plot-curve-fit button').getAttribute('aria-disabled') === 'false');
+        await page.evaluate(() => { window.__fitWire.hold = true; });
+        await page.getByRole('button', { name: 'Підлаштувати Y до кривої на поточному X', exact: true }).click();
+        await page.waitForFunction(() => window.__fitWire.held.length > 0);
+      }
+      const before = (await plotSnapshot(page)).snapshot;
+      await touch('touchStart', [a, b]); assert.deepEqual((await plotSnapshot(page)).snapshot, before);
+      if (kind === 'curve') assert.equal(await page.evaluate(() => window.__fitTrace.read().sessions.find(s => !s.disposed).fit.state.status), 'pending');
+      await page.evaluate(() => { window.__hold = true; });
+      const b1 = { ...b, x: b.x + 35 }; await touch('touchMove', [a, b1]);
+      if (kind === 'curve') assert.equal(await page.evaluate(() => window.__fitTrace.read().sessions.find(s => !s.disposed).fit.state.status), 'cancelled');
+      assert.equal(await page.locator('.plot-point-label, .plot-curve-label').count(), 0);
+      const downs = (await touchTrace(page)).filter(e => e.type === 'pointerdown').slice(-2);
+      const next = await lift(page, touch, b1, a, downs[1].id, downs[0].id);
+      if (kind === 'curve') await touch('touchCancel'); else await touch('touchEnd');
+      const after = (await plotSnapshot(page)).snapshot;
+      if (kind === 'curve') { closeBounds(after.document.viewport, V); assert.deepEqual(after.history, before.history); }
+      else closeBounds(after.document.viewport, translated(pinched(V, p.r, a, b, a, b1), p.r, next.x - a.x, 0));
+      await page.waitForFunction(() => window.__delayed.length > 0);
+      await page.evaluate(() => {
+        window.__hold = false; const old = window.__delayed.splice(0); old.forEach(cb => cb()); old.forEach(cb => cb());
+        window.__fitWire.release(); window.__fitWire.duplicate();
+      });
+      await currentPlot(page, kind, 'pinch delayed replies'); await labels(page, kind);
+      assert.deepEqual((await plotSnapshot(page)).snapshot, after);
+    }
+  });
+
+  await scenario('h.2 native mobile page zoom: graph pinch holds page; locked plane and outside host permit browser pinch', async (page, touch) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setDeviceMetricsOverride', { mobile: true, width: 390, height: 844, deviceScaleFactor: 1 });
+    await load(page);
+    async function spread(x, y) {
+      await touch('touchStart', [{ x: x - 20, y, id: 17 }, { x: x + 20, y, id: 83 }]);
+      for (let i = 1; i <= 6; i++) await touch('touchMove', [{ x: x - 20 - i * 10, y, id: 17 }, { x: x + 20 + i * 10, y, id: 83 }]);
+      await touch('touchEnd');
+    }
+    for (const where of ['graph', 'locked', 'outside']) {
+      await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 }); await frame(page);
+      if (where === 'locked') { await page.evaluate(() => document.querySelector('.plot-lock').click()); await page.locator('.plot-board[data-locked="true"]').waitFor(); }
+      if (where === 'outside') { await page.evaluate(() => document.querySelector('.plot-lock').click()); await page.locator('.plot-board[data-locked="false"]').waitFor(); }
+      let center;
+      if (where === 'outside') {
+        const status = page.locator('.plot-notice [role="status"]'); await status.scrollIntoViewIfNeeded(); await frame(page);
+        const r = await status.boundingBox(); center = { x: Math.floor(r.x + r.width / 2), y: Math.floor(r.y + r.height / 2) };
+        assert.equal(await status.evaluate(el => getComputedStyle(el).touchAction), 'auto');
+      } else center = await position(page);
+      const before = (await plotSnapshot(page)).snapshot;
+      const native = await page.evaluate(() => ({ scale: visualViewport.scale, scroll: scrollY, captures: window.__touch.captureCalls.length }));
+      await spread(center.x, center.y);
+      if (where === 'graph') {
+        assert.equal(await page.evaluate(() => visualViewport.scale), native.scale);
+        assert.equal(await page.evaluate(() => scrollY), native.scroll);
+        assert.equal((await plotSnapshot(page)).snapshot.history.undoDepth, before.history.undoDepth + 1);
+      } else {
+        await page.waitForFunction(old => visualViewport.scale > old, native.scale);
+        assert.deepEqual((await plotSnapshot(page)).snapshot, before);
+        assert.equal(await page.evaluate(() => window.__touch.captureCalls.length), native.captures);
+      }
+      evidence.scenarios.push({ name: `mobile native pinch ${where}`, before: native,
+        after: await page.evaluate(() => ({ scale: visualViewport.scale, scroll: scrollY })) });
+    }
+  });
+
   await scenario('accepted screenshots: both themes/desktop/narrow/labels; active dispose/remount and new touch', async (page, touch) => {
     for (const kind of ['point', 'curve']) for (const theme of ['light', 'dark']) for (const width of [1366, 390]) {
       await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
       await page.setViewportSize({ width, height: width === 390 ? 844 : 768 }); await load(page, kind);
-      const p = await position(page); await touch('touchStart', [point(p)]); await touch('touchMove', [point(p, 20, -15)]); await touch('touchEnd');
+      const p = await position(page), a = point(p, -30, 0, 17), b = point(p, 30, 0, 83), b1 = { ...b, x: b.x + 20, y: b.y - 10 };
+      await touch('touchStart', [a, b]); await touch('touchMove', [a, b1]); await touch('touchEnd');
       await currentPlot(page, kind, 'touch visual accepted'); await labels(page, kind);
-      closeBounds((await plotSnapshot(page)).snapshot.document.viewport, translated(V, p.r, 20, -15));
+      closeBounds((await plotSnapshot(page)).snapshot.document.viewport, pinched(V, p.r, a, b, a, b1));
       await fitScreenshot(page, { path: join(artifacts, `${kind}-${theme}-${width}.png`) });
     }
     const before = (await plotSnapshot(page)).snapshot, p = await position(page);

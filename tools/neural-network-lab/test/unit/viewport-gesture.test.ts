@@ -204,3 +204,25 @@ test('g.2: fit-cancel observer viewport edit invalidates reserved baseline befor
     h.gesture.dispose();
   }
 });
+
+test('h.1: canBegin is read-only and includes deferred reservations, notifications, retiring rollback, foreign transactions, lock/dispose', () => {
+  const h = setup(), before = h.store.getSnapshot();
+  assert.equal(h.gesture.canBegin(), true);
+  const token = h.gesture.reserve(() => {})!;
+  for (let i = 0; i < 20; i++) assert.equal(h.gesture.canBegin(), false);
+  assert.strictEqual(h.store.getSnapshot(), before); assert.equal(h.fits(), 0);
+  assert.equal(h.begin(), undefined); h.gesture.cancel(token); assert.equal(h.gesture.canBegin(), true);
+  h.store.beginTransaction(); assert.equal(h.gesture.canBegin(), false); h.store.cancelTransaction();
+  h.lock.setLocked(true); assert.equal(h.gesture.canBegin(), false); h.lock.setLocked(false);
+  const live = h.begin()!, duringNotification: boolean[] = [];
+  const off = h.store.subscribe(s => {
+    duringNotification.push(h.gesture.canBegin());
+    if (s.versions.viewportRevision === 1) h.lock.setLocked(true);
+  });
+  h.gesture.preview(live, N1); off(); h.lock.setLocked(false);
+  assert.ok(duringNotification.length > 0); assert.ok(duringNotification.every(value => !value));
+  h.store.cancelTransaction(); const retired = h.store.getSnapshot();
+  assert.equal(h.gesture.canBegin(), false, 'retiring reservation fences the gap after an external end');
+  assert.strictEqual(h.store.getSnapshot(), retired); h.drain(); assert.equal(h.gesture.canBegin(), true);
+  assert.equal(h.forbidden(), 0); h.gesture.dispose(); assert.equal(h.gesture.canBegin(), false);
+});

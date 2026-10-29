@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mountTouchNavigation } from '../../src/plot/touch-navigation.ts';
+import { mountMousePan } from '../../src/plot/pan.ts';
+import { mountWheelZoom } from '../../src/plot/wheel-zoom.ts';
 import { createViewportGesture } from '../../src/plot/viewport-gesture.ts';
 import { createViewportLock } from '../../src/plot/viewport-lock.ts';
 import { createDocumentStore, createEmptyDocument } from '../../src/state/index.ts';
@@ -28,6 +30,8 @@ class Surface extends EventTarget {
 function harness(viewport = V) {
   const win = new Surface(), doc = Object.assign(new Surface(), { defaultView: win, hidden: false });
   const captures = new Set<number>(), pending = new Map<number, () => void>(), saved: (() => void)[] = [];
+  const timers = new Map<number, { cb: () => void; at: number }>(); let now = 0;
+  let mouse: ReturnType<typeof mountMousePan> | undefined, wheel: ReturnType<typeof mountWheelZoom> | undefined;
   const rect = { left: 0, top: 0, width: 800, height: 600 };
   let next = 0, captureAction = () => {}, fitAction = () => {}, releaseAction = () => {}, fits = 0, forbidden = 0;
   const host = Object.assign(new Surface(), { ownerDocument: doc, dataset: {} as Record<string, string>, closest: () => null,
@@ -42,9 +46,27 @@ function harness(viewport = V) {
   }
   const lock = createViewportLock(), deferred: (() => void)[] = [], messages: string[] = [];
   const gestures = createViewportGesture(store, lock, () => { fits++; fitAction(); }, cb => deferred.push(cb));
-  const touch = mountTouchNavigation(host as unknown as HTMLDivElement, store, m => messages.push(m), lock, gestures, {
-    request(cb) { saved.push(cb); pending.set(++next, cb); return next; }, cancel(id) { pending.delete(id); },
-  });
+  const clock = {
+    request(cb: () => void) { saved.push(cb); pending.set(++next, cb); return next; }, cancel(id: number) { pending.delete(id); },
+  };
+  const touch = mountTouchNavigation(host as unknown as HTMLDivElement, store, m => messages.push(m), lock, gestures, clock);
+  function competitors() {
+    mouse = mountMousePan(host as unknown as HTMLDivElement, store, m => messages.push(m), clock, lock, gestures);
+    wheel = mountWheelZoom(host as unknown as HTMLDivElement, store, m => messages.push(m), lock, gestures, {
+      ...clock, now: () => now,
+      timeout(cb, delay) { saved.push(cb); timers.set(++next, { cb, at: now + delay }); return next; },
+      clearTimeout(id) { timers.delete(id); },
+    });
+  }
+  function wheelEvent() {
+    const e = Object.assign(new Event('wheel', { cancelable: true }), { clientX: 100, clientY: 100,
+      deltaMode: 0, deltaY: -120, deltaX: 0, deltaZ: 0, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false });
+    host.dispatchEvent(e); return e;
+  }
+  function tick(time: number) {
+    now = time;
+    for (const [id, timer] of [...timers]) if (timer.at <= time) { timers.delete(id); timer.cb(); }
+  }
   function event(type: string, x = 100, y = 100, pointerId = 1, extra = {}, outside = false) {
     const e = Object.assign(new Event(type, { cancelable: true }), {
       pointerType: 'touch', pointerId, clientX: x, clientY: y, ...extra,
@@ -57,11 +79,13 @@ function harness(viewport = V) {
   function flush() { const batch = [...pending.values()]; pending.clear(); batch.forEach(cb => cb()); }
   function drain() { deferred.splice(0).forEach(cb => cb()); }
   function clean() {
-    touch.dispose(); gestures.dispose(); drain();
+    touch.dispose(); mouse?.dispose(); wheel?.dispose(); gestures.dispose(); drain();
+    assert.equal(timers.size, 0);
     assert.equal(pending.size, 0); assert.equal(captures.size, 0); assert.equal(win.listeners.size, 0);
     assert.equal(doc.listeners.size, 0); assert.equal(host.listeners.size, 0); assert.equal(forbidden, 0);
   }
   return { store, lock, gestures, touch, event, flush, drain, clean, pending, captures, saved, host, win, doc, rect, messages,
+    competitors, wheelEvent, tick, timers,
     fits: () => fits, onCapture(fn: () => void) { captureAction = fn; }, onFit(fn: () => void) { fitAction = fn; },
     onRelease(fn: () => void) { releaseAction = fn; } };
 }
@@ -270,4 +294,64 @@ test('h.1: rejected touch cannot clean up another controller\'s marker, capture 
   assert.strictEqual(h.store.getSnapshot(), before); assert.equal(h.gestures.owned(mouse), true);
   assert.equal(h.win.listeners.size, 0); assert.equal(h.doc.listeners.size, 0);
   h.gestures.cancel(mouse); h.captures.clear(); delete h.host.dataset.panning; h.clean();
+});
+
+
+const mousePointer = { pointerType: 'mouse', isPrimary: true, button: 0, buttons: 1 };
+function resources(h: ReturnType<typeof harness>) {
+  return { frames: h.pending.size, timers: h.timers.size, callbacks: h.saved.length,
+    listeners: [h.win.saved.length, h.doc.saved.length, h.host.saved.length],
+    capture: [...h.captures], marker: h.host.dataset.panning };
+}
+
+test('h.1 isolation A/B: deferred touch rejects real wheel/mouse controllers without default/resource/fit changes; tap/commit/rollback and reuse', () => {
+  for (const terminal of ['tap', 'commit', 'cancel']) {
+    const h = harness(); h.competitors();
+    h.store.dispatch({ type: 'set-viewport', viewport: N4 }); h.store.undo();
+    let pendingFit = true; h.onFit(() => { pendingFit = false; });
+    const before = h.store.getSnapshot(); h.event('pointerdown', 100, 100, 2);
+    assert.strictEqual(h.store.getSnapshot(), before); assert.equal(before.history.transactionActive, false);
+    const ownedResources = resources(h);
+    assert.deepEqual(ownedResources.capture, [2]); assert.equal(ownedResources.marker, 'true');
+    for (let i = 0; i < 5; i++) {
+      assert.equal(h.wheelEvent().defaultPrevented, false);
+      assert.equal(h.event('pointerdown', 100, 100, 1, mousePointer).defaultPrevented, false);
+      h.event('pointerup', 110, 100, 1, mousePointer);
+    }
+    assert.strictEqual(h.store.getSnapshot(), before); assert.equal(h.fits(), 0); assert.equal(pendingFit, true);
+    assert.deepEqual(resources(h), ownedResources, 'rejection registers no callback/listener/frame/timer and preserves marker/capture');
+    if (terminal !== 'tap') { h.event('pointermove', 300, -50, 2); h.flush(); n4(h.store.getSnapshot().document.viewport); }
+    h.event(terminal === 'cancel' ? 'pointercancel' : 'pointerup', terminal === 'tap' ? 100 : 300, terminal === 'tap' ? 100 : -50, 2);
+    const after = h.store.getSnapshot();
+    if (terminal === 'tap') { assert.strictEqual(after, before); assert.equal(pendingFit, true); }
+    else {
+      assert.equal(pendingFit, false); assert.equal(after.history.undoDepth, terminal === 'commit' ? 1 : 0);
+      if (terminal === 'cancel') { assert.deepEqual(after.document.viewport, V); assert.equal(after.history.redoDepth, 1); }
+    }
+    assert.equal(h.captures.size, 0); assert.equal(h.host.dataset.panning, undefined);
+    assert.equal(h.event('pointerdown', 100, 100, 1, mousePointer).defaultPrevented, true);
+    assert.equal(h.store.getSnapshot().history.transactionActive, true); assert.equal(h.captures.has(1), true);
+    h.event('pointerup', 120, 100, 1, mousePointer);
+    assert.equal(h.store.getSnapshot().history.undoDepth, after.history.undoDepth + 1);
+    assert.equal(h.wheelEvent().defaultPrevented, true); assert.equal(h.store.getSnapshot().history.transactionActive, true);
+    h.tick(180); assert.equal(h.store.getSnapshot().history.undoDepth, after.history.undoDepth + 2); h.clean();
+  }
+});
+
+test('h.1 isolation reverse: active mouse/wheel retain resources and fit intent when touch and the other controller are rejected', () => {
+  for (const owner of ['mouse', 'wheel']) {
+    const h = harness(); h.competitors();
+    if (owner === 'mouse') h.event('pointerdown', 100, 100, 1, mousePointer); else h.wheelEvent();
+    const before = h.store.getSnapshot(), ownedResources = resources(h), fits = h.fits();
+    assert.equal(before.history.transactionActive, true);
+    assert.equal(h.event('pointerdown', 100, 100, 2).defaultPrevented, false);
+    if (owner === 'mouse') assert.equal(h.wheelEvent().defaultPrevented, false);
+    else assert.equal(h.event('pointerdown', 100, 100, 1, mousePointer).defaultPrevented, false);
+    assert.strictEqual(h.store.getSnapshot(), before); assert.equal(h.fits(), fits);
+    assert.deepEqual(resources(h), ownedResources);
+    if (owner === 'mouse') h.event('pointerup', 120, 100, 1, mousePointer); else h.tick(180);
+    assert.equal(h.store.getSnapshot().history.undoDepth, 1);
+    assert.equal(h.event('pointerdown', 100, 100, 2).defaultPrevented, true);
+    h.event('pointerup', 120, 100, 2); assert.equal(h.store.getSnapshot().history.undoDepth, 2); h.clean();
+  }
 });

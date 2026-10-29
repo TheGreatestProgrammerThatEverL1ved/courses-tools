@@ -94,7 +94,7 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
     if (!event.cancelable) { cancel(); return; }
     if (burst && (outside || excluded || event.metaKey || event.altKey || event.shiftKey || event.ctrlKey !== burst.ctrl)) finish(burst);
     if (disposed || lock.getSnapshot() || outside || excluded || event.metaKey || event.altKey || event.shiftKey
-      || event.defaultPrevented || (store.getSnapshot().history.transactionActive && (!burst || !owned(burst)))) return;
+      || event.defaultPrevented || (burst ? !owned(burst) : !gestures.canBegin())) return;
     const valid = [0, 1, 2].includes(mode) && [dx, dy, dz].every(Number.isFinite);
     if (valid && dy === 0) return; // Neither starts nor extends an idle deadline.
     event.preventDefault();

@@ -39,8 +39,9 @@ async function labels(page, kind) {
 async function input(page) {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-  return async (type, points = []) => {
-    await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points }); await frame(page);
+  return async (type, points = [], settle = true) => {
+    await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+    if (settle) await frame(page);
   };
 }
 const point = (p, dx = 0, dy = 0, id = 1) => ({ x: p.x + dx, y: p.y + dy, id });
@@ -55,6 +56,34 @@ async function stableScroll(page) {
     }
     requestAnimationFrame(check);
   }));
+}
+
+async function observeCompetition(page) {
+  await page.evaluate(() => {
+    window.__competition = { events: [], dropped: 0 };
+    for (const type of ['wheel', 'pointerdown', 'pointerup']) document.addEventListener(type, e => {
+      const host = document.querySelector('.plot-board');
+      if (window.__competition.events.length >= 128) { window.__competition.dropped++; return; }
+      window.__competition.events.push({ type, id: e.pointerId, pointerType: e.pointerType, trusted: e.isTrusted,
+        prevented: e.defaultPrevented, board: e.composedPath().includes(host), at: performance.now(),
+        transaction: window.__plot.store.getSnapshot().history.transactionActive });
+    }, { passive: true });
+  });
+}
+async function competitionState(page) {
+  return page.evaluate(() => {
+    const host = document.querySelector('.plot-board');
+    const id = window.__touch.events.filter(e => e.type === 'pointerdown').at(-1)?.id;
+    return { snapshot: window.__plot.store.getSnapshot(), marker: host.dataset.panning,
+      touchCapture: id !== undefined && host.hasPointerCapture(id), mouseCapture: host.hasPointerCapture(1),
+      captureCalls: window.__touch.captureCalls.slice(), requests: window.__workerTraffic.flatMap(w => w.requests).length,
+      fit: window.__fitTrace.read().sessions.find(s => !s.disposed).fit };
+  });
+}
+async function nativeCompetitionWheel(page, dy) {
+  const n = await page.evaluate(() => window.__competition.events.length);
+  await page.mouse.wheel(0, dy);
+  await page.waitForFunction(n => window.__competition.events.length > n, n);
 }
 
 test('E2.9h.1: Chromium CDP touch pan/capture, cancellation and native page scroll', { timeout: 180000 }, async t => {
@@ -85,8 +114,15 @@ test('E2.9h.1: Chromium CDP touch pan/capture, cancellation and native page scro
     try {
       await body(page, touch);
       const trace = await page.evaluate(() => window.__touch); assert.equal(trace.dropped, 0);
-      evidence.scenarios.push({ name, snapshot: (await plotSnapshot(page)).snapshot, trace });
-    } catch (error) { await preserveFitFailure(page, name, error); }
+      evidence.scenarios.push({ name, snapshot: (await plotSnapshot(page)).snapshot, trace,
+        competition: await page.evaluate(() => window.__competition) });
+    } catch (error) {
+      // Read native ownership/default evidence before after-hooks close the page.
+      try { evidence.scenarios.push({ name, failure: error.message,
+        trace: await page.evaluate(() => window.__touch), competition: await page.evaluate(() => window.__competition) }); }
+      catch (readError) { evidence.scenarios.push({ name, failure: error.message, unavailable: readError.message }); }
+      await preserveFitFailure(page, name, error);
+    }
   });
 
   await scenario('trusted single-touch pan: delayed transaction, tap/roundtrip redo, one Undo/Redo and accepted point/curve/both labels', async (page, touch) => {
@@ -220,6 +256,109 @@ test('E2.9h.1: Chromium CDP touch pan/capture, cancellation and native page scro
     await page.waitForFunction(() => window.__delayed.length > 0);
     await page.evaluate(() => { window.__hold = false; const old = window.__delayed.splice(0); old.forEach(cb => cb()); old.forEach(cb => cb()); });
     await currentPlot(page, 'point', 'held touch point accepted'); await labels(page, 'point');
+  });
+
+  await scenario('deferred touch → native wheel/mouse: trusted defaults, held fit, marker/capture; tap/commit/rollback and next inputs', async (page, touch) => {
+    await observeCompetition(page);
+    for (const terminal of ['tap', 'commit', 'cancel']) {
+      await load(page, 'curve'); const p = await position(page); await page.mouse.move(p.x, p.y);
+      await page.waitForFunction(() => document.querySelector('.plot-curve-fit button').getAttribute('aria-disabled') === 'false');
+      await page.evaluate(() => { window.__fitWire.hold = true; });
+      await page.getByRole('button', { name: 'Підлаштувати Y до кривої на поточному X', exact: true }).click();
+      await page.waitForFunction(() => window.__fitWire.held.length > 0);
+      // The fit-button click moves the native mouse. Return it to the plane so
+      // rejection is exercised on the controllers, not an unrelated target.
+      await page.mouse.move(p.x, p.y);
+      const before = (await plotSnapshot(page)).snapshot;
+      await touch('touchStart', [point(p)]);
+      const reserved = await competitionState(page);
+      assert.deepEqual(reserved.snapshot, before); assert.equal(reserved.snapshot.history.transactionActive, false);
+      assert.equal(reserved.marker, 'true'); assert.equal(reserved.touchCapture, true); assert.equal(reserved.mouseCapture, false);
+      assert.equal(reserved.fit.state.status, 'pending'); assert.ok(reserved.fit.pending);
+      await nativeCompetitionWheel(page, -100);
+      assert.deepEqual(await competitionState(page), reserved);
+      await page.mouse.down();
+      assert.deepEqual(await competitionState(page), reserved);
+      await page.mouse.up();
+      assert.deepEqual(await competitionState(page), reserved);
+      const rejected = await page.evaluate(() => window.__competition.events.slice(-3));
+      assert.deepEqual(rejected.map(e => e.type), ['wheel', 'pointerdown', 'pointerup']);
+      assert.ok(rejected.every(e => e.trusted && e.board && !e.prevented && !e.transaction), JSON.stringify(rejected));
+      assert.ok(rejected.filter(e => e.type !== 'wheel').every(e => e.id === 1 && e.pointerType === 'mouse'));
+      if (terminal !== 'tap') await touch('touchMove', [point(p, 20, -10)]);
+      await touch(terminal === 'cancel' ? 'touchCancel' : 'touchEnd');
+      const after = (await plotSnapshot(page)).snapshot;
+      if (terminal === 'tap') {
+        assert.deepEqual(after, before);
+        assert.equal((await competitionState(page)).fit.pending.intentId, reserved.fit.pending.intentId);
+      } else {
+        closeBounds(after.document.viewport, terminal === 'commit' ? translated(V, p.r, 20, -10) : V);
+        assert.deepEqual(after.history, { undoDepth: terminal === 'commit' ? 1 : 0, redoDepth: 0, transactionActive: false });
+        assert.equal((await competitionState(page)).fit.state.status, 'cancelled');
+      }
+      await page.evaluate(() => { window.__fitWire.release(); window.__fitWire.duplicate(); });
+      await page.waitForFunction(() => window.__fitTrace.read().sessions.find(s => !s.disposed).fit.state.status !== 'pending');
+      await currentPlot(page, 'curve', 'fit after competing input');
+      if (terminal !== 'tap') assert.deepEqual((await plotSnapshot(page)).snapshot, after);
+      const depth = (await plotSnapshot(page)).snapshot.history.undoDepth;
+      const next = await position(page); await page.mouse.move(next.x, next.y); await page.mouse.down();
+      assert.equal((await competitionState(page)).mouseCapture, true);
+      await page.mouse.move(next.x + 15, next.y + 5); await page.mouse.up();
+      await currentPlot(page, 'curve', 'mouse after touch terminal');
+      assert.equal((await plotSnapshot(page)).snapshot.history.undoDepth, depth + 1);
+      await nativeCompetitionWheel(page, -100);
+      assert.equal(await page.evaluate(() => window.__competition.events.at(-1).prevented), true);
+      await page.waitForFunction(() => !window.__plot.store.getSnapshot().history.transactionActive);
+      await currentPlot(page, 'curve', 'wheel after touch terminal');
+      assert.equal((await plotSnapshot(page)).snapshot.history.undoDepth, depth + 2);
+    }
+  });
+
+  await scenario('native reverse mouse/wheel → touch and foreign-transaction page-scroll control', async (page, touch) => {
+    await observeCompetition(page); await load(page);
+    const p = await position(page); await page.mouse.move(p.x, p.y); await page.mouse.down();
+    const mouse = await competitionState(page); assert.equal(mouse.mouseCapture, true); assert.equal(mouse.marker, 'true');
+    await touch('touchStart', [point(p)]); await touch('touchEnd');
+    await nativeCompetitionWheel(page, -100);
+    assert.deepEqual(await competitionState(page), mouse);
+    assert.equal(await page.evaluate(() => window.__competition.events.at(-1).prevented), false);
+    await page.mouse.move(p.x + 15, p.y + 5); await page.mouse.up();
+    await currentPlot(page, 'point', 'mouse survives competing touch');
+    assert.equal((await plotSnapshot(page)).snapshot.history.undoDepth, 1);
+    // Deliver the competing down directly after native wheel, without a rAF
+    // wait that would consume part of the existing 180 ms idle boundary.
+    const revision = (await plotSnapshot(page)).snapshot.versions.viewportRevision;
+    await nativeCompetitionWheel(page, -100);
+    // Baseline includes this owner's own rAF preview and sampling submission.
+    // Otherwise its later request could be misattributed to the rejected down.
+    await page.waitForFunction(revision => {
+      const s = window.__plot.store.getSnapshot();
+      const request = window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').at(-1);
+      return s.versions.viewportRevision > revision && request?.viewportRevision === s.versions.viewportRevision;
+    }, revision);
+    const wheel = await competitionState(page); assert.equal(wheel.snapshot.history.transactionActive, true);
+    await touch('touchStart', [point(p)], false); await page.mouse.down();
+    const during = await competitionState(page);
+    assert.deepEqual(during, wheel);
+    const downs = await page.evaluate(() => window.__competition.events.slice(-2));
+    assert.ok(downs.every(e => e.type === 'pointerdown' && e.trusted && !e.prevented), JSON.stringify(downs));
+    await touch('touchEnd', [], false); await page.mouse.up();
+    await page.waitForFunction(() => !window.__plot.store.getSnapshot().history.transactionActive);
+    assert.equal((await plotSnapshot(page)).snapshot.history.undoDepth, 2);
+    await touch('touchStart', [point(p)]); await touch('touchMove', [point(p, 15, -10)]); await touch('touchEnd');
+    assert.equal((await plotSnapshot(page)).snapshot.history.undoDepth, 3);
+    await page.setViewportSize({ width: 390, height: 844 }); await load(page); const control = await position(page);
+    await page.mouse.move(control.x, control.y);
+    await page.evaluate(() => window.__plot.store.beginTransaction());
+    const foreign = (await plotSnapshot(page)).snapshot, scroll = await page.evaluate(() => scrollY);
+    await nativeCompetitionWheel(page, 100);
+    const event = await page.evaluate(() => window.__competition.events.at(-1));
+    assert.ok(event.trusted && !event.prevented && event.board, JSON.stringify(event));
+    await page.waitForFunction(y => scrollY > y, scroll); await stableScroll(page);
+    assert.deepEqual((await plotSnapshot(page)).snapshot, foreign);
+    evidence.scenarios.push({ name: 'foreign-transaction native scroll control', before: scroll,
+      after: await page.evaluate(() => scrollY), event });
+    await page.evaluate(() => window.__plot.store.cancelTransaction());
   });
 
   await scenario('accepted screenshots: both themes/desktop/narrow/labels; active dispose/remount and new touch', async (page, touch) => {

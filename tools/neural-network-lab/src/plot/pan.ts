@@ -25,19 +25,21 @@ export function mountMousePan(host: HTMLDivElement, store: DocumentStore, report
   function cancel() { if (drag) gestures.cancel(drag.token); }
   function down(event: PointerEvent) {
     if (disposed || viewportLock.getSnapshot() || drag || event.pointerType !== 'mouse' || !event.isPrimary || event.button !== 0
-      || store.getSnapshot().history.transactionActive
+      || !gestures.canBegin()
       || (event.target as Element | null)?.closest('button, input, select, textarea, a, [contenteditable], math-field')) return;
     const { left, top, width, height } = host.getBoundingClientRect();
     try { panViewport(store.getSnapshot().document.viewport, { x: 0, y: 0 }, { width: Math.floor(width), height: Math.floor(height) }); }
     catch (error) { report((error as Error).message); return; }
     const current: Drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY,
       latestX: event.clientX, latestY: event.clientY, frame: null, frameGeneration: 0, detach };
+    let marked = false, captureRequested = false;
     // Reserve input identity before begin/fit-cancel can notify observers.
     drag = current;
     function owned() { return !disposed && drag === current && !!current.token && gestures.owned(current.token); }
     function stop() { if (drag === current) cancel(); }
     function detach() {
-      if (drag === current) drag = undefined;
+      if (drag !== current) return;
+      drag = undefined;
       if (current.frame !== null) clock.cancel(current.frame);
       current.frame = null; current.frameGeneration++;
       win.removeEventListener('pointermove', move);
@@ -47,8 +49,8 @@ export function mountMousePan(host: HTMLDivElement, store: DocumentStore, report
       win.removeEventListener('blur', stop);
       host.removeEventListener('lostpointercapture', cancelPointer);
       doc.removeEventListener?.('visibilitychange', hidden);
-      delete host.dataset.panning;
-      if (host.hasPointerCapture(current.pointerId)) host.releasePointerCapture(current.pointerId);
+      if (marked) delete host.dataset.panning;
+      if (captureRequested && host.hasPointerCapture(current.pointerId)) host.releasePointerCapture(current.pointerId);
     }
     function apply() {
       if (!owned()) return;
@@ -94,10 +96,11 @@ export function mountMousePan(host: HTMLDivElement, store: DocumentStore, report
     win.addEventListener('blur', stop);
     host.addEventListener('lostpointercapture', cancelPointer);
     doc.addEventListener?.('visibilitychange', hidden);
+    captureRequested = true;
     try { host.setPointerCapture(event.pointerId); }
     catch { stop(); return; }
     if (!owned()) return;
-    event.preventDefault(); host.dataset.panning = 'true'; report('');
+    event.preventDefault(); marked = true; host.dataset.panning = 'true'; report('');
   }
   host.addEventListener('pointerdown', down);
   win.addEventListener('resize', cancel);

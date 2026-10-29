@@ -61,9 +61,13 @@ export function createViewportGesture(store: DocumentStore, lock: ViewportLock, 
     for (const r of retiring) r.cancelled = true;
     cancel();
   });
+  function canBegin(): boolean {
+    return !disposed && !active && !retiring.size && !lock.getSnapshot()
+      && !store.isNotifying() && !store.getSnapshot().history.transactionActive;
+  }
   function reserve(cleanup: () => void): ViewportGesture | undefined {
+    if (!canBegin()) return;
     const snapshot = store.getSnapshot();
-    if (disposed || active || retiring.size || lock.getSnapshot() || store.isNotifying() || snapshot.history.transactionActive) return;
     const token = Object.freeze({ generation: ++generation, epoch: snapshot.versions.documentEpoch, viewport: snapshot.document.viewport });
     const r: Reservation = { token, startRevision: snapshot.versions.viewportRevision, live: true, opened: false, cancelled: false, cleanup };
     active = r;
@@ -84,6 +88,7 @@ export function createViewportGesture(store: DocumentStore, lock: ViewportLock, 
   return {
     // Touch can own a contact/capture without publishing transaction status.
     reserve,
+    canBegin,
     begin(cleanup: () => void): ViewportGesture | undefined {
       const token = reserve(cleanup);
       return token && open(token) ? token : undefined;

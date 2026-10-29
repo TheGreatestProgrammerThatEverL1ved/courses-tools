@@ -38,6 +38,8 @@ TypeScript/React/Vite дозволені користувачем для E1.1. �
 <a id="touch-pan-e29h1"></a>
 ## Touch pan E2.9h.1
 
+Поточний [refinement ізоляції reservation](#reservation-isolation-h1) готує h.1 до повторного review. Нижче збережено початковий авторський звіт для `0454219eecd8e0e017b5028b3771ed5958130a54`; його green не закриває знайдених reviewer дефектів A/B.
+
 **Реалізовано, очікує review.** Початковий HEAD — `696cd91286af2008671d9af1ac906d0201d8a330`, гілка `plan/neural-network-lab`, початкове дерево чисте. Користувач у дорученні h.1 прийняв g.3 разом із outside-scroll та readiness/focus refinement і явно погодив [P5/P6](docs/VIEWPORT_NAVIGATION_CONTRACT.md#decisions). Їхні точні правила зберігаються в контракті; pinch/transitions 1↔2 належать h.2.
 
 [`touch-navigation.ts`](src/plot/touch-navigation.ts) додає pan одним captured touch pointer через чинний session coordinator і той самий lock. [API `reserve` та deferred begin](src/plot/README.md#touch-pan-e29h1) відділяє down/capture від першого валідного зміненого preview: tap і перша числова відмова не публікують transaction/history/revisions. До begin/update скасовується fit, ownership і frozen rect повторно перевіряються після observers. G.1 transform із `s=1`, один latest preview/rAF, up flush, cancel усього viewport з актуальним source, scoped touch-action і другий контакт cancel/drain реалізовані без зміни документа/persistence. Mouse/wheel залишають власний eager begin; числова політика mouse збережена.
@@ -64,6 +66,48 @@ Development-відмови відділені від фінального gate: 
 | Curve, narrow 390 | [PNG](docs/screenshots/e2.9h.1/curve-light-390.png) | [PNG](docs/screenshots/e2.9h.1/curve-dark-390.png) |
 
 CDP injection перевіряє Chromium input/capture/default behavior; це **не фізична перевірка touchscreen**. Synthetic PointerEvent у детермінованому harness використовується лише для adversarial delivery. Pinch, transitions 1↔2, фізичні пристрої/ергономіка h.2/i, сукупний E2.9, повні D-04/A-02 і глобальні PERF/O-04 залишаються відкритими. Pen, Touch Events fallback, inertia, rotation, double-tap і native JSXGraph navigation не додавалися. Перевірено staged diff, `git diff --check` і **570 локальних посилань/якорів у 6 змінених Markdown-файлах**. Сирі логи/dumps і одноразові діагностичні файли прибрано після закріплення результатів; screenshots вище мають постійне призначення для review, постійні test fixtures збережені.
+
+<a id="reservation-isolation-h1"></a>
+### Ізоляція deferred touch reservation від mouse/wheel
+
+**Виправлено для повторного review; h.1 не прийнято.** Початковий reviewed і фактичний HEAD — `0454219eecd8e0e017b5028b3771ed5958130a54`, гілка `plan/neural-network-lab`, дерево чисте. Користувач повідомив незалежні **4+414 npm tests**, build/typecheck і два детерміновані та trusted Chromium counterexamples: **A** — wheel над площиною втрачав browser default після touch down без руху; **B** — відхилений mouse down видаляв touch `data-panning`. Touch `pointerId=2` зберігав capture, document/history не змінювалися, `transactionActive=false`. Контроль із чужою відкритою transaction лишав wheel default і давав native `scrollY 0→100`.
+
+Причина A: transaction guard бачив лише відкриту store transaction; deferred contact уже мав coordinator reservation. Wheel викликав `preventDefault` до невдалого begin. Причина B: mouse створював локальну drag identity перед невдалим begin і запускав cleanup без власних marker/capture. Попередній regression перевіряв лише зворотний touch-under-mouse шлях; він не доводив взаємну ізоляцію всіх controllers.
+
+Мінімальна зміна: [read-only `canBegin()`](src/plot/README.md#lifecycle-viewport-жесту-e29g2) використовує ті самі guards, що й `reserve`: active/retiring reservation, transaction, lock, notification і dispose. Новий wheel input перевіряє його **до preventDefault**, чинний burst — власний token. Mouse відхиляє конкуруючий input до локальної reservation; detach додатково перевіряє identity й прибирає marker/capture лише якщо сам їх встановив/запросив. Blind cancel не додано. Touch down/tap і далі не відкривають transaction і не скасовують fit; перший валідний змінений preview лишає чинний порядок guards/begin/update. Eager mouse/wheel, suppression/180 мс/outside boundary, числова політика mouse, rollback/source/redo й stale/reentrant fences збережені. `touch-navigation.ts`, PlotPanel/CSS, модель документа, dependencies і lockfile не змінені.
+
+Перевірки на Linux x64, **Node 24.22.0 / npm 11.21.1 / Google Chrome 156.0.8078.73**, headless CDP, runtime `PATH=/home/olexandr/.npm/_npx/17533ff5f2b7389f/node_modules/.bin:$PATH`:
+
+- Цільові `node --test tools/neural-network-lab/test/unit/{touch-navigation,pan,wheel-zoom,viewport-gesture}.test.ts` — **54/54**. Додано три поведінкові tests: спільно змонтовані touch/mouse/wheel, точний snapshot/revisions/history/redo і pending-fit callback, marker/capture, default та counts callbacks/listeners/frames/timers; tap/commit/rollback; зворотні напрямки й подальша робота всіх controllers. Read-only `canBegin` також перевірено при notification, retiring rollback, чужій transaction, lock і dispose.
+- Фінальний `npm test` — **4/4 серверні + 417/417 unit/integration**; `npm run build` успішний із трьома typecheck конфігураціями. Наявні JSXGraph eval/large-chunk warnings збережені; `npm ci`/E0 не повторювалися.
+- Фінальний targeted `NNLAB_ARTIFACTS=/tmp/nnlab-h1-isolation-touch-final node --test tools/neural-network-lab/test/browser/touch-navigation.check.mjs` — **9/9**, близько 25.5 с. Нові native сценарії мають обов'язкові `isTrusted`, **board у composedPath**, `defaultPrevented=false` і `transactionActive=false` для wheel/mouse над зарезервованою площиною. Held реальний fit intent, document/revisions/history, touch marker/capture й кількість requests незмінні. Touch нормально завершує tap/один Undo/rollback; held fit release/duplicate не повертає скасовані bounds; наступні mouse/wheel працюють. Зворотні active mouse/wheel → touch та окремий foreign-transaction контроль перевірено: native scroll **0→100**, документ незмінний. Input — CDP touchStart без move і native mouse wheel/down/up; це Chromium injection, не фізична перевірка пристрою.
+
+Фінальний штатний повний паралельний `NNLAB_ARTIFACTS=/tmp/nnlab-h1-isolation-final-gate npm run test:browser -w @courses-tools/neural-network-lab` після остаточного коду й уточнених fixtures — **199/199**, **0 fail/cancel/skip**, близько **109.4 с**. Жодного ослаблення assertions/budgets/timeouts/concurrency, sleeps/retries/skips для green немає. Звірено три rejection routes над plane (tap/commit/cancel), перший touch ID=2 / mouse ID=1, native scroll control 0→100 і **8** доступних cleanup reports: browser/servers закриті, errors відсутні. Це авторський gate поточного refinement, не встановлення причин історичних failures і не прийняття h.1 користувачем.
+
+Межі невдалих і діагностичних запусків збережені окремо:
+
+- Перший новий reverse browser fixture мав **7 pass / 2 fail** з parent (9 total): `requests 4→5`. До cleanup збережено первинний error, native trace і Worker metadata. Trace показав власний wheel `evaluate 1/3`, viewportRevision=2 при **t=944.1 мс**, до rejected touch down **945.3 мс** і mouse down **947.5 мс**; snapshot незмінний. Baseline був знятий до sampling submission самого wheel. Fixture тепер чекає саме нову wheel revision та matching request перед baseline; точні assertions requests/стану збережені, не додано допуску «ще одного request», sleep, retry чи збільшення timeout/180 мс.
+- Спільний targeted запуск шести наборів нижче мав **34 pass / 1 file-level fail** (35 total): `viewport-gesture.check.mjs` завершився приблизно на 12.2 с без scenario output, первинного assertion error і cleanup report; створений temporary build-каталог лишився порожнім. **Причина не встановлена.** До очищення перевірено stdout, failure artifacts, стан каталогів, kernel journal і memory PSI; OOM/segfault повідомлень не знайдено. Змінені guards не дають підстав оголосити цю process-level відмову виправленою. Touch 9/9, wheel/lock/keyboard/editor пройшли в цьому запуску, але тодішній новий forward fixture ще не доводив native конкуренцію над plane.
+- Діагностичний запуск тільки `viewport-gesture` із TAP та трасуванням сигналів нижче — **4/4**, близько 12.7 с. Це bounded спостереження іншого запуску, не встановлення причини попереднього завершення і не заміна повного паралельного gate.
+- Перевірка native trace виявила другу помилку нового forward fixture: click fit-кнопки переміщував native mouse поза plane. Mouse повернуто на plane **після** click; додано обов'язкові board/transaction assertions. Попередній повний запуск агент зупинив приблизно на 48.2 с саме для посилення цього доказу; його interruption/cancelled results не є gate-прийманням. Після уточнення фінальний touch 9/9 вище має wheel і mouse над plane; усі нові rejection assertions виконані.
+
+Точна команда спільного targeted запуску (із runtime PATH вище):
+
+```sh
+NNLAB_ARTIFACTS=/tmp/nnlab-h1-isolation-target node --test tools/neural-network-lab/test/browser/touch-navigation.check.mjs tools/neural-network-lab/test/browser/viewport-gesture.check.mjs tools/neural-network-lab/test/browser/wheel-zoom.check.mjs tools/neural-network-lab/test/browser/viewport-lock.check.mjs tools/neural-network-lab/test/browser/keyboard-pan.check.mjs tools/neural-network-lab/test/browser/editor.check.mjs
+```
+
+Точна діагностична команда (без зміни assertions/budgets/timeouts/concurrency):
+
+```sh
+NNLAB_ARTIFACTS=/tmp/nnlab-h1-isolation-mouse-diagnostic strace -f -e trace=kill,tgkill -e signal=SIGINT,SIGTERM,SIGHUP,SIGKILL -o /tmp/nnlab-h1-isolation-mouse-signals.log node --test --test-reporter=tap tools/neural-network-lab/test/browser/viewport-gesture.check.mjs
+```
+
+Reviewer-запуск шести browser-наборів **19 pass / 17 fail** із readiness/Worker, clipboard та outside timing failures зберігає невстановлену причинність; наведені reviewer reproductions A/B є достатнім окремим доказом дефектів, які виправляє цей refinement. У reviewer-середовищі було 8 GiB та ознаки memory pressure. Тут `/proc/meminfo`/`free` показували приблизно **62 GiB total / 46 GiB available, без swap**, memory PSI averages `0.00` у прочитаних знімках; cgroup memory limit недоступний. Ці знімки не доводять повної відсутності transient pressure і не пояснюють попередні reviewer failures. Новий targeted green їх не оголошує виправленими.
+
+Перевірено `git diff --check`, staged diff і **531 локальне посилання/якір у 4 змінених Markdown-файлах**; непотрібні тимчасові artifacts прибрано після перенесення фактів сюди.
+
+h.1 лишається на повторному review. P5/P6 погоджені; pinch/transitions 1↔2, h.2/i, сукупний E2.9 та глобальні PERF/O-04 відкриті. Сирі logs/dumps/reviewer bundles не входять до commit; потрібні постійні fixtures і попередні screenshots збережені.
 
 ## Wheel-zoom E2.9g.3
 

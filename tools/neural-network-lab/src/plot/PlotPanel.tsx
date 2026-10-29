@@ -10,6 +10,7 @@ import { PointLabelOverlay } from './PointLabelOverlay.tsx';
 import { ZoomControls } from './ZoomControls.tsx';
 import { mountMousePan } from './pan.ts';
 import { mountWheelZoom } from './wheel-zoom.ts';
+import { mountTouchNavigation } from './touch-navigation.ts';
 import { mountKeyboardPan } from './keyboard-pan.ts';
 import { CurveFitControl } from './CurveFitControl.tsx';
 import { CURVE_FIT_OPTIONS } from './curve-fit-ui.ts';
@@ -48,26 +49,28 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
     const pan = mountMousePan(host.current!, store, setPanError, undefined, viewportLock, current.viewportGestures);
     const keyboardPan = mountKeyboardPan(host.current!, store, setPanError, viewportLock);
     const wheel = mountWheelZoom(host.current!, store, setPanError, viewportLock, current.viewportGestures);
+    const touch = mountTouchNavigation(host.current!, store, setPanError, viewportLock, current.viewportGestures);
     const observer = new ResizeObserver(entries => {
       pan.cancel();
       wheel.cancel();
+      touch.cancel();
       const { width, height } = entries[0].contentRect;
       current.resize(width, height);
     });
     observer.observe(host.current!);
-    return () => { unsubscribeFit(); observer.disconnect(); wheel.dispose(); keyboardPan.dispose(); pan.dispose(); current.dispose(); renderer.dispose(); session.current = null; };
+    return () => { unsubscribeFit(); observer.disconnect(); touch.dispose(); wheel.dispose(); keyboardPan.dispose(); pan.dispose(); current.dispose(); renderer.dispose(); session.current = null; };
   }, [store, viewportLock]);
   return <div className="plot-panel" data-phase={state.phase} data-visible={state.visible} aria-busy={state.phase === 'waiting'}>
     <div className="plot-surface">
       <div className="plot-board" ref={host} data-locked={locked} tabIndex={0} role="application" aria-label="Координатна площина графіка" aria-describedby={instructionsId}>
         <div className="plot-renderer" ref={boardHost} aria-hidden="true" />
       </div>
-      <p className="plot-wheel-hint">Коліщатко / Ctrl+коліщатко — масштаб.</p>
+      <p className="plot-wheel-hint">Коліщатко / Ctrl+коліщатко — масштаб. Один палець — рух.</p>
       <PointLabelOverlay display={state} />
       <CurveLabelOverlay display={state} />
     </div>
     <div className="plot-notice">
-      <p id={instructionsId} className="visually-hidden">{locked ? 'Навігацію графіка заблоковано. ' : 'Стрілки рухають графік на 10 пікселів, Shift зі стрілкою — на 40. '}Tab або Shift+Tab — вихід із площини. Коліщатко / Ctrl+коліщатко — масштаб графіка. Для масштабу сторінки перемістіть курсор за площину. Escape — скасувати серію.</p>
+      <p id={instructionsId} className="visually-hidden">{locked ? 'Навігацію графіка заблоковано. ' : 'Стрілки рухають графік на 10 пікселів, Shift зі стрілкою — на 40. '}Tab або Shift+Tab — вихід із площини. Коліщатко / Ctrl+коліщатко — масштаб графіка. Для масштабу сторінки перемістіть курсор за площину. Один палець рухає графік; другий скасовує рух. Для прокрутки сторінки заблокуйте вид або почніть поза площиною. Escape — скасувати жест.</p>
       <div className="plot-navigation">
         <button type="button" className="plot-lock" aria-label="Блокування виду" aria-pressed={locked}
           title={locked ? 'Розблокувати навігацію графіка' : 'Заблокувати навігацію графіка'}

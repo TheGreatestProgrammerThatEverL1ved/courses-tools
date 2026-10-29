@@ -1,0 +1,273 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mountTouchNavigation } from '../../src/plot/touch-navigation.ts';
+import { createViewportGesture } from '../../src/plot/viewport-gesture.ts';
+import { createViewportLock } from '../../src/plot/viewport-lock.ts';
+import { createDocumentStore, createEmptyDocument } from '../../src/state/index.ts';
+
+const V = { xMin: 2, xMax: 14, yMin: -12, yMax: 4 };
+const N4 = { xMin: -1, xMax: 11, yMin: -16, yMax: 0 };
+// N4 rationals: normalized 1/6 and 13/12 round in Float64 before g.1.
+// Bound the resulting error to four ulps of the 16-unit span.
+function n4(actual: typeof V) {
+  for (const key of ['xMin', 'xMax', 'yMin', 'yMax'] as const)
+    assert.ok(Math.abs(actual[key] - N4[key]) <= 4 * Number.EPSILON * 16, `${key}: ${actual[key]}`);
+}
+class Surface extends EventTarget {
+  listeners = new Set<EventListenerOrEventListenerObject>();
+  saved: { type: string; listener: EventListenerOrEventListenerObject }[] = [];
+  override addEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: any) {
+    if (listener) { this.listeners.add(listener); this.saved.push({ type, listener }); }
+    super.addEventListener(type, listener, options);
+  }
+  override removeEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: any) {
+    if (listener) this.listeners.delete(listener);
+    super.removeEventListener(type, listener, options);
+  }
+}
+function harness(viewport = V) {
+  const win = new Surface(), doc = Object.assign(new Surface(), { defaultView: win, hidden: false });
+  const captures = new Set<number>(), pending = new Map<number, () => void>(), saved: (() => void)[] = [];
+  const rect = { left: 0, top: 0, width: 800, height: 600 };
+  let next = 0, captureAction = () => {}, fitAction = () => {}, releaseAction = () => {}, fits = 0, forbidden = 0;
+  const host = Object.assign(new Surface(), { ownerDocument: doc, dataset: {} as Record<string, string>, closest: () => null,
+    getBoundingClientRect: () => rect, hasPointerCapture: (id: number) => captures.has(id),
+    setPointerCapture(id: number) { captures.add(id); captureAction(); },
+    releasePointerCapture(id: number) { captures.delete(id); releaseAction(); },
+  });
+  const store = createDocumentStore({ ...createEmptyDocument(), viewport, expressionSource: 'x' });
+  for (const key of ['beginTransaction', 'updateTransaction', 'commitTransaction', 'cancelTransaction'] as const) {
+    const original = store[key];
+    (store as any)[key] = (...args: any[]) => { if (store.isNotifying()) forbidden++; return (original as any)(...args); };
+  }
+  const lock = createViewportLock(), deferred: (() => void)[] = [], messages: string[] = [];
+  const gestures = createViewportGesture(store, lock, () => { fits++; fitAction(); }, cb => deferred.push(cb));
+  const touch = mountTouchNavigation(host as unknown as HTMLDivElement, store, m => messages.push(m), lock, gestures, {
+    request(cb) { saved.push(cb); pending.set(++next, cb); return next; }, cancel(id) { pending.delete(id); },
+  });
+  function event(type: string, x = 100, y = 100, pointerId = 1, extra = {}, outside = false) {
+    const e = Object.assign(new Event(type, { cancelable: true }), {
+      pointerType: 'touch', pointerId, clientX: x, clientY: y, ...extra,
+    });
+    // Model capture phase on window then host bubbling for a new down.
+    if (type === 'pointerdown') { win.dispatchEvent(e); if (!outside) host.dispatchEvent(e); }
+    else (type === 'lostpointercapture' ? host : win).dispatchEvent(e);
+    return e;
+  }
+  function flush() { const batch = [...pending.values()]; pending.clear(); batch.forEach(cb => cb()); }
+  function drain() { deferred.splice(0).forEach(cb => cb()); }
+  function clean() {
+    touch.dispose(); gestures.dispose(); drain();
+    assert.equal(pending.size, 0); assert.equal(captures.size, 0); assert.equal(win.listeners.size, 0);
+    assert.equal(doc.listeners.size, 0); assert.equal(host.listeners.size, 0); assert.equal(forbidden, 0);
+  }
+  return { store, lock, gestures, touch, event, flush, drain, clean, pending, captures, saved, host, win, doc, rect, messages,
+    fits: () => fits, onCapture(fn: () => void) { captureAction = fn; }, onFit(fn: () => void) { fitAction = fn; },
+    onRelease(fn: () => void) { releaseAction = fn; } };
+}
+
+test('h.1 N4: delayed begin, one latest frame, final up before frame, Undo/Redo and current source', () => {
+  const h = harness(), start = h.store.getSnapshot();
+  h.event('pointerdown'); assert.strictEqual(h.store.getSnapshot(), start); assert.equal(h.captures.size, 1);
+  assert.equal(h.fits(), 0);
+  for (let i = 1; i <= 100; i++) h.event('pointermove', 100 + i, 100);
+  assert.equal(h.pending.size, 1); assert.strictEqual(h.store.getSnapshot(), start);
+  h.event('pointerup', 300, -50);
+  n4(h.store.getSnapshot().document.viewport);
+  assert.deepEqual(h.store.getSnapshot().history, { undoDepth: 1, redoDepth: 0, transactionActive: false });
+  assert.equal(h.fits(), 2); assert.equal(h.pending.size, 0); assert.equal(h.captures.size, 0);
+  h.store.undo(); assert.deepEqual(h.store.getSnapshot().document.viewport, V);
+  h.store.redo(); n4(h.store.getSnapshot().document.viewport);
+  const after = h.store.getSnapshot(); h.saved.forEach(cb => cb()); assert.strictEqual(h.store.getSnapshot(), after);
+  h.clean();
+});
+
+test('h.1: tap and changed-preview round trip preserve redo; unchanged frames never begin', () => {
+  const h = harness(); h.store.dispatch({ type: 'set-viewport', viewport: N4 }); h.store.undo();
+  const before = h.store.getSnapshot();
+  h.event('pointerdown'); h.event('pointermove'); h.flush(); h.event('pointerup');
+  assert.strictEqual(h.store.getSnapshot(), before); assert.equal(h.fits(), 0);
+  h.event('pointerdown'); h.event('pointermove', 300, -50); h.flush();
+  h.event('pointerup');
+  assert.deepEqual(h.store.getSnapshot().document.viewport, V);
+  assert.deepEqual(h.store.getSnapshot().history, before.history); h.clean();
+});
+
+test('h.1 N8: first invalid candidate leaves snapshot/revisions/redo intact; later failure rolls back with current source', () => {
+  for (const preview of [false, true]) {
+    const h = harness(); h.store.dispatch({ type: 'set-viewport', viewport: N4 }); h.store.undo();
+    const before = h.store.getSnapshot(); h.event('pointerdown');
+    if (preview) { h.event('pointermove', 300, -50); h.flush(); h.store.setExpressionSource('x+9'); }
+    h.event('pointermove', 1e308, 1e308); h.flush();
+    const after = h.store.getSnapshot(); assert.deepEqual(after.document.viewport, V);
+    assert.deepEqual(after.history, before.history); assert.match(h.messages.at(-1)!, /Не вдалося/);
+    if (preview) { assert.equal(after.document.expressionSource, 'x+9'); assert.ok(after.versions.viewportRevision > before.versions.viewportRevision); }
+    else { assert.strictEqual(after, before); assert.equal(h.fits(), 0); }
+    h.event('pointermove', 300, -50); h.flush(); h.event('pointerup', 300, -50);
+    assert.strictEqual(h.store.getSnapshot(), after); h.clean();
+  }
+  // Finite endpoints with an unrenderable px/unit ratio fail on down, before capture.
+  const h = harness({ ...V, xMin: 0, xMax: Number.MIN_VALUE }), s = h.store.getSnapshot();
+  h.event('pointerdown'); assert.strictEqual(h.store.getSnapshot(), s); assert.equal(h.captures.size, 0); h.clean();
+});
+
+test('h.1: capture failure/reentrant lock/dispose reserve before observers without store transaction or leaked listeners', () => {
+  for (const action of ['throw', 'lock', 'dispose', 'foreign']) {
+    const h = harness(), before = h.store.getSnapshot();
+    h.onCapture(() => {
+      if (action === 'throw') throw new Error('capture failure');
+      if (action === 'lock') h.lock.setLocked(true);
+      if (action === 'dispose') h.touch.dispose();
+      if (action === 'foreign') h.store.beginTransaction();
+    });
+    h.event('pointerdown'); assert.deepEqual(h.store.getSnapshot().document, before.document);
+    assert.equal(h.store.getSnapshot().versions.viewportRevision, 0); assert.equal(h.captures.size, 0);
+    if (action === 'throw' || action === 'dispose') assert.equal(h.win.listeners.size, 0);
+    h.event('pointerup'); if (action === 'foreign') h.store.cancelTransaction(); h.clean();
+  }
+});
+
+test('h.1: second/third touch outside cancel and drain in either up order; tail cannot start another gesture', () => {
+  for (const first of [1, 2]) {
+    const h = harness(); h.event('pointerdown'); h.event('pointermove', 300, -50); h.flush();
+    h.event('pointerdown', 400, 400, 2, {}, true);
+    assert.deepEqual(h.store.getSnapshot().document.viewport, V); assert.equal(h.captures.size, 0);
+    h.event('pointerup', 0, 0, first); h.event('pointermove', 500, 500, 3 - first); h.flush();
+    const before = h.store.getSnapshot(); h.event('pointerdown', 0, 0, 3); h.event('pointerup', 0, 0, 3 - first);
+    h.event('pointermove', 300, -50, 3); h.flush(); assert.strictEqual(h.store.getSnapshot(), before);
+    h.event('pointercancel', 0, 0, 3); assert.equal(h.win.listeners.size, 0);
+    h.event('pointerdown'); h.event('pointerup', 300, -50); n4(h.store.getSnapshot().document.viewport); h.clean();
+  }
+});
+
+test('h.1: every terminal path fences frames/capture, rolls back with current source and allows a fresh explicit contact', () => {
+  for (const reason of ['pointercancel', 'lostpointercapture', 'lock', 'Escape', 'blur', 'hidden', 'resize', 'left', 'top', 'width', 'scroll', 'dispose']) {
+    const h = harness(); h.event('pointerdown'); h.event('pointermove', 300, -50); h.flush();
+    h.store.setExpressionSource('x+2'); h.event('pointermove', 400, 200);
+    if (reason === 'lock') h.lock.setLocked(true);
+    else if (reason === 'Escape') h.event('keydown', 0, 0, 1, { key: 'Escape' });
+    else if (reason === 'hidden') { h.doc.hidden = true; h.doc.dispatchEvent(new Event('visibilitychange')); }
+    else if (reason === 'dispose') h.touch.dispose();
+    else if (['left', 'top', 'width', 'scroll'].includes(reason)) {
+      h.rect[reason === 'scroll' ? 'top' : reason as 'left' | 'top' | 'width']++;
+      if (reason === 'scroll') h.event('scroll'); else h.flush();
+    } else h.event(reason);
+    const after = h.store.getSnapshot(); assert.deepEqual(after.document.viewport, V, reason);
+    assert.equal(after.document.expressionSource, 'x+2'); assert.equal(after.history.undoDepth, 0);
+    assert.equal(after.history.transactionActive, false); assert.equal(h.pending.size, 0); assert.equal(h.captures.size, 0);
+    h.saved.forEach(cb => cb()); assert.strictEqual(h.store.getSnapshot(), after);
+    h.lock.setLocked(false); h.doc.hidden = false;
+    if (!['blur', 'hidden', 'dispose'].includes(reason)) h.event('pointerup');
+    if (reason !== 'dispose') { h.event('pointerdown'); h.event('pointerup', 300, -50); assert.equal(h.store.getSnapshot().history.undoDepth, 1, reason); }
+    h.clean();
+  }
+});
+
+test('h.1: fit cancellation before begin and update rechecks ownership/rect after observers', () => {
+  for (const stage of ['begin', 'update']) for (const action of ['lock', 'dispose', 'rect', 'foreign']) {
+    const h = harness(); h.event('pointerdown');
+    if (stage === 'update') { h.event('pointermove', 300, -50); h.flush(); }
+    h.onFit(() => {
+      if (action === 'lock') { h.lock.setLocked(true); h.lock.setLocked(false); }
+      if (action === 'dispose') h.touch.dispose();
+      if (action === 'rect') h.rect.left++;
+      if (action === 'foreign') { if (h.store.getSnapshot().history.transactionActive) h.store.cancelTransaction(); h.store.beginTransaction(); }
+    });
+    h.event('pointermove', 400, 200); h.flush();
+    assert.deepEqual(h.store.getSnapshot().document.viewport, V, `${stage}/${action}`);
+    assert.equal(h.store.getSnapshot().history.transactionActive, action === 'foreign');
+    if (action === 'foreign') h.store.cancelTransaction(); h.clean();
+  }
+});
+
+test('h.1: lock/dispose from begin/update notification defers rollback; stale callbacks cannot touch a foreign transaction', () => {
+  for (const stage of ['begin', 'update']) for (const action of ['lock', 'dispose']) {
+    const h = harness(); let fired = false;
+    const off = h.store.subscribe(s => {
+      if (!fired && s.history.transactionActive && (stage === 'begin' || s.versions.viewportRevision > 0)) {
+        fired = true; if (action === 'lock') h.lock.setLocked(true); else h.touch.dispose();
+      }
+    });
+    h.event('pointerdown'); h.event('pointermove', 300, -50); h.flush(); off();
+    assert.equal(h.captures.size, 0); h.drain(); assert.deepEqual(h.store.getSnapshot().document.viewport, V);
+    h.store.beginTransaction(); h.store.updateTransaction({ type: 'set-viewport', viewport: N4 }); const foreign = h.store.getSnapshot();
+    h.saved.forEach(cb => cb()); h.event('pointerup', 500, 500); h.clean();
+    assert.strictEqual(h.store.getSnapshot(), foreign); h.store.cancelTransaction();
+  }
+});
+
+test('h.1: replacement/external end and reuse of pointerId cannot revive saved frames or listeners', () => {
+  for (const action of ['replace', 'commit', 'cancel', 'reserved-foreign']) {
+    const h = harness(); h.event('pointerdown');
+    if (action !== 'reserved-foreign') { h.event('pointermove', 300, -50); h.flush(); h.event('pointermove', 400, 200); }
+    if (action === 'replace') h.store.replaceDocument({ ...createEmptyDocument(), viewport: V });
+    else if (action === 'commit') h.store.commitTransaction();
+    else if (action === 'cancel') h.store.cancelTransaction();
+    else h.store.beginTransaction();
+    const stale = h.win.saved.slice(); h.event('pointerup');
+    if (action === 'reserved-foreign') h.store.cancelTransaction();
+    h.event('pointerdown'); h.event('pointermove', 200, 200); const fresh = h.store.getSnapshot();
+    for (const { type, listener } of stale) {
+      const e = Object.assign(new Event(type), { pointerId: 1, pointerType: 'touch', clientX: 500, clientY: 500, key: 'Escape' });
+      if (typeof listener === 'function') listener(e); else listener.handleEvent(e);
+    }
+    h.saved.slice(0, -1).forEach(cb => cb()); assert.strictEqual(h.store.getSnapshot(), fresh);
+    h.event('pointerup', 300, -50); assert.equal(h.captures.size, 0); h.clean();
+  }
+});
+
+test('h.1: locked, pen, mouse and foreign transactions leave default/capture untouched; release cannot commit after lock', () => {
+  const h = harness(); h.lock.setLocked(true); const before = h.store.getSnapshot();
+  assert.equal(h.event('pointerdown').defaultPrevented, false);
+  h.lock.setLocked(false);
+  for (const pointerType of ['pen', 'mouse']) assert.equal(h.event('pointerdown', 100, 100, 1, { pointerType }).defaultPrevented, false);
+  h.store.beginTransaction(); assert.equal(h.event('pointerdown').defaultPrevented, false); h.store.cancelTransaction();
+  assert.deepEqual(h.store.getSnapshot().document, before.document); assert.equal(h.captures.size, 0);
+  h.event('pointerdown'); h.event('pointermove', 300, -50); h.flush();
+  h.onRelease(() => { h.lock.setLocked(true); h.lock.setLocked(false); }); h.event('pointerup', 300, -50);
+  assert.deepEqual(h.store.getSnapshot().document.viewport, V); assert.equal(h.store.getSnapshot().history.undoDepth, 0); h.clean();
+});
+
+test('h.1: reserved contact excludes mouse/wheel begin; source-only edits survive delayed begin, foreign bounds revoke it', () => {
+  for (const action of ['source', 'viewport', 'transaction']) {
+    const h = harness(); h.event('pointerdown');
+    assert.equal(h.gestures.begin(() => assert.fail('competing gesture must not acquire cleanup')), undefined);
+    if (action === 'source') h.store.setExpressionSource('x+7');
+    if (action === 'viewport') h.store.dispatch({ type: 'set-viewport', viewport: N4 });
+    if (action === 'transaction') { h.store.beginTransaction(); h.store.cancelTransaction(); }
+    const before = h.store.getSnapshot();
+    h.event('pointermove', 300, -50); h.event('pointerup', 300, -50);
+    if (action === 'source') {
+      n4(h.store.getSnapshot().document.viewport); assert.equal(h.store.getSnapshot().document.expressionSource, 'x+7');
+      h.store.undo(); assert.deepEqual(h.store.getSnapshot().document.viewport, V);
+      assert.equal(h.store.getSnapshot().document.expressionSource, 'x+7');
+    } else assert.strictEqual(h.store.getSnapshot(), before);
+    h.clean();
+  }
+});
+
+test('h.1: begin/update store observers changing rect cancel before commit, without any notification writes', () => {
+  for (const stage of ['begin', 'update']) {
+    const h = harness(); let changed = false;
+    const off = h.store.subscribe(s => {
+      if (!changed && s.history.transactionActive && (stage === 'begin' || s.versions.viewportRevision > 0)) {
+        changed = true; h.rect.left++;
+      }
+    });
+    h.event('pointerdown'); h.event('pointermove', 300, -50); h.flush(); off();
+    assert.deepEqual(h.store.getSnapshot().document.viewport, V);
+    assert.equal(h.store.getSnapshot().history.transactionActive, false);
+    assert.equal(h.store.getSnapshot().history.undoDepth, 0); assert.equal(h.captures.size, 0); h.clean();
+  }
+});
+
+test('h.1: rejected touch cannot clean up another controller\'s marker, capture or transaction', () => {
+  const h = harness(), mouse = h.gestures.begin(() => {})!;
+  h.host.dataset.panning = 'true'; h.captures.add(1);
+  const before = h.store.getSnapshot();
+  assert.equal(h.event('pointerdown', 100, 100, 2).defaultPrevented, false);
+  assert.equal(h.host.dataset.panning, 'true'); assert.equal(h.captures.has(1), true);
+  assert.strictEqual(h.store.getSnapshot(), before); assert.equal(h.gestures.owned(mouse), true);
+  assert.equal(h.win.listeners.size, 0); assert.equal(h.doc.listeners.size, 0);
+  h.gestures.cancel(mouse); h.captures.clear(); delete h.host.dataset.panning; h.clean();
+});

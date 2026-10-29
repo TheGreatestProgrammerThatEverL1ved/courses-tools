@@ -41,12 +41,15 @@ export function createViewportGesture(store: DocumentStore, lock: ViewportLock, 
   }
   function owned(token: ViewportGesture) {
     const r = active;
-    return !!r && r.token === token && !disposed && !lock.getSnapshot() && sameTransaction(r);
+    const s = store.getSnapshot();
+    return !!r && r.token === token && r.live && !disposed && !lock.getSnapshot()
+      && (r.opened ? sameTransaction(r) : !s.history.transactionActive
+        && s.versions.documentEpoch === token.epoch && s.versions.viewportRevision === r.startRevision);
   }
   const unsubscribe = store.subscribe(snapshot => {
     for (const r of [...retiring, ...(active ? [active] : [])]) {
       if (snapshot.versions.documentEpoch !== r.token.epoch || (r.opened && !snapshot.history.transactionActive)
-        || (!r.opened && snapshot.versions.viewportRevision !== r.startRevision)) {
+        || (!r.opened && (snapshot.history.transactionActive || snapshot.versions.viewportRevision !== r.startRevision))) {
         r.live = false;
         if (active === r) revoke(r);
       }
@@ -58,27 +61,42 @@ export function createViewportGesture(store: DocumentStore, lock: ViewportLock, 
     for (const r of retiring) r.cancelled = true;
     cancel();
   });
+  function reserve(cleanup: () => void): ViewportGesture | undefined {
+    const snapshot = store.getSnapshot();
+    if (disposed || active || retiring.size || lock.getSnapshot() || store.isNotifying() || snapshot.history.transactionActive) return;
+    const token = Object.freeze({ generation: ++generation, epoch: snapshot.versions.documentEpoch, viewport: snapshot.document.viewport });
+    const r: Reservation = { token, startRevision: snapshot.versions.viewportRevision, live: true, opened: false, cancelled: false, cleanup };
+    active = r;
+    return token;
+  }
+  function open(token: ViewportGesture, inputCurrent: () => boolean = () => true) {
+    const r = active;
+    if (!r || !owned(token) || store.isNotifying()) return false;
+    cancelFit();
+    if (!owned(token) || store.isNotifying() || !inputCurrent()) {
+      cancel(token); return false;
+    }
+    r.opened = true; // begin publishes synchronously.
+    try { store.beginTransaction(); }
+    catch (error) { r.live = false; cancel(token); throw error; }
+    return owned(token) && inputCurrent();
+  }
   return {
+    // Touch can own a contact/capture without publishing transaction status.
+    reserve,
     begin(cleanup: () => void): ViewportGesture | undefined {
-      const snapshot = store.getSnapshot();
-      if (disposed || active || retiring.size || lock.getSnapshot() || store.isNotifying() || snapshot.history.transactionActive) return;
-      const token = Object.freeze({ generation: ++generation, epoch: snapshot.versions.documentEpoch, viewport: snapshot.document.viewport });
-      const r: Reservation = { token, startRevision: snapshot.versions.viewportRevision, live: true, opened: false, cancelled: false, cleanup };
-      active = r; // Reserve before fit cancellation can synchronously notify.
-      cancelFit();
-      if (active !== r || disposed || lock.getSnapshot() || store.getSnapshot().versions.documentEpoch !== token.epoch
-        || store.getSnapshot().history.transactionActive || store.isNotifying()) {
-        cancel(token); return;
-      }
-      r.opened = true; // begin publishes synchronously.
-      try { store.beginTransaction(); }
-      catch (error) { r.live = false; cancel(token); throw error; }
-      if (!owned(token)) return;
-      return token;
+      const token = reserve(cleanup);
+      return token && open(token) ? token : undefined;
     },
     owned,
     preview(token: ViewportGesture, viewport: Viewport, inputCurrent: () => boolean = () => true): boolean {
       if (!owned(token) || store.isNotifying()) return false;
+      const r = active!;
+      if (!r.opened) {
+        const v = token.viewport;
+        if (v.xMin === viewport.xMin && v.xMax === viewport.xMax && v.yMin === viewport.yMin && v.yMax === viewport.yMax) return true;
+        if (!open(token, inputCurrent)) return false;
+      }
       // Explicitly cancel before the first update as well as before begin.
       cancelFit();
       if (!owned(token) || store.isNotifying() || !inputCurrent()) return false;

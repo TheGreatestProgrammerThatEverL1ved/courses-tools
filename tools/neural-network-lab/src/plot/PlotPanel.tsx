@@ -91,7 +91,6 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
       <div className="plot-board" ref={host} data-locked={locked} tabIndex={0} role="application" aria-label="Координатна площина графіка" aria-describedby={instructionsId}>
         <div className="plot-renderer" ref={boardHost} aria-hidden="true" />
       </div>
-      <p className="plot-wheel-hint">Коліщатко / Ctrl+коліщатко — масштаб. Один палець — рух, два — масштаб.</p>
       <PointLabelOverlay display={state} />
       <CurveLabelOverlay display={state} />
     </div>
@@ -105,6 +104,7 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
           zoom={direction => { session.current?.zoom(direction, extent()); }} home={() => { session.current?.home(); }}
           canFitPoint={!!session.current?.canFitPoint(extent())} fitPoint={() => { session.current?.fitPoint(extent()); }} />
       </div>
+      <p className="plot-wheel-hint">Коліщатко / Ctrl+коліщатко — масштаб. Один палець — рух, два — масштаб.</p>
       {panError && <p className="plot-pan-error" role="alert">{panError}</p>}
       <p role="status" className={curveFitState.status === 'pending' || curveFitState.status === 'failed' ? 'visually-hidden' : undefined}>
         {!state.visible && 'Графік приховано. '}{state.message}</p>

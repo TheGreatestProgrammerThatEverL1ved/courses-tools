@@ -1,3 +1,4 @@
+import { waitingPreview } from './plot-helpers.mjs';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -237,7 +238,7 @@ test('E2.9g.3: wheel input, native default and viewport ownership', { timeout: 1
     await nativeWheel(page, 0, -300);
     assert.equal(await page.evaluate(() => window.__fitTrace.read().sessions.find(s => !s.disposed).fit.state.status), 'cancelled');
     await page.waitForFunction(rev => window.__plot.store.getSnapshot().versions.viewportRevision > rev, before.versions.viewportRevision);
-    assert.equal(await page.locator('.plot-curve-label').count(), 0);
+    await waitingPreview(page, 'curve');
     await page.keyboard.press('Escape'); const cancelled = (await plotSnapshot(page)).snapshot;
     closeBounds(cancelled.document.viewport, before.document.viewport); assert.deepEqual(cancelled.history, before.history);
     await page.waitForFunction(() => window.__delayed.length > 0);

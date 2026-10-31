@@ -1,3 +1,4 @@
+import { pointInViewport } from './preview.ts';
 import { CurveLabelOverlay } from './CurveLabelOverlay.tsx';
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { DocumentStore } from '../state/index.ts';
@@ -17,6 +18,8 @@ import { CURVE_FIT_OPTIONS } from './curve-fit-ui.ts';
 import type { CurveFitState } from './curve-fit-command.ts';
 import { createViewportLock } from './viewport-lock.ts';
 
+const emptyGeometry = Object.freeze([]);
+
 export function PlotPanel({ store, transactionActive }: { store: DocumentStore; transactionActive: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const boardHost = useRef<HTMLDivElement>(null);
@@ -26,7 +29,15 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
   const locked = useSyncExternalStore(viewportLock.subscribe, viewportLock.getSnapshot);
   const [panError, setPanError] = useState('');
   const [curveFitState, setCurveFitState] = useState<CurveFitState>({ status: 'idle' });
-  const [state, setState] = useState<PlotDisplay>({ phase: 'empty', message: 'Введіть вираз у панелі «Функції».', style: defaultCurveStyle, pointStyle: defaultPointStyle, visible: store.getSnapshot().document.expressionVisible, pointLabel: store.getSnapshot().document.pointLabel, curveLabel: store.getSnapshot().document.curveLabel });
+  const [visual] = useState(() => {
+    let snapshot: PlotDisplay = { phase: 'empty', message: 'Введіть вираз у панелі «Функції».', style: defaultCurveStyle, pointStyle: defaultPointStyle, visible: store.getSnapshot().document.expressionVisible, pointLabel: store.getSnapshot().document.pointLabel, curveLabel: store.getSnapshot().document.curveLabel };
+    const listeners = new Set<() => void>();
+    return { getSnapshot: () => snapshot, subscribe: (listener: () => void) => {
+      listeners.add(listener); return () => { listeners.delete(listener); };
+    }, publish(next: PlotDisplay) { snapshot = next; for (const listener of listeners) listener(); } };
+  });
+  const state = useSyncExternalStore(visual.subscribe, visual.getSnapshot);
+  const rendererRef = useRef<ReturnType<typeof mountPlotBoard> | null>(null);
   function extent() {
     const rect = host.current?.getBoundingClientRect();
     return { width: Math.floor(rect?.width ?? 0), height: Math.floor(rect?.height ?? 0) };
@@ -35,9 +46,12 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
     // JSXGraph owns its host's ARIA attributes and removes described-by nodes
     // on disposal. Keep React's focus target/instructions outside that host.
     const renderer = mountPlotBoard(boardHost.current!);
+    rendererRef.current = renderer;
     const current = createPlotSession(store, createComputationScheduler(), next => {
-      renderer.render(next.point ?? next.curve?.segments ?? [], next.viewport, next.style, next.pointStyle, next.visible);
-      setState(next);
+      // Hard fences clear synchronously, before submit-rAF or React commit.
+      // Compatible preview and accepted swaps are drawn with their overlays below.
+      if (!next.point && !next.curve && !next.preview) renderer.render(emptyGeometry, next.viewport, next.style, next.pointStyle, next.visible);
+      visual.publish(next);
       // Clear only the presentation of an earlier operation when its plot is
       // cleared/hidden. Session owns intent validation and cancels pending work;
       // promise completions never write UI state or resurrect old messages.
@@ -58,9 +72,21 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
       current.resize(width, height);
     });
     observer.observe(host.current!);
-    return () => { unsubscribeFit(); observer.disconnect(); touch.dispose(); wheel.dispose(); keyboardPan.dispose(); pan.dispose(); current.dispose(); renderer.dispose(); session.current = null; };
-  }, [store, viewportLock]);
-  return <div className="plot-panel" data-phase={state.phase} data-visible={state.visible} aria-busy={state.phase === 'waiting'}>
+    return () => { unsubscribeFit(); observer.disconnect(); touch.dispose(); wheel.dispose(); keyboardPan.dispose(); pan.dispose(); current.dispose(); rendererRef.current = null; renderer.dispose(); session.current = null; };
+  }, [store, viewportLock, visual]);
+  useLayoutEffect(() => {
+    // useSyncExternalStore prevents tearing; identity additionally fences queued
+    // commits from a previous target/mount before they can touch the board.
+    if (visual.getSnapshot() !== state) return;
+    const preview = state.phase === 'waiting' ? state.preview : undefined;
+    const geometry = state.point ?? state.curve?.segments
+      ?? (preview?.kind === 'curve' ? preview.segments
+        : preview?.kind === 'point' && state.viewport && pointInViewport(preview.point, state.viewport) ? preview.point : emptyGeometry);
+    rendererRef.current?.render(geometry, state.viewport, state.style, state.pointStyle, state.visible);
+  }, [state, visual]);
+  return <div className="plot-panel" data-phase={state.phase} data-visible={state.visible}
+    data-geometry={state.preview ? 'preview' : state.point || state.curve ? 'accepted' : 'empty'}
+    data-preview-origin={state.preview?.origin.requestId} aria-busy={state.phase === 'waiting'}>
     <div className="plot-surface">
       <div className="plot-board" ref={host} data-locked={locked} tabIndex={0} role="application" aria-label="Координатна площина графіка" aria-describedby={instructionsId}>
         <div className="plot-renderer" ref={boardHost} aria-hidden="true" />

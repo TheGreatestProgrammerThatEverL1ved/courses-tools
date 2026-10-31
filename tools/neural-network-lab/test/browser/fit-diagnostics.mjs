@@ -79,11 +79,14 @@ ${readiness ? `    const current = target(), fit = curveFit.getTestDiagnostics()
     ${trace}?.before('accepted-publication-set', { key, publication: ${trace}.summary(publication),
       previous: ${trace}.summary(acceptedCurve?.publication) });
 `);
-      source = replace(source, '    acceptedCurve = undefined;', `
+      source = replace(source, '    acceptedCurve = undefined;\n    if (frame !== undefined)', `
     ${trace}?.before('accepted-publication-clear', { reason: 'refresh', current, previous: ${trace}.summary(acceptedCurve?.publication) });
 `);
-      source = replace(source, '      acceptedPoint = undefined; acceptedCurve = undefined;', `
+      source = replace(source, '      revoke();\n      scheduler.restart();', `
       ${trace}?.before('accepted-publication-clear', { reason: 'retry', previous: ${trace}.summary(acceptedCurve?.publication) });
+`);
+      source = replace(source, '    if (fenceAcceptance) ++acceptanceGeneration;', `
+    ${trace}?.before('accepted-publication-clear', { reason: 'revoke', fenceAcceptance, previous: ${trace}.summary(acceptedCurve?.publication) });
 `);
       source = replace(source, '      const generation = ++refreshGeneration;', `
       ${trace}?.before('session-retry');

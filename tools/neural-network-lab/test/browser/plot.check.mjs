@@ -1,3 +1,4 @@
+import { waitingPreview } from './plot-helpers.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir } from 'node:fs/promises';
@@ -782,8 +783,7 @@ test('E2.7c: продуктовий renderer, числові координат�
       assert.deepEqual(now.snapshot.versions, { ...before.snapshot.versions, viewportRevision: before.snapshot.versions.viewportRevision + 1 });
       assert.equal(now.snapshot.history.undoDepth, before.snapshot.history.undoDepth + 1);
       assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'waiting');
-      assert.equal(now.stats.curves.length + now.stats.points.length, 0);
-      assert.equal(await page.locator('.plot-point-label, .plot-curve-label').count(), 0);
+      await waitingPreview(page, kind);
       await page.evaluate(() => { window.__hold = false; window.__delayed.splice(0).forEach(deliver => deliver()); });
       await finish(page); now = await plotSnapshot(page);
       const pub = await publication(page);
@@ -1001,8 +1001,7 @@ test('E2.7c: продуктовий renderer, числові координат�
       assert.deepEqual(now.snapshot.versions, { ...before.snapshot.versions, viewportRevision: before.snapshot.versions.viewportRevision + 5 });
       assert.equal(now.snapshot.history.undoDepth, before.snapshot.history.undoDepth + 5);
       assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'waiting');
-      assert.equal(now.stats.curves.length + now.stats.points.length, 0);
-      assert.equal(await page.locator('.plot-curve-label, .plot-point-label').count(), 0);
+      await waitingPreview(page, kind);
       await page.evaluate(() => { window.__hold = false; window.__delayed.splice(0).forEach(deliver => deliver()); });
       await finish(page); now = await plotSnapshot(page);
       const pub = await publication(page);

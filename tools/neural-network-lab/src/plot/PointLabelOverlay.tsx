@@ -2,12 +2,13 @@ import type { PlotDisplay } from './session.ts';
 import { pointLabelScreenPosition } from './point-label-position.ts';
 
 export function PointLabelOverlay({ display }: { display: PlotDisplay }) {
-  const { point, viewport: v, pointLabel: label, pointStyle, visible } = display;
+  const { viewport: v, pointLabel: label, pointStyle, visible } = display;
+  const point = display.point ?? (display.phase === 'waiting' && display.preview?.kind === 'point' ? display.preview.point : undefined);
   if (!visible || !label.visible || !label.text || !point || !v) return null;
   const [x, y] = point.coordinates;
   if (x < v.xMin || x > v.xMax || y < v.yMin || y > v.yMax) return null;
   // Linear axes, keepAspect=false, no navigation: same transform as JSXGraph
-  // 1.13.3 Coords.usr2screen. Use only the accepted point AND its viewport.
+  // 1.13.3 Coords.usr2screen. Accepted or compatible preview numbers and their visual target viewport.
   const [sx, sy] = pointLabelScreenPosition(point.coordinates, v);
   const gap = pointStyle.size + 8;
   const right = sx > v.width / 2, above = sy > v.height / 2;

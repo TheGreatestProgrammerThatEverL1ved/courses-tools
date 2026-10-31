@@ -278,3 +278,51 @@ export async function createPlotHarness(t, name, fixturePlugins = []) {
   }
   return { artifacts, browser, evidence, open, origin, productOrigin };
 }
+
+// Presentation assertions for viewport-only waiting. Acceptance assertions above
+// remain unchanged and must never be used to promote this preview to current.
+export async function waitingPreview(page, kind, origin) {
+  await page.locator('.plot-panel[data-phase="waiting"][data-geometry="preview"]').waitFor();
+  origin ??= await publication(page);
+  assert.equal(await page.locator('.plot-panel').getAttribute('data-preview-origin'), origin.requestId);
+  assert.equal(await page.locator('.plot-panel').getAttribute('aria-busy'), 'true');
+  assert.match(await page.locator('.plot-notice [role="status"]').textContent(), /попередню геометрію/);
+  const { stats, snapshot } = await plotSnapshot(page), v = { ...snapshot.document.viewport, width: stats.width, height: stats.height };
+  closeBounds({ xMin: stats.box[0], yMax: stats.box[1], xMax: stats.box[2], yMin: stats.box[3] }, v);
+  const old = origin.geometry.curves[0].result.value;
+  if (kind === 'point') {
+    renderedPoint(stats, { curves: [{ result: { ok: true, value: old } }], viewport: v }, old.coordinates, true);
+    const label = await page.locator('.plot-point-label').textContent(); await pointLabelGeometry(page, label);
+  } else {
+    const expected = [];
+    for (const segment of old.segments) {
+      let part;
+      for (let i = 1; i < segment.length; i++) {
+        const a = segment[i - 1], b = segment[i]; let lo = 0, hi = 1;
+        // Independent parametric slab oracle; production uses endpoint half-planes.
+        for (const [axis, min, max] of [[0, v.xMin, v.xMax], [1, v.yMin, v.yMax]]) {
+          const d = b[axis] - a[axis];
+          if (!d) { if (a[axis] < min || a[axis] > max) hi = -1; }
+          else { const u = (min - a[axis]) / d, w = (max - a[axis]) / d;
+            lo = Math.max(lo, Math.min(u, w)); hi = Math.min(hi, Math.max(u, w)); }
+        }
+        if (hi <= lo) { part = undefined; continue; }
+        const p = a.map((n, j) => n + (b[j] - n) * lo), q = a.map((n, j) => n + (b[j] - n) * hi);
+        if (p[0] >= q[0]) { part = undefined; continue; }
+        if (part && part.at(-1).every((n, j) => Math.abs(n - p[j]) < 1e-10)) part.push(q);
+        else { part = [p, q]; expected.push(part); }
+      }
+    }
+    assert.equal(stats.curves.length, expected.length); assert.ok(expected.length > 0);
+    for (const [i, c] of stats.curves.entries()) {
+      assert.equal(c.visible, 'visible'); assert.ok(c.opacity > 0); assert.equal(c.x.length, expected[i].length);
+      for (let j = 0; j < c.x.length; j++) for (let axis = 0; axis < 2; axis++)
+        assert.ok(Math.abs((axis ? c.y[j] : c.x[j]) - expected[i][j][axis]) < 1e-10);
+    }
+    const segments = stats.curves.map(c => c.x.map((x, i) => [x, c.y[i]]));
+    const label = await page.locator('.plot-curve-label').textContent();
+    await curveLabelGeometry(page, label, { geometry: { viewport: v, curves: [{ result: { value: { segments } } }] } }, true);
+  }
+  assert.deepEqual(stats.plotting, []);
+  return { stats, origin, viewport: v };
+}

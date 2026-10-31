@@ -16,8 +16,8 @@ export interface NumericBoard<T = unknown> {
   setBoundingBox(box: [number, number, number, number], keepAspect: boolean): unknown;
 }
 
-/** Only trusted, accepted numerical geometry crosses this boundary. Copies
- * isolate frozen Worker publications from JSXGraph's mutable data arrays. */
+/** Only trusted numerical geometry (accepted or a clipped visual preview)
+ * crosses this boundary. Copies isolate immutable data from JSXGraph arrays. */
 export function numericSegments(segments: readonly (readonly Point[])[]): [number[], number[]][] {
   return segments.map(segment => {
     if (segment.length < 2 || segment.some(([x, y], i) => !Number.isFinite(x) || !Number.isFinite(y)

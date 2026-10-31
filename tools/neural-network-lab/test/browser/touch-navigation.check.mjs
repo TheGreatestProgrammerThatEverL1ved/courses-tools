@@ -1,3 +1,4 @@
+import { waitingPreview } from './plot-helpers.mjs';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -269,7 +270,7 @@ test('E2.9h.1/h.2: Chromium CDP touch pan/pinch/capture, cancellation and native
     await touch('touchStart', [point(p)]); assert.deepEqual((await plotSnapshot(page)).snapshot, before);
     await touch('touchMove', [point(p, 20, -10)]);
     assert.equal(await page.evaluate(() => window.__fitTrace.read().sessions.find(s => !s.disposed).fit.state.status), 'cancelled');
-    assert.equal(await page.locator('.plot-curve-label').count(), 0);
+    await waitingPreview(page, 'curve');
     await touch('touchCancel'); const cancelled = (await plotSnapshot(page)).snapshot;
     closeBounds(cancelled.document.viewport, before.document.viewport); assert.deepEqual(cancelled.history, before.history);
     await page.waitForFunction(() => window.__delayed.length > 0);
@@ -281,7 +282,7 @@ test('E2.9h.1/h.2: Chromium CDP touch pan/pinch/capture, cancellation and native
     assert.deepEqual((await plotSnapshot(page)).snapshot, cancelled);
     await load(page, 'point'); const p2 = await position(page); await page.evaluate(() => { window.__hold = true; });
     await touch('touchStart', [point(p2)]); await touch('touchMove', [point(p2, 20, -10)]);
-    assert.equal(await page.locator('.plot-point-label').count(), 0); await touch('touchEnd');
+    await waitingPreview(page, 'point'); await touch('touchEnd');
     await page.waitForFunction(() => window.__delayed.length > 0);
     await page.evaluate(() => { window.__hold = false; const old = window.__delayed.splice(0); old.forEach(cb => cb()); old.forEach(cb => cb()); });
     await currentPlot(page, 'point', 'held touch point accepted'); await labels(page, 'point');
@@ -500,7 +501,7 @@ test('E2.9h.1/h.2: Chromium CDP touch pan/pinch/capture, cancellation and native
       await page.evaluate(() => { window.__hold = true; });
       const b1 = { ...b, x: b.x + 35 }; await touch('touchMove', [a, b1]);
       if (kind === 'curve') assert.equal(await page.evaluate(() => window.__fitTrace.read().sessions.find(s => !s.disposed).fit.state.status), 'cancelled');
-      assert.equal(await page.locator('.plot-point-label, .plot-curve-label').count(), 0);
+      await waitingPreview(page, kind);
       const downs = (await touchTrace(page)).filter(e => e.type === 'pointerdown').slice(-2);
       const next = await lift(page, touch, b1, a, downs[1].id, downs[0].id);
       if (kind === 'curve') await touch('touchCancel'); else await touch('touchEnd');

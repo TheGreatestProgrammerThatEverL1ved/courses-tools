@@ -1,3 +1,5 @@
+import { projectPreview } from './preview.ts';
+import type { PlotPreview } from './preview.ts';
 import { sameCurveLabel } from './curve-label.ts';
 import type { CurveLabel } from './curve-label.ts';
 import type { DocumentStore } from '../state/index.ts';
@@ -30,6 +32,7 @@ export interface PlotDisplay {
   message: string;
   viewport?: PlotViewport;
   curve?: SampledCurve;
+  preview?: PlotPreview;
   point?: NumericPoint;
 }
 type Scheduler = ReturnType<typeof createComputationScheduler>;
@@ -44,6 +47,8 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   let width = 0, height = 0, wanted = '', frame: number | undefined, disposed = false;
   let refreshGeneration = 0;
   let lastDisplay: PlotDisplay | undefined;
+  let previewBase: { compatibility: string; geometry: PlotPreview } | undefined;
+  let acceptanceGeneration = 0, submittedKey = '';
   let acceptedPoint: { key: string; publication: ComputationPublication; point: NumericPoint } | undefined;
   let acceptedCurve: { key: string; publication: ComputationPublication } | undefined;
   const curveFit = createCurveFitCommand(store, currentCurve, fitOptions?.createFitScheduler);
@@ -61,17 +66,31 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     const { document, versions } = store.getSnapshot();
     const viewport = { ...document.viewport, width, height };
     const source = document.expressionSource;
-    return { source, versions, viewport, key: JSON.stringify([source, versions, viewport]) };
+    return { source, versions, viewport, key: JSON.stringify([source, versions, viewport]),
+      compatibility: JSON.stringify([source, versions.documentEpoch, versions.mathRevision, versions.inputRevision, width, height]) };
   };
-  function accept(publication: ComputationPublication, key: string) {
-    if (disposed || target().key !== key) return;
+  function revoke(fenceAcceptance = true) {
+    if (fenceAcceptance) ++acceptanceGeneration;
+    previewBase = undefined;
+    acceptedPoint = undefined;
+    acceptedCurve = undefined;
+  }
+  function accept(publication: ComputationPublication, key: string, generation: number) {
+    const computation = scheduler.getSnapshot();
+    if (disposed || generation !== acceptanceGeneration || target().key !== key
+      || computation.phase !== 'current' || computation.publication !== publication) return;
     const current = target(), geometry = publication.geometry;
     const curve = geometry?.curves[0];
-    if (!publication.result.ok) { show({ phase: 'error', message: publication.result.diagnostic.message, viewport: current.viewport }); return; }
+    if (!publication.result.ok) { revoke(); show({ phase: 'error', message: publication.result.diagnostic.message, viewport: current.viewport }); return; }
     if (!curve || curve.id !== EDITOR_CURVE_ID || curve.source !== current.source
       || JSON.stringify(geometry!.viewport) !== JSON.stringify(current.viewport)) return;
-    if (!curve.result.ok) { show({ phase: 'error', message: curve.result.diagnostic.message, viewport: current.viewport }); return; }
+    if (!curve.result.ok) { revoke(); show({ phase: 'error', message: curve.result.diagnostic.message, viewport: current.viewport }); return; }
     const value = curve.result.value;
+    const origin = Object.freeze({ key, source: current.source, viewport: current.viewport,
+      requestId: publication.metadata.requestId, sessionId: publication.sessionId });
+    previewBase = { compatibility: current.compatibility, geometry: Object.freeze('kind' in value
+      ? { kind: 'point', point: value, origin } : { kind: 'curve', segments: value.segments,
+        gaps: value.gaps, diagnostics: value.diagnostics, partial: value.status !== 'sampled', origin }) };
     if ('kind' in value) {
       acceptedPoint = { key, publication, point: value };
       const [x, y] = value.coordinates, v = current.viewport;
@@ -93,11 +112,13 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     if (disposed) return;
     const current = target();
     if (!current.source.trim() || !isViewport(current.viewport)) return;
+    const generation = acceptanceGeneration;
+    submittedKey = current.key;
     const ticket = scheduler.submit({ rows: [], plot: { curves: [{ id: EDITOR_CURVE_ID, source: current.source }], viewport: current.viewport } }, current.versions);
     void ticket.completion.then(result => {
-      if (result.status === 'current') accept(result.publication, current.key);
-      else if (result.status === 'error' && !disposed && target().key === current.key)
-        show({ phase: 'error', message: 'Не вдалося виконати фонові обчислення. Повторіть спробу.', viewport: current.viewport });
+      if (result.status === 'current') accept(result.publication, current.key, generation);
+      // Transport failures are handled synchronously by the scheduler observer.
+      // An old failed ticket must not revoke a subsequent same-target retry.
     });
   }
   function refresh() {
@@ -119,6 +140,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     const generation = ++refreshGeneration;
     const live = () => !disposed && generation === refreshGeneration;
     wanted = current.key;
+    if (previewBase?.compatibility !== current.compatibility || !current.source.trim() || !isViewport(current.viewport)) revoke();
     acceptedPoint = undefined;
     acceptedCurve = undefined;
     if (frame !== undefined) clock.cancel(frame);
@@ -130,7 +152,10 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       scheduler.cancel();
       if (live()) show({ phase: 'error', message: width && height ? 'Область графіка або розмір панелі поза допустимими межами.' : 'Очікування розміру панелі.' });
     } else {
-      show({ phase: 'waiting', message: 'Обчислення графіка…', viewport: current.viewport });
+      const preview = previewBase ? projectPreview(previewBase.geometry, current.viewport) : undefined;
+      show({ phase: 'waiting', message: preview ? 'Обчислення графіка… Показано попередню геометрію в поточному виді; нові ділянки ще не побудовано.'
+        + (preview.kind === 'curve' && preview.partial ? ' Попередню криву побудовано частково: неуточнені ділянки або вичерпано бюджет.' : '')
+        : 'Обчислення графіка…', viewport: current.viewport, ...(preview ? { preview } : {}) });
       if (live()) frame = clock.request(submit);
     }
   }
@@ -147,7 +172,29 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
         viewport: { ...snapshot.document.viewport }, extent: { width, height },
         interval: { xMin: current.viewport.xMin, xMax: current.viewport.xMax } } };
   }
-  const unsubscribeScheduler = scheduler.subscribe(curveFit.revalidate);
+  const unsubscribeScheduler = scheduler.subscribe(() => {
+    const previous = refreshGeneration;
+    curveFit.revalidate();
+    if (disposed || previous !== refreshGeneration) return;
+    const state = scheduler.getSnapshot();
+    const current = target();
+    const lifecycle = state.phase === 'idle' || state.phase === 'cancelled'
+      || (state.phase === 'waiting' && !!state.recovery);
+    const failure = state.phase === 'error' && submittedKey === current.key && (!state.metadata || Object.entries(current.versions)
+      .every(([key, value]) => state.metadata![key as keyof typeof current.versions] === value));
+    if (!lifecycle && state.phase !== 'error') return;
+    revoke(state.phase !== 'waiting');
+    if (state.phase === 'idle' || state.phase === 'cancelled') {
+      submittedKey = '';
+      if (frame !== undefined) clock.cancel(frame);
+      frame = undefined;
+    }
+    // A lifecycle transition must fence even a settled promise whose continuation
+    // has not run. No scheduler.previous resurrection or automatic UI resubmit.
+    if (current.source.trim() && isViewport(current.viewport)) show({ phase: failure ? 'error' : 'waiting',
+      message: failure ? 'Не вдалося виконати фонові обчислення. Повторіть спробу.'
+        : state.phase === 'waiting' ? 'Відновлення фонових обчислень…' : 'Обчислення графіка…', viewport: current.viewport });
+  });
   const unsubscribe = store.subscribe(refresh);
   refresh();
   function currentPoint(extent: Readonly<{ width: number; height: number }>) {
@@ -194,11 +241,11 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       const generation = ++refreshGeneration;
       curveFit.restart();
       if (disposed || generation !== refreshGeneration) return;
-      acceptedPoint = undefined; acceptedCurve = undefined;
+      revoke();
       scheduler.restart();
       if (disposed || generation !== refreshGeneration) return;
       wanted = ''; refresh();
     },
-    dispose() { if (disposed) return; disposed = true; viewportGestures.dispose(); unsubscribeLock(); curveFit.dispose(); if (frame !== undefined) clock.cancel(frame); unsubscribe(); unsubscribeScheduler(); scheduler.dispose(); },
+    dispose() { if (disposed) return; disposed = true; revoke(); viewportGestures.dispose(); unsubscribeLock(); curveFit.dispose(); if (frame !== undefined) clock.cancel(frame); unsubscribe(); unsubscribeScheduler(); scheduler.dispose(); },
   };
 }

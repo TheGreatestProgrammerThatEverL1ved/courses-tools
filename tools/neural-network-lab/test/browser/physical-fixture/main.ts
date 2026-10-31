@@ -1,19 +1,21 @@
-// Reuse the accepted App/store/renderer fixture, including its actual Worker.
+// Test-only comprehensive session around the real App/store/Worker/renderer.
 import '../plot-fixture/main.tsx';
 import { boundedRecorder, observeInput } from './recorder.ts';
+import { recordingPolicy } from './policy.ts';
 
 const field = (id: string) => document.getElementById(id) as HTMLInputElement;
-field('system').value = navigator.userAgent;
 const button = (id: string) => document.getElementById(id) as HTMLButtonElement;
 const status = (message: string) => { document.getElementById('record-status')!.textContent = message; };
+field('system').value = navigator.userAgent;
+field('duration').value = String(recordingPolicy.defaultDurationMs);
 const rectOf = (el: Element | null) => {
   const r = el?.getBoundingClientRect();
   return r && { left: r.left, top: r.top, width: r.width, height: r.height };
 };
 function state() {
-  const s = window.__plot.store.getSnapshot(), board = document.querySelector('.plot-board');
+  const s = window.__plot.store.getSnapshot();
   return { at: performance.now(), viewport: s.document.viewport, history: s.history, versions: s.versions,
-    source: s.document.expressionSource, rect: rectOf(board),
+    source: s.document.expressionSource, rect: rectOf(document.querySelector('.plot-board')),
     locked: document.querySelector('.plot-lock')?.getAttribute('aria-pressed'),
     phase: (document.querySelector('.plot-panel') as HTMLElement | null)?.dataset.phase,
     scroll: [scrollX, scrollY], dpr: devicePixelRatio,
@@ -29,36 +31,96 @@ function geometry() {
       text: el.textContent, rect: rectOf(el), surface: rectOf(el.closest('.plot-surface')),
       visible: getComputedStyle(el).visibility })) };
 }
-const metadata = () => Object.fromEntries(['performer', 'device', 'system', 'zoom', 'scenario'].map(id => [id, field(id).value.trim()]));
+const metadata = () => Object.fromEntries(['performer', 'device', 'system', 'zoom', 'scenario'].map(id =>
+  [id, field(id).value.trim() || (id === 'zoom' ? 'не вказано' : '')]));
+const coverage = () => [...document.querySelectorAll<HTMLInputElement>('[name="coverage"]:checked')].map(el => el.value);
 type InputRecord = Record<string, unknown>;
 let session: ReturnType<typeof begin> | undefined;
 let detach: (() => void) | undefined;
 let sealed: Record<string, unknown> | undefined;
-function begin() {
-  return { schema: 'nnlab-physical-v1', build: document.querySelector('meta[name="physical-build"]')?.getAttribute('content'),
+let saved = false, preparing = false, saving = false;
+const contacts = new Set<number>();
+function begin(durationMs: number) {
+  return { schema: 'nnlab-physical-v1', protocol: 'comprehensive-v1',
+    build: document.querySelector('meta[name="physical-build"]')?.getAttribute('content'),
     started: new Date().toISOString(), metadata: metadata(),
+    limits: { durationMs, maxEvents: recordingPolicy.maxEvents, maxStates: recordingPolicy.maxStates },
     environment: { ua: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints,
       screen: { width: screen.width, height: screen.height }, window: [innerWidth, innerHeight] },
-    initial: state(), initialGeometry: geometry(), events: boundedRecorder<InputRecord>(), states: boundedRecorder<ReturnType<typeof state>>() };
+    initial: state(), initialGeometry: geometry(), setups: [] as InputRecord[],
+    events: boundedRecorder<InputRecord>(recordingPolicy.maxEvents), states: boundedRecorder<ReturnType<typeof state>>(recordingPolicy.maxStates) };
+}
+function syncButtons() {
+  const active = window.__plot.store.getSnapshot().history.transactionActive;
+  button('start').disabled = preparing || !!detach || (!!sealed && !saved) || saving;
+  button('stop').disabled = !detach;
+  button('save').disabled = !sealed || saving;
+  button('download').disabled = !sealed || saving;
+  for (const id of ['point', 'curve']) button(id).disabled = active || preparing || (!!sealed && !saved);
+  (document.getElementById('session-settings') as HTMLFieldSetElement).disabled = !!detach || preparing;
 }
 function stop(reason: string) {
   if (!session || !detach) return;
+  const incomplete = window.__plot.store.getSnapshot().history.transactionActive || contacts.size > 0;
   detach(); detach = undefined;
   sealed = { ...session, events: session.events.entries, states: session.states.entries,
     dropped: { events: session.events.dropped, states: session.states.dropped },
-    final: state(), finalGeometry: geometry(), stopped: new Date().toISOString(), reason };
-  button('start').disabled = false; button('stop').disabled = true; button('save').disabled = false;
-  for (const id of ['point', 'curve']) button(id).disabled = false;
-  status(`Запис зупинено: ${session.events.entries.length} подій; пропущено ${session.events.dropped + session.states.dropped}. Додайте спостереження й збережіть.`);
+    final: state(), finalGeometry: geometry(), stopped: new Date().toISOString(),
+    reason: reason + (incomplete ? '; active-gesture; incomplete' : '') };
+  saved = false;
+  contacts.clear();
+  syncButtons();
+  (document.getElementById('observations') as HTMLDetailsElement).open = true;
+  document.getElementById('progress')!.textContent = 'Запис завершено';
+  const partial = incomplete || session.events.dropped + session.states.dropped > 0;
+  status((partial ? 'Запис частковий. ' : 'Запис завершено. ') + 'Додайте спостереження та збережіть один файл сеансу.');
 }
-button('start').onclick = () => {
-  if (Object.values(metadata()).some(value => !value)) { status('Заповніть усі п’ять полів сеансу.'); return; }
+function preset(kind: string) {
+  const store = window.__plot.store, s = store.getSnapshot();
+  if (s.history.transactionActive || contacts.size) { status('Завершіть поточний жест перед зміною прикладу.'); return; }
+  const before = state();
+  store.replaceDocument({ ...s.document, expressionSource: kind === 'point' ? '(8,-4)' : 'x-12',
+    viewport: { xMin: 2, xMax: 14, yMin: -12, yMax: 4 },
+    pointLabel: { text: 'Фізична точка', visible: true }, curveLabel: { text: 'Фізична крива', visible: true } });
+  if (detach) session!.setups.push({ kind, at: performance.now(), before, after: state() });
+  status('Приклад змінено; дочекайтеся графіка й продовжуйте той самий сеанс.');
+}
+async function ready() {
+  await new Promise<void>((resolve, reject) => {
+    const observer = new MutationObserver(check);
+    const timeout = window.setTimeout(() => { observer.disconnect(); reject(new Error('Графік ще не готовий. Спробуйте почати після його появи.')); }, 10000);
+    function check() {
+      const s = state(), g = geometry(), v = s.viewport;
+      if (s.phase !== 'ready' || !s.rect || g.width !== Math.floor(s.rect.width) || g.height !== Math.floor(s.rect.height)) return;
+      const box = [v.xMin, v.yMax, v.xMax, v.yMin];
+      if (!g.box?.every((x: number, i: number) => Math.abs(x - box[i]) <= 1e-10 * Math.max(1, Math.abs(box[i])))) return;
+      if (s.source === '(8,-4)' && g.points.length !== 1 || s.source === 'x-12' && !g.curves.length) return;
+      observer.disconnect(); clearTimeout(timeout); resolve();
+    }
+    observer.observe(document.getElementById('root')!, { subtree: true, childList: true, attributes: true });
+    check();
+  });
+}
+button('start').onclick = async () => {
+  if (preparing || detach || sealed && !saved) return;
+  if (!field('performer').value.trim() || !field('device').value.trim()) { status('Вкажіть виконавця та пристрій.'); return; }
   if (window.__plot.store.getSnapshot().history.transactionActive) { status('Спершу завершіть поточний жест.'); return; }
-  session = begin(); const current = session; sealed = undefined;
-  button('start').disabled = true; button('save').disabled = true; button('stop').disabled = false;
-  for (const id of ['point', 'curve']) button(id).disabled = true;
-  // A microtask can run between native event listeners, before the host's
-  // preventDefault. Read final flags in the next task, with one bounded queue.
+  const durationMs = Number(field('duration').value);
+  if (!recordingPolicy.durationsMs.includes(durationMs)) return;
+  if (!window.__plot.store.getSnapshot().document.expressionSource) preset('point');
+  preparing = true; syncButtons();
+  status('Готуємо графік до запису…');
+  (document.getElementById('preparation') as HTMLDetailsElement).open = false;
+  try { await ready(); } catch (error) { preparing = false; syncButtons(); status(String(error)); return; }
+  preparing = false;
+  if (sealed) {
+    field('notes').value = '';
+    for (const el of document.querySelectorAll<HTMLInputElement>('[name="coverage"]')) el.checked = false;
+  }
+  (document.getElementById('observations') as HTMLDetailsElement).open = false;
+  session = begin(durationMs); const current = session; sealed = undefined; saved = false;
+  contacts.clear();
+  // Flags are finalized in the next task: a microtask can precede native host listeners.
   let task: number | undefined;
   const pending: (() => void)[] = [];
   const finalize = () => {
@@ -67,63 +129,91 @@ button('start').onclick = () => {
     for (const finish of pending.splice(0)) finish();
   };
   const unlisten = observeInput(window, (event, prevented) => {
-    if (performance.now() - current.initial.at > 120000) { stop('time-limit; incomplete'); return; }
-    // Ignore idle mouse hovers; retain actual mouse drag and all touch moves.
-    if (event instanceof PointerEvent && event.type === 'pointermove' && event.pointerType !== 'touch' && !event.buttons) return;
-    const before = state(), path = event.composedPath().filter((el): el is Element => el instanceof Element);
+    if (performance.now() - current.initial.at >= durationMs) { stop('time-limit'); return; }
+    if (event.type === 'blur' && event.target === window || event.type === 'visibilitychange' && document.hidden) contacts.clear();
+    if (event instanceof PointerEvent) {
+      if (event.type === 'pointerdown') contacts.add(event.pointerId);
+      if (event.type === 'pointerup' || event.type === 'pointercancel') contacts.delete(event.pointerId);
+      if (event.type === 'pointermove' && event.pointerType !== 'touch' && !event.buttons) return;
+    }
+    const path = event.composedPath().filter((el): el is Element => el instanceof Element);
+    if (event.type === 'mouseenter' || event.type === 'mouseleave') {
+      if (!(event.target instanceof Element) || !event.target.classList.contains('plot-board')) return;
+    }
+    if (event instanceof KeyboardEvent && !event.ctrlKey && !event.altKey && !event.metaKey
+      && !['Enter', 'Escape', 'Tab', ' ', 'Control', 'Shift', 'Alt', 'Meta', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    const control = path.find(el => el.matches('button, input, select, textarea, math-field, a, [contenteditable]'));
     const record: InputRecord = { type: event.type, at: performance.now(), timestamp: event.timeStamp,
       trusted: event.isTrusted, cancelable: event.cancelable, target: path[0]?.tagName,
-      path: path.slice(0, 7).map(el => `${el.tagName}.${el.classList.value}`.slice(0, 160)),
-      overBoard: path.some(el => el.classList.contains('plot-board')), before };
+      path: path.slice(0, 7).map(el => (el.tagName + '.' + el.classList.value).slice(0, 160)),
+      control: control && { tag: control.tagName, id: control.id,
+        label: (control.getAttribute('aria-label') || control.getAttribute('title') || (control.tagName === 'BUTTON' ? control.textContent : '') || '').slice(0, 120) },
+      overBoard: path.some(el => el.classList.contains('plot-board')), before: state() };
     if (event instanceof WheelEvent) {
-      const mode = event.deltaMode; // Read mode before deltas, matching the contract.
+      const mode = event.deltaMode;
       Object.assign(record, { mode, dx: event.deltaX, dy: event.deltaY, dz: event.deltaZ });
     }
-    if (event instanceof MouseEvent) Object.assign(record, { x: event.clientX, y: event.clientY,
-      ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey, shift: event.shiftKey, buttons: event.buttons });
+    if (event instanceof MouseEvent || event instanceof KeyboardEvent) Object.assign(record,
+      { ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey, shift: event.shiftKey });
+    if (event instanceof MouseEvent) Object.assign(record, { x: event.clientX, y: event.clientY, buttons: event.buttons });
+    if (event instanceof KeyboardEvent) Object.assign(record, { key: event.key, code: event.code, repeat: event.repeat });
     if (event instanceof PointerEvent) Object.assign(record, { id: event.pointerId, pointerType: event.pointerType,
       captured: document.querySelector('.plot-board')?.hasPointerCapture(event.pointerId) });
     if (event.type.startsWith('gesture')) {
       const gesture = event as Event & { scale?: number; rotation?: number };
       Object.assign(record, { scale: gesture.scale, rotation: gesture.rotation });
     }
-    if (event.type === 'scroll' && event.target instanceof Element)
-      record.targetScroll = [event.target.scrollLeft, event.target.scrollTop];
-    const retained = current.events.entries.length < 1200;
-    current.events.add(record);
-    if (retained) {
-      pending.push(() => { record.defaultPrevented = prevented(); record.afterDispatch = state(); });
-      task ??= window.setTimeout(finalize, 0);
+    if (event.type === 'scroll' && event.target instanceof Element) record.targetScroll = [event.target.scrollLeft, event.target.scrollTop];
+    if (current.events.entries.length + pending.length >= recordingPolicy.maxEvents) {
+      finalize(); current.events.add(record); stop('capacity-limit; incomplete'); return;
     }
-  });
-  const unsubscribe = window.__plot.store.subscribe(() => current.states.add(state()));
-  const visualChange = () => current.states.add(state());
-  visualViewport?.addEventListener('resize', visualChange, { passive: true });
-  visualViewport?.addEventListener('scroll', visualChange, { passive: true });
-  detach = () => { unlisten(); unsubscribe(); finalize(); visualViewport?.removeEventListener('resize', visualChange);
-    visualViewport?.removeEventListener('scroll', visualChange); };
-  status('Запис триває. Виконайте лише обрану групу жестів; після завершення дочекайтеся геометрії.');
+    pending.push(() => { record.defaultPrevented = prevented(); record.afterDispatch = state(); current.events.add(record); });
+    task ??= window.setTimeout(finalize, 0);
+  }, document.querySelector('.plot-board'));
+  const addState = () => { if (!current.states.add(state())) stop('capacity-limit; incomplete'); };
+  const unsubscribe = window.__plot.store.subscribe(addState);
+  visualViewport?.addEventListener('resize', addState, { passive: true });
+  visualViewport?.addEventListener('scroll', addState, { passive: true });
+  const deadline = window.setTimeout(() => stop('time-limit'), durationMs);
+  const progress = window.setInterval(() => {
+    const left = Math.max(0, Math.ceil((durationMs - (performance.now() - current.initial.at)) / 1000));
+    document.getElementById('progress')!.textContent = 'Запис ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+  }, 1000);
+  detach = () => {
+    unlisten(); unsubscribe(); finalize(); clearTimeout(deadline); clearInterval(progress);
+    visualViewport?.removeEventListener('resize', addState); visualViewport?.removeEventListener('scroll', addState);
+  };
+  syncButtons();
+  document.getElementById('progress')!.textContent = 'Запис: ' + durationMs / 60000 + ' хв';
+  status('Вільно випробуйте інструмент. Точку й криву можна перемикати в цьому ж записі.');
 };
 button('stop').onclick = () => {
-  if (window.__plot.store.getSnapshot().history.transactionActive) { status('Ще активний жест: відпустіть контакти й дочекайтеся idle.'); return; }
+  if (window.__plot.store.getSnapshot().history.transactionActive || contacts.size) { status('Відпустіть контакти й дочекайтеся завершення жесту.'); return; }
   stop('operator');
 };
+function report() { return { ...sealed, notes: field('notes').value, coverage: coverage() }; }
 button('save').onclick = async () => {
-  if (!sealed) return;
+  if (!sealed || saving) return;
+  saving = true; syncButtons();
   try {
-    const response = await fetch('/__physical', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...sealed, notes: field('notes').value,
-        token: document.querySelector('meta[name="physical-token"]')?.getAttribute('content') }) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    status(`Збережено локально: ${await response.text()}. Повідомте Codex назву сеансу.`);
-  } catch (error) { status(`Не збережено: ${String(error)}. Запис залишається в пам’яті цієї вкладки.`); }
+    const body = JSON.stringify({ ...report(), token: document.querySelector('meta[name="physical-token"]')?.getAttribute('content') });
+    if (new Blob([body]).size > recordingPolicy.maxReportBytes) throw new Error('Файл завеликий для локального сервера. Скористайтеся «Завантажити JSON».');
+    const response = await fetch('/__physical', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    saved = true;
+    status('Збережено локально: ' + await response.text() + '. Повідомте Codex назву сеансу.');
+  } catch (error) { status('Не збережено: ' + String(error) + ' Запис залишається в цій вкладці; можна повторити або завантажити JSON.'); }
+  finally { saving = false; syncButtons(); }
 };
-for (const kind of ['point', 'curve']) button(kind).onclick = () => {
-  const store = window.__plot.store, s = store.getSnapshot();
-  if (s.history.transactionActive) { status('Спершу завершіть жест.'); return; }
-  store.replaceDocument({ ...s.document, expressionSource: kind === 'point' ? '(8,-4)' : 'x-12',
-    viewport: { xMin: 2, xMax: 14, yMin: -12, yMax: 4 },
-    pointLabel: { text: 'Фізична точка', visible: true }, curveLabel: { text: 'Фізична крива', visible: true } });
-  status('Дочекайтеся геометрії/підпису; lock зберігається. Потім починайте запис.');
+button('download').onclick = () => {
+  if (!sealed) return;
+  const blob = new Blob([JSON.stringify(report(), null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob), link = document.createElement('a');
+  link.href = url; link.download = 'nnlab-comprehensive-' + Date.now() + '.json'; link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  saved = true; syncButtons(); status('Завантаження JSON розпочато. Запис також доступний для збереження на локальному сервері.');
 };
+for (const kind of ['point', 'curve']) button(kind).onclick = () => preset(kind);
+window.__plot.store.subscribe(syncButtons);
 window.addEventListener('pagehide', () => detach?.(), { once: true });
+syncButtons();

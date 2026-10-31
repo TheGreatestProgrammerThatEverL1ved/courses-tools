@@ -3,15 +3,16 @@ import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tmpdir, homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
 import config from '../../vite.config.ts';
 import { createToolServer } from '../../../../server.mjs';
+import { recordingPolicy } from './physical-fixture/policy.ts';
 
 export async function servePhysical({ host = '127.0.0.1', port = 4173,
-  artifacts = process.env.NNLAB_PHYSICAL_ARTIFACTS || '/tmp/nnlab-e29i-sessions' } = {}) {
+  artifacts = process.env.NNLAB_PHYSICAL_ARTIFACTS || join(process.env.XDG_DATA_HOME || join(homedir(), '.local/share'), 'courses-tools/nnlab-e29i-sessions') } = {}) {
   const temporary = await mkdtemp(join(tmpdir(), 'nnlab-physical-'));
   const token = randomBytes(24).toString('hex');
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
@@ -32,12 +33,12 @@ export async function servePhysical({ host = '127.0.0.1', port = 4173,
       try {
         let size = 0; const parts = [];
         for await (const chunk of req) {
-          size += chunk.length; if (size > 8 * 1024 * 1024) { res.writeHead(413).end(); return; } parts.push(chunk);
+          size += chunk.length; if (size > recordingPolicy.maxReportBytes) { res.writeHead(413).end(); return; } parts.push(chunk);
         }
         const report = JSON.parse(Buffer.concat(parts).toString());
         if (report.token !== token || report.schema !== 'nnlab-physical-v1'
-          || report.build !== head || !Array.isArray(report.events) || report.events.length > 1200
-          || !Array.isArray(report.states) || report.states.length > 1200) { res.writeHead(400).end(); return; }
+          || report.build !== head || !Array.isArray(report.events) || report.events.length > recordingPolicy.maxEvents
+          || !Array.isArray(report.states) || report.states.length > recordingPolicy.maxStates) { res.writeHead(400).end(); return; }
         delete report.token;
         const name = `${Date.now()}-${randomBytes(4).toString('hex')}.json`;
         await writeFile(join(artifacts, name), JSON.stringify(report, null, 2), { flag: 'wx' });

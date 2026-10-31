@@ -27,7 +27,9 @@
     "e0:browser:plot": "node experiments/e0/browser.check.mjs plot",
     "e0:browser:scheduling": "node experiments/e0/browser.check.mjs scheduling",
     "e0:browser:accessibility": "node experiments/e0/browser.check.mjs accessibility",
-    "e0:persistence:quick": "node --test-name-pattern='round-trip|версії' experiments/e0/persistence.check.mjs"
+    "e0:persistence:quick": "node --test-name-pattern='round-trip|версії' experiments/e0/persistence.check.mjs",
+    "manual": "node test/browser/serve-physical.mjs",
+    "test:manual": "node --test test/diagnostics/physical-harness.test.mjs"
   },
   "dependencies": {
     "@cortex-js/compute-engine": "0.131.3",

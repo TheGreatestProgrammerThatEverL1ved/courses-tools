@@ -1,23 +1,53 @@
 <!doctype html>
-<html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>E2.9i — фізичне приймання</title></head>
+<html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Neural Network Lab — комплексний тест</title>
+<style>
+  #physical { padding:12px; border-bottom:2px solid #888; font:16px system-ui; }
+  #physical label { display:inline-block; margin:4px 8px 4px 0; }
+  #physical input { max-width:100%; box-sizing:border-box; }
+  #session-settings { border:0; padding:0; margin:0; }
+  #recorder-bar { position:sticky; top:0; z-index:20; display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 12px; background:var(--color-surface,#fff); color:var(--color-text,#222); border-bottom:2px solid #888; font:14px system-ui; }
+  #recorder-bar button { min-height:36px; }
+  #recorder-bar button:disabled { opacity:.45; cursor:default; }
+  #progress { margin-left:auto; min-width:7rem; text-align:right; font-variant-numeric:tabular-nums; }
+  #notes { width:100%; box-sizing:border-box; }
+  #record-status { margin:8px 0; }
+  #coverage label { display:block; }
+</style></head>
 <body>
-<section id="physical" style="padding:12px;border-bottom:2px solid #888;font:16px system-ui">
-  <details open><summary>E2.9i — запис фізичних жестів</summary>
-    <p>Підготовка: вкажіть виконавця, пристрій, ОС/браузер і page zoom із меню. Оберіть точку/криву ДО запису. Дочекайтеся геометрії та підпису.</p>
-    <label>Виконавець <input id="performer" required maxlength="120"></label>
-    <label>Пристрій і модель <input id="device" required maxlength="160" placeholder="миша / трекпад / touchscreen + модель"></label>
-    <label>ОС і браузер/версія (UA автоматично) <input id="system" required maxlength="500" placeholder="уточніть скорочену ОС/версію за потреби"></label>
-    <label>Page zoom <input id="zoom" required maxlength="80" placeholder="100% із меню; mobile: початковий"></label>
-    <label>Сценарій <input id="scenario" required maxlength="120" placeholder="M1 / T1 / S1 + point/curve"></label>
-    <p><button id="point">Точка (8, −4)</button> <button id="curve">Крива x−12</button>
-    <button id="start">Почати запис</button> <button id="stop" disabled>Зупинити запис</button> <button id="save" disabled>Зберегти локально</button></p>
-    <p id="record-status" role="status">Ще немає запису. Дані надсилаються лише цьому локальному серверу після «Зберегти».</p>
-    <p>Записуйте одну коротку групу (до 120 с). Після жестів відпустіть усі пальці/клавіші, дочекайтеся готового графіка, тоді зупиніть запис. Ліміт — 1200 input events і 1200 змін стану; переповнення означає неповний доказ.</p>
-    <label>Спостереження: кроки, page scroll/zoom, Undo/Redo, geometry/labels, швидкість/плавність/захоплення сторінки/lock
-      <textarea id="notes" rows="3" maxlength="3000" style="width:100%"></textarea></label>
-    <p>Маршрут M1–S5 — у README тулу, розділ E2.9i. isTrusted не доводить фізичне походження. Не вводьте тут секрети.</p>
+<section id="physical">
+  <details id="preparation" open><summary>Один комплексний сеанс — підготовка</summary>
+    <p>Вкажіть виконавця й пристрій. Оберіть тривалість, натисніть «Почати запис» та вільно випробуйте інструмент. Порожній графік автоматично підготує точку.</p>
+    <fieldset id="session-settings">
+      <label>Виконавець <input id="performer" required maxlength="120"></label>
+      <label>Пристрій і модель <input id="device" required maxlength="160" placeholder="миша / трекпад / touchscreen + модель"></label>
+      <label>ОС і браузер <input id="system" required maxlength="500"></label>
+      <label>Масштаб сторінки з меню, якщо відомий <input id="zoom" maxlength="80" placeholder="наприклад, 100%"></label>
+      <label>Тривалість <select id="duration"><option value="120000">2 хвилини</option><option value="300000" selected>5 хвилин</option><option value="600000">10 хвилин</option></select></label>
+      <input id="scenario" type="hidden" value="E2.9i-comprehensive">
+    </fieldset>
+    <p>Орієнтири: навігація точки й кривої; Undo/Redo; блокування виду; сторінка, controls і редактор; жести вашого пристрою. Порядок довільний, точні координати та паузи не потрібні.</p>
+  </details>
+  <p id="record-status" role="status">Готово до комплексного тесту. Записи зберігаються лише за вашою дією.</p>
+  <details id="observations"><summary>Спостереження після сеансу</summary>
+    <p>Позначте теми, які спробували. Це опис покриття, а не автоматичне «пройдено».</p>
+    <div id="coverage">
+      <label><input type="checkbox" name="coverage" value="navigation"> Навігація точки/кривої</label>
+      <label><input type="checkbox" name="coverage" value="history"> Undo/Redo</label>
+      <label><input type="checkbox" name="coverage" value="lock-page-editor"> Lock, сторінка та редактор</label>
+      <label><input type="checkbox" name="coverage" value="device-gestures"> Жести пристрою</label>
+    </div>
+    <label style="display:block">Що працює, що незручно або зламалося? Опишіть рух і що очікували.
+      <textarea id="notes" rows="4" maxlength="6000" placeholder="Швидкість, плавність, зникнення графіка/підпису, випадкова прокрутка, зручність lock..."></textarea></label>
   </details>
 </section>
-<div id="root"></div><div style="height:60vh;padding:12px">Поза графіком: місце для перевірки page scroll/pinch.</div>
+<div id="recorder-bar" role="region" aria-label="Керування записом">
+  <button id="start">Почати запис</button><button id="stop" disabled>Зупинити запис</button>
+  <button id="save" disabled>Зберегти локально</button><button id="download" disabled>Завантажити JSON</button>
+  <button id="point">Точка (8, −4)</button><button id="curve">Крива x−12</button>
+  <span id="progress" role="timer">Сеанс: 5 хв</span>
+</div>
+<div id="root"></div>
+<div style="height:60vh;padding:12px">Поза графіком: місце для перевірки page scroll/pinch.</div>
+<p style="padding:12px;font:14px system-ui">Після завершення відпустіть контакти, дочекайтеся графіка, додайте спостереження й збережіть один JSON. При недоступності сервера є завантаження на пристрій. До збереження reload втрачає запис. Не вводьте секрети; фізичне введення підтверджує виконавець, isTrusted сам по собі його не доводить.</p>
 <script type="module" src="./main.ts"></script>
 </body></html>

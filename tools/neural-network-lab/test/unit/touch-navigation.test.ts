@@ -35,6 +35,7 @@ function harness(viewport = V) {
   const rect = { left: 0, top: 0, width: 800, height: 600 };
   let next = 0, captureAction = () => {}, fitAction = () => {}, releaseAction = () => {}, fits = 0, forbidden = 0;
   const host = Object.assign(new Surface(), { ownerDocument: doc, dataset: {} as Record<string, string>, closest: () => null,
+    matches: (selector: string) => selector === ':hover',
     getBoundingClientRect: () => rect, hasPointerCapture: (id: number) => captures.has(id),
     setPointerCapture(id: number) { captures.add(id); captureAction(); },
     releasePointerCapture(id: number) { captures.delete(id); releaseAction(); },

@@ -190,6 +190,9 @@ test('E2.9g.3: wheel input, native default and viewport ownership', { timeout: 1
       const e = await page.evaluate(() => window.__wheel.at(-1));
       closeBounds((await plotSnapshot(page)).snapshot.document.viewport, expected(V, p.r, e.x, e.y, .5));
       await historyButton(page).click(); await currentPlot(page, 'point', 'synthetic undo');
+      // Undo moved the real pointer onto a control. Return it to the plane;
+      // fabricated inside coordinates alone no longer authorize wheel input.
+      await position(page);
     }
     await synthetic(page); await frame(page); await synthetic(page, { deltaY: 600 }); await idle(page);
     assert.equal((await plotSnapshot(page)).snapshot.history.redoDepth, 1);
@@ -208,7 +211,7 @@ test('E2.9g.3: wheel input, native default and viewport ownership', { timeout: 1
     assert.equal(await synthetic(page), false); await frame(page); assert.deepEqual((await plotSnapshot(page)).snapshot, foreign);
     await page.evaluate(() => window.__plot.store.cancelTransaction());
     // First invalid candidate never publishes transaction/revisions/requests.
-    await load(page); const first = await plotSnapshot(page);
+    await load(page); await position(page); const first = await plotSnapshot(page);
     assert.equal(await synthetic(page, { deltaY: 1e308 }), true); await frame(page);
     const after = await plotSnapshot(page); assert.deepEqual(after.snapshot, first.snapshot); assert.equal(after.requests, first.requests);
   });

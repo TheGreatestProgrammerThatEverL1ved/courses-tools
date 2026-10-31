@@ -79,7 +79,10 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
     if (disposed) return;
     if (burst && !sameRect(burst)) cancel();
     const rect = host.getBoundingClientRect();
-    const outside = event.clientX < rect.left || event.clientX > rect.left + rect.width
+    // A queued wheel can still target this host with old inside coordinates
+    // after mouseleave committed its burst. Current hover, not that delivery,
+    // determines whether the pointer still belongs to the plane.
+    const outside = !host.matches(':hover') || event.clientX < rect.left || event.clientX > rect.left + rect.width
       || event.clientY < rect.top || event.clientY > rect.top + rect.height;
     const excluded = event.composedPath().some(node =>
       typeof (node as Element)?.matches === 'function'

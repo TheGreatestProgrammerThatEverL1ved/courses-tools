@@ -8,7 +8,7 @@ import { createDocumentStore, createEmptyDocument } from '../../src/state/index.
 const V = { xMin: 2, xMax: 14, yMin: -12, yMax: 4 };
 const N1 = { xMin: 3.5, xMax: 9.5, yMin: -6, yMax: 2 };
 function setup(viewport = V) {
-  let time = 0, id = 0, fits = 0, forbidden = 0, onFit = () => {};
+  let time = 0, id = 0, fits = 0, forbidden = 0, hovering = true, onFit = () => {};
   const frames = new Map<number, () => void>(), timers = new Map<number, { cb: () => void; at: number }>();
   const wheelCallbacks: EventListener[] = [];
   const saved: (() => void)[] = [], listeners: (() => void)[] = [], deferred: (() => void)[] = [];
@@ -27,7 +27,8 @@ function setup(viewport = V) {
   const outside = target();
   const win = target(), doc = Object.assign(target(), { defaultView: win, hidden: false });
   const rect = { left: 10, top: 20, width: 800, height: 600 };
-  const host = Object.assign(target(), { ownerDocument: doc, getBoundingClientRect: () => rect });
+  const host = Object.assign(target(), { ownerDocument: doc, getBoundingClientRect: () => rect,
+    matches: (selector: string) => selector === ':hover' && hovering });
   const store = createDocumentStore({ ...createEmptyDocument(), viewport, expressionSource: 'x' });
   for (const key of ['beginTransaction', 'updateTransaction', 'commitTransaction', 'cancelTransaction'] as const) {
     const original = store[key];
@@ -42,9 +43,12 @@ function setup(viewport = V) {
     clearTimeout(n: number) { timers.delete(n); },
   };
   let wheel = mountWheelZoom(host as any, store, m => messages.push(m), lock, gestures, clock);
-  function event(extra: Record<string, unknown> = {}, cancelable = true) {
-    const e = Object.assign(new Event('wheel', { cancelable }), { clientX: 210, clientY: 170,
+  function createEvent(extra: Record<string, unknown> = {}, cancelable = true) {
+    return Object.assign(new Event('wheel', { cancelable }), { clientX: 210, clientY: 170,
       deltaMode: 0, deltaY: -600, deltaX: 0, deltaZ: 0, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...extra });
+  }
+  function event(extra: Record<string, unknown> = {}, cancelable = true) {
+    const e = createEvent(extra, cancelable);
     host.dispatchEvent(e); return e;
   }
   function frame() { const batch = [...frames.values()]; frames.clear(); batch.forEach(cb => cb()); }
@@ -52,7 +56,8 @@ function setup(viewport = V) {
     time = t;
     if (deliver) for (const [n, v] of [...timers]) if (v.at <= time) { timers.delete(n); v.cb(); }
   }
-  return { host, outside, win, doc, store, lock, gestures, event, frame, tick, frames, timers, saved, listeners, wheelCallbacks, rect, messages,
+  return { host, outside, win, doc, store, lock, gestures, event, createEvent, frame, tick, frames, timers, saved, listeners, wheelCallbacks, rect, messages,
+    hover(value: boolean) { hovering = value; },
     fits: () => fits, forbidden: () => forbidden, onFit(fn: () => void) { onFit = fn; },
     cancel: () => wheel.cancel(), dispose: () => wheel.dispose(), drain: () => deferred.splice(0).forEach(cb => cb()),
     remount() { wheel.dispose(); wheel = mountWheelZoom(host as any, store, m => messages.push(m), lock, gestures, clock); } };
@@ -283,14 +288,74 @@ test('g.3 outside regression: genuine leave boundary flushes pending/applied pre
 test('g.3 outside boundary preserves roundtrip redo, and its saved listener cannot finish a new owner', () => {
   const h = setup(); h.store.dispatch({ type: 'set-viewport', viewport: N1 }); h.store.undo();
   h.event(); h.frame(); h.event({ deltaY: 600 }); const old = [...h.listeners, ...h.saved];
+  h.tick(40, false); h.hover(false);
   h.host.dispatchEvent(Object.assign(new Event('mouseleave'), { relatedTarget: h.outside }));
   assert.deepEqual(h.store.getSnapshot().document.viewport, V); assert.equal(h.store.getSnapshot().history.redoDepth, 1);
+  // Real re-entry may begin immediately; leaving is a normal finish, not cancel suppression.
+  h.hover(true); h.host.dispatchEvent(new Event('mouseenter'));
   h.event(); const fresh = h.store.getSnapshot(); old.forEach(cb => cb());
   assert.strictEqual(h.store.getSnapshot(), fresh); assert.equal(h.host.listenerCount('mouseleave'), 1);
   h.cancel(); assert.equal(h.host.listenerCount('mouseleave'), 0);
   h.store.beginTransaction(); h.store.updateTransaction({ type: 'set-viewport', viewport: N1 });
   const foreign = h.store.getSnapshot(); old.forEach(cb => cb()); assert.strictEqual(h.store.getSnapshot(), foreign);
   h.store.cancelTransaction(); h.dispose(); assert.equal(h.host.listenerCount('mouseleave'), 0);
+});
+
+test('g.3 queued outside regression: leave retires pending/applied burst; old host coordinates cannot reclaim input', () => {
+  for (const applied of [false, true]) for (const ctrlKey of [false, true]) {
+    const h = setup(); h.store.dispatch({ type: 'set-viewport', viewport: N1 }); h.store.undo();
+    h.event({ ctrlKey }); if (applied) h.frame();
+    const queued = h.createEvent({ ctrlKey }); // Created before leave, delivered afterwards to the OLD host.
+    const old = [...h.saved, ...h.listeners];
+    h.store.setExpressionSource('x+8'); h.tick(40, false); h.hover(false);
+    h.host.dispatchEvent(Object.assign(new Event('mouseleave'), { relatedTarget: h.outside, clientX: 0, clientY: 170 }));
+    const after = h.store.getSnapshot(), fits = h.fits();
+    assert.deepEqual(after.document.viewport, N1);
+    assert.deepEqual(after.history, { undoDepth: 1, redoDepth: 0, transactionActive: false });
+    h.host.dispatchEvent(queued); h.frame();
+    const late = h.store.getSnapshot(), lateFits = h.fits();
+    const pending = { frames: h.frames.size, timers: h.timers.size };
+    const native = h.createEvent({ clientX: 0, deltaY: 100 });
+    h.outside.dispatchEvent(native); assert.equal(native.defaultPrevented, false);
+    h.rect.top -= 100; h.tick(220); old.forEach(cb => cb());
+    assert.equal(queued.defaultPrevented, false, JSON.stringify({ applied, ctrlKey,
+      committed: after.document.viewport, late: { viewport: late.document.viewport, history: late.history },
+      afterScroll: { viewport: h.store.getSnapshot().document.viewport, history: h.store.getSnapshot().history } }));
+    assert.strictEqual(late, after); assert.equal(lateFits, fits);
+    assert.deepEqual(pending, { frames: 0, timers: 0 });
+    assert.strictEqual(h.store.getSnapshot(), after); // No hidden begin/late rect rollback.
+    h.hover(true); h.host.dispatchEvent(new Event('mouseenter'));
+    assert.equal(h.event({ ctrlKey, clientY: 70, deltaY: 600 }).defaultPrevented, true);
+    const fresh = h.store.getSnapshot(); old.forEach(cb => cb());
+    assert.strictEqual(h.store.getSnapshot(), fresh); h.frame(); h.tick(400);
+    assert.deepEqual(h.store.getSnapshot().document.viewport, V);
+    assert.deepEqual(h.store.getSnapshot().history, { undoDepth: 2, redoDepth: 0, transactionActive: false });
+    for (const wanted of [N1, V]) { h.store.undo(); assert.deepEqual(h.store.getSnapshot().document.viewport, wanted); }
+    for (const wanted of [N1, V]) { h.store.redo(); assert.deepEqual(h.store.getSnapshot().document.viewport, wanted); }
+    assert.equal(h.store.getSnapshot().document.expressionSource, 'x+8');
+    assert.equal(h.forbidden(), 0); h.dispose();
+  }
+});
+
+test('g.3 queued outside regression: no-op/redo survives late delivery and outside input beyond idle', () => {
+  for (const applied of [false, true]) {
+    const h = setup(); h.store.dispatch({ type: 'set-viewport', viewport: N1 }); h.store.undo();
+    h.event(); if (applied) h.frame();
+    const queued = h.createEvent({ ctrlKey: true }); h.event({ deltaY: 600 });
+    h.tick(40, false); h.hover(false);
+    h.host.dispatchEvent(Object.assign(new Event('mouseleave'), { relatedTarget: h.outside }));
+    const after = h.store.getSnapshot();
+    assert.deepEqual(after.document.viewport, V);
+    assert.deepEqual(after.history, { undoDepth: 0, redoDepth: 1, transactionActive: false });
+    h.host.dispatchEvent(queued); assert.equal(queued.defaultPrevented, false);
+    h.tick(240); assert.equal(h.event().defaultPrevented, false);
+    h.saved.forEach(cb => cb()); assert.strictEqual(h.store.getSnapshot(), after);
+    h.hover(true); h.host.dispatchEvent(new Event('mouseenter'));
+    assert.equal(h.event().defaultPrevented, true); h.tick(420);
+    assert.deepEqual(h.store.getSnapshot().document.viewport, N1);
+    assert.deepEqual(h.store.getSnapshot().history, { undoDepth: 1, redoDepth: 0, transactionActive: false });
+    assert.equal(h.forbidden(), 0); h.dispose();
+  }
 });
 
 test('g.3: layout/lifecycle interruption still rolls back; leave cleanup and reentrant observers keep ownership', () => {

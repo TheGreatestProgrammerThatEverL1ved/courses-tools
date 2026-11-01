@@ -271,6 +271,49 @@ Build-only probe додавав лише bounded phase logger (до 32 запи�
 
 Новий архів: `~/.local/share/courses-tools/nnlab-browser-gate-refinement/2026-11-01-2205e8e-native-analysis/`: binary metadata, symbol-match, офіційний compressed debuginfo, symbolized/thread stacks, probe source/results і manifest. Розпакований working core (~1.9 GB), debuginfo й тимчасовий probe із repo прибрано після збереження висновків; первинний compressed core/попередні архіви й користувацькі фізичні JSON збережено поза Git. Документацію перевірено на зміст, посилання/якорі й whitespace. Історичні sampling/wheel причини лишаються невідомими; нового manual-сеансу немає, touchscreen та сукупні E2.9i/E2.9 відкриті.
 
+<a id="minifier-capture-replay-e27c-results"></a>
+### Перевірений capture/replay мінімайзера: 01.11.2026
+
+База `e99291ae517cd95f3597a7f213f8240df0dba040`, початкове дерево чисте, `plan/neural-network-lab`. **Отримано перевірений пакет трьох inputs; один дозволений повний паралельний gate пройшов 232/232, SIGSEGV не відтворився. Це поточний успішний gate із test-only capture, не доказ fix історичного crash.** Production math, P1–P6, 180 ms, бюджети, assertions, timeout, залежності й штатний паралелізм незмінні. Первинні core/архіви попередніх двох refinement звірено за manifest (302 та 27 файлів), не переписано.
+
+**Повторне використання діагностики.** [minifier-capture.mjs](test/browser/minifier-capture.mjs) опційно підключено лише до g-fixture build через `NNLAB_MINIFY_CAPTURE=<absolute-directory-outside-repo>`. Без змінної helper повертає той самий об’єкт options; identity перевірено. [Build-only CLI](test/browser/capture-g-minifier.mjs) дає capture без server/browser, [replay CLI](test/browser/replay-minifier-capture.mjs) перевіряє SHA/byte length і Rolldown/Oxc versions перед кожним input. Ці три файли комітяться для наступного захоплення intermittent crash та відтворення отриманих пакетів; generated code, logs і metadata зберігаються поза Git.
+
+**Точка захоплення перевірена для Vite 8.3.0 / Rolldown 1.2.9.** [Native render_chunks](https://github.com/rolldown/rolldown/blob/v1.2.9/crates/rolldown/src/utils/render_chunks.rs) завершує послідовний ланцюжок hooks для кожного chunk; [generate stage](https://github.com/rolldown/rolldown/blob/v1.2.9/crates/rolldown/src/stages/generate_stage/render_chunk_to_assets.rs) викликає native minify після render hooks та augment hash. Observer має `enforce:post`, `renderChunk.order:post`, перевіряє реальний впорядкований список normalized input/output plugins і відмовляє build, якщо він не останній. У main та обох Worker chains перед ним: `vite:asset`, `vite:css-post`, `vite:build-import-analysis`, `vite:terser` (normal order). Після нього є лише `vite:css-post.augmentChunkHash`; pinned локальний source перевірено: hook читає CSS IDs для hash, не змінює code. Native minify отримує саме збережений текст, ще з filename hash placeholders. Це обґрунтування для поточної конфігурації; version guard вимагає переглянути pipeline для інших версій.
+
+Main і кожний окремий Worker build мають власний observer, PID/build sequence/role directory; `worker.plugins` лишається фабрикою нових plugin instances. Перед поверненням `null` із відповідного hook синхронно завершуються code write, `fsync`, atomic rename та directory `fsync`, потім так само metadata. Зберігаються повний UTF-8 code, filename/facade, SHA-256/bytes, PID/build identity, UTC, executable/версії, hook chain, resolved target/minify/sourcemap, normalized compress/mangle/comments, native parser assumptions і standalone options. Code/maps/options plugin не повертає й не змінює. Після контрольованого SIGKILL дочірнього process **після повернення capture hook** code/metadata з тим самим SHA лишилися читабельні без `closed.json`; це перевірка збереження при смерті process, не reproduction SIGSEGV.
+
+**Перевірка build-only:** завершений build з capture дав три chunks, 8355947 bytes; усі SHA/length/last-hook/closed markers звірено. Перший підготовчий запуск виявив власну помилку async форми `worker.plugins` і завершився до capture; виправлено поверненням масиву, наступний build успішний. Це не native crash і не прихований retry повного gate.
+
+**Один повний паралельний gate** виконав штатний script із двома env overrides, Node 24.22.2 у PATH:
+
+```sh
+NNLAB_ARTIFACTS=<archive>/gate-artifacts NNLAB_MINIFY_CAPTURE=<archive>/gate-capture npm run test:browser -w @courses-tools/neural-network-lab
+```
+
+Run HEAD — `e99291a` плюс test-only diff, точні source hashes/diff filenames зафіксовано в `gate-environment.json`, копії source — в архіві. Linux Mint 22.1 x86_64, kernel 7.0.0-42-generic, Node 24.22.2, Chrome 156.0.8078.79, Vite 8.3.0, Rolldown/native binding 1.2.9, Oxc **0.150.0**. Керована exec-сесія із heartbeat 20 с та зовнішньою межею 600 с: старт **11:43:22.047 UTC**, terminal **11:45:08.086 UTC**, elapsed=106.040 с, npm exit **0**, runner duration **105419.4 ms**, **232 pass / 232 tests**, fail/skipped/cancelled/todo=0, signals=[], externalDeadlineTriggered=false. Повторного повного запуску немає. G-сценарії та native minification завершилися; primary failing input у цьому прогоні відсутній. Запис на диск додає observer overhead і може впливати на scheduling; green із capture не виключає race.
+
+Збережено inputs із початкового паралельного контексту (PID 87934), загалом **8354408 bytes**:
+
+| Build identity | Filename до заміни hash placeholders | Bytes | SHA-256 prefix |
+| --- | --- | ---: | --- |
+| 87934-1-main | `assets/index-!~{000}~.js` | 116095 | `60f80ad16f2fd1e8` |
+| 87934-2-worker | `assets/fit.worker-!~{000}~.js` | 4121899 | `1a741b01df62e3c0` |
+| 87934-3-worker | `assets/compute.worker-!~{000}~.js` | 4116414 | `2174909c68b908cb` |
+
+**Короткий replay** через `rolldown/utils.minify` із тією самою native binding/Oxc 0.150.0 перевіряв дві гіпотези: залежність від Vite pipeline (serial, один input за раз) та від одночасної обробки трьох inputs у тому самому process (parallel). Кожна arm — один прохід, **3/3 exit 0**, parser errors=[], вихідні SHA між arms збіглися; native calls зайняли приблизно 7/337/334 ms serial і 17/352/359 ms parallel. Перший adapter validation повернув `Invalid target es9999`; це serialization sentinel normalized EngineTargets, для standalone parser явно перетворений на `esnext`. Оригінальні captured options не редагуються; обидва набори options записуються в replay log. Увесь replay після адаптації вклався у дві секунди, stress loop/ASan/minimization не починалися, бо crash не повторився.
+
+**Межі еквівалентності replay.** Передаються незмінні code bytes/filename, module=true, sourcemap=false, normalized target/compress/mangle, default Rolldown treeshake (зокрема invalidImportSideEffects=false), codegen whitespace/ascii/legal-comments. Значення treeshake, відсутні в normalized getter, звірено з pinned `NormalizedTreeshakeOptions`; для non-default treeshake capture відмовляє й вимагає перегляду. Але [Rolldown native path](https://github.com/rolldown/rolldown/blob/v1.2.9/crates/rolldown_ecmascript/src/ecma_compiler.rs) має allocator pool/Rayon, JSX=true і preserve_parens=false; опублікований **oxc_minify_napi 0.150.0** source показує власний allocator/NAPI task, SourceType::mjs (JSX=false) та parser defaults (preserve_parens=true). Standalone API не надає цих parser switches. Також він не відтворює Rolldown graph/plugin/source-map collapse/hash finalization і не має окремих jsdoc/annotation codegen flags. Тому цей pass не є повною емуляцією pipeline й не закриває причину minifier/statistics crash.
+
+Команди повторного використання, Node 24 у PATH:
+
+```sh
+NNLAB_MINIFY_CAPTURE=<absolute-outside-repo> node tools/neural-network-lab/test/browser/capture-g-minifier.mjs
+node tools/neural-network-lab/test/browser/replay-minifier-capture.mjs <capture-directory> serial
+node tools/neural-network-lab/test/browser/replay-minifier-capture.mjs <capture-directory> parallel
+```
+
+Архів пакета: `~/.local/share/courses-tools/nnlab-browser-gate-refinement/2026-11-01-e99291a-capture-replay/`: повний runner log/terminal/lifecycle, gate capture та Worker inputs, versions/options, контрольовані перевірки, replay logs, snapshot діагностичного source, pinned upstream source і checksum manifest. Core/попередні архіви та користувацькі JSON збережено поза Git. Перевірено JS syntax, optional opt-out, цілісність пакета, документаційні посилання й whitespace; product typecheck/build через ці `.mjs` diagnostics повторно не запускалися. **Наступний крок:** за нового failing capture ізолювати конкретний chunk і повторити саме Rolldown parser/allocator path із JSX=true/preserve_parens=false; debug/ASan потрібен лише після підтвердженого reproduction. Native crash та історичні sampling/wheel причини лишаються невідомими; нового manual немає, touchscreen/E2.9i/E2.9 відкриті.
+
 <a id="physical-m1-point"></a>
 ### Фізичний M1-point: 29.10.2026
 

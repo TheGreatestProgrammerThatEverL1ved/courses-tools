@@ -11,6 +11,7 @@ import { createToolServer } from '../../../../server.mjs';
 import { fitRequest } from '../fixtures/fit.ts';
 import { fitDiagnosticsPlugin, installFitTrace } from './fit-diagnostics.mjs';
 import { createReadinessDiagnostics, installReadinessWorkerTrace } from './curve-fit-readiness.mjs';
+import { withMinifierCapture } from './minifier-capture.mjs';
 
 const options = () => { const { accuracy, limits } = fitRequest().snapshot; return { accuracy, limits }; };
 const snapshot = page => page.evaluate(() => window.__curveFit.snapshot());
@@ -41,9 +42,9 @@ test('g: справжні store/session/fit Worker, execution-time fences та a
         await writeFile(join(directory, 'curve-fit-session-browser.json'), JSON.stringify(evidence, null, 2));
       }
     }));
-  await build({ ...config, plugins: [...config.plugins, fitDiagnosticsPlugin({ readiness: true })],
+  await build(withMinifierCapture({ ...config, plugins: [...config.plugins, fitDiagnosticsPlugin({ readiness: true })],
     configFile: false, root: resolve(import.meta.dirname, 'curve-fit-session-fixture'), logLevel: 'warn',
-    build: { ...config.build, outDir: join(temporary, 'fixture/dist'), emptyOutDir: true } });
+    build: { ...config.build, outDir: join(temporary, 'fixture/dist'), emptyOutDir: true } }));
   server = await createToolServer({ tool: 'fixture', toolsDirectory: temporary });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const origin = `http://127.0.0.1:${server.address().port}`;

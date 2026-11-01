@@ -221,6 +221,29 @@ PATH=/home/olexandr/.nvm/versions/node/v24.22.2/bin:$PATH NNLAB_ARTIFACTS=/tmp/n
 
 Логи всіх виконаних прогонів, command/SHA/environment/terminal metadata, bounded JSON traces та чотири переглянуті notice PNG з checksum manifest збережено **поза Git** у `~/.local/share/courses-tools/nnlab-browser-gate-refinement/2026-11-01-9ddb592/`. Одноразові probe scripts, непотрібні screenshots/build directories і робочий `/tmp/nnlab-gate-refinement/` прибрано після перенесення фактів та перевірки копій. Нові локальні посилання/якорі й whitespace перевірено. Production `src/` тотожний reviewed `d3cae3a`; SHA-256 користувацького `1793456626993-d93bf4fa.json` незмінний: `9aecd7c449bec6dd1a3ba82699f1de9f2b333b0ac54a9d1d10c39cfa6c05912b`.
 
+<a id="additional-parallel-gate-e27c-results"></a>
+### Додатковий діагностичний паралельний gate: 01.11.2026
+
+Пряме доручення користувача дозволило **один додатковий прогін** після попереднього exit 143. База — reviewed `a17bee7fd516683d53431f595e069f0df6dfd5bb`, `plan/neural-network-lab`, початкове дерево чисте. Notice regression прийнято review за повідомленням користувача: незалежно Fit/touch 36/36 і build/typecheck. Production `src/` тотожний прийнятому extreme fix `d3cae3a`; жодних production/test changes у цьому діагностичному goal немає. Наявний build перевірено, build/targeted тести повторно не запускалися.
+
+Попередні `final-environment.json`/`final-terminal.json` перевірено перед запуском: вони підтверджують exit 143 і відсутність runner summary, але не джерело завершення. Їх не переписано; checksum усіх 63 файлів попереднього архіву звірено. Середовище нового запуску — Linux Mint 22.1 x86_64, kernel 7.0.0-42-generic, Node 24.22.2, Chrome 156.0.8078.79 headless, Vite 8.3.0, Rolldown/native binding 1.2.9, Playwright 1.63.0.
+
+Команда з кореня repo:
+
+```sh
+PATH=/home/olexandr/.nvm/versions/node/v24.22.2/bin:$PATH NNLAB_ARTIFACTS=/home/olexandr/.local/share/courses-tools/nnlab-browser-gate-refinement/2026-11-01-a17bee7-additional/artifacts npm run test:browser -w @courses-tools/neural-network-lab
+```
+
+Керована PTY exec-сесія запускала збережений у тому самому архіві `supervisor.py`: один npm process, stdout/stderr у повному `runner.log`, lifecycle heartbeat кожні 20 с, зовнішня межа **600 с** із grace 15 с. Сесію періодично читали до terminal status. Штатні test timeout, budgets, assertions і паралелізм незмінні; retries/повторного повного запуску немає.
+
+**Результат — завершений non-green gate: 221/222, fail=1, skipped/cancelled/todo=0, runner duration 104705.8 ms, npm exit 1.** Supervisor стартував о **10:30:24.900 UTC**, записав terminal о **10:32:09.930 UTC**, elapsed=105.031 с; `supervisorSignals=[]`, `externalDeadlineTriggered=false`. Повторного обриву всього runner немає. Єдина file-level відмова — `test/browser/curve-fit-session.check.mjs` за 11533.7 ms із первинним повідомленням **`test failed`**, без JS assertion/stack у runner log. G-підсценарії не мають успішного runner-підсумку; 221/222 не означає повного проходження колишніх 232 tests.
+
+**Збережений первинний crash evidence:** systemd coredump PID **32996**, timestamp **10:30:29 UTC**, signal **11/SIGSEGV**, executable Node 24.22.2; Command Line прямо містить `test/browser/curve-fit-session.check.mjs`. Native stack thread 33463: `rolldown-binding.linux-x64-gnu.node + 0xd114ba`. Binding SHA-256 — `a598f668450446221687e79d0a288c4d5503ff528d94db77a2178b4d3bb2c3d3`. Це встановлює тип і місце crash, але **точну причину SIGSEGV не встановлено**; OOM, test timeout або дефект production математики йому не приписуються. Повний `coredumpctl info`, compressed core (~90.3 MB), environment, terminal/lifecycle, primary-failure summary й checksum manifest збережені поза Git для наступного refinement. Детального g browser trace немає: відповідний evidence JSON не створився до crash.
+
+У цьому самому штатному прогоні **Fit 22/22, touch 14/14, sampling 17/17, extreme 13/13** за runner log. `sigmoid peak 0` має `current → ok → sampled`, gaps=[], 549 evaluations/138 vertices/depth 18, refusal відсутня; shared до sampling-end **973.9/1500 ms**, document 41.3 ms, preparation 3.7 ms, вхід до sampler після preparation 61.9 ms, sampling 867.0 ms, 58 yields / 261.4 ms сумарного yield wall time. Це wall time, не CPU attribution. Reverse wheel після mouse-up: hover=true, outside/excluded=false, hit=`ellipse.numeric-plot-point`, lock=false, active=null, retiring=0, notifying=false, canBegin=true, tail/burst=null; native event trusted/cancelable/prevented=true. Bounded wheel trace має dropped=0. **Історичні sampling/wheel відмови знову не відтворено; їхні причини невідомі й виправленими вони не оголошуються.**
+
+Новий незмінний архів: `~/.local/share/courses-tools/nnlab-browser-gate-refinement/2026-11-01-a17bee7-additional/`. Попередній `2026-11-01-9ddb592/` збережений. Залишений crash тимчасовий fixture build прибрано; завершені harnesses не повідомили cleanup errors, процесів цього runner/Playwright після завершення немає. Користувацькі JSON залишилися поза Git. Перевірено зміст, локальні посилання/якорі та whitespace документації; тести через суто документаційні зміни не повторювалися. Цей goal фіксує достовірний результат одного дозволеного запуску; native crash лишається питанням наступного refinement. E2.9i/E2.9 та touchscreen відкриті, нового manual-сеансу немає.
+
 <a id="physical-m1-point"></a>
 ### Фізичний M1-point: 29.10.2026
 

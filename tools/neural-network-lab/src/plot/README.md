@@ -76,7 +76,7 @@ PC1 окремо доручено й виконано як дослід нижч
 | Stale/duplicate/recovery | Progress не змінює publication/watchdog/history; wrong IDs і повтор sequence ігноруються, malformed current payload проходить визначений protocol failure; старий callback не прибирає свіжий retry |
 | Fit, Undo/Redo, rollback | Preview не дає Fit capability; viewport Undo/Redo лише перепроєктує сумісні дані й запускає чинний sampling, source/epoch undo invalidates. Один жест — один Undo, preview не додає history/export data; rollback повертає bounds за чинним lifecycle |
 
-**Поточне рішення після PC1:** [no-go для PC2 та умови перегляду](#pc1-results). Прогресивний підхід залишається кандидатом; PC2–PC4 і production caps не погоджені. Gate 243/243 бази — попередній доказ чинної реалізації, не перевірка запропонованого протоколу.
+**Поточне рішення після refinement PC1:** [повторний no-go, рекомендація зупинити цей варіант](#pc1-refinement-results). [Історичний PC1](#pc1-results) збережено. Прогресивний підхід залишається кандидатом; PC2–PC4 і production caps не погоджені. Gate 243/243 бази — попередній доказ чинної реалізації, не перевірка запропонованого протоколу.
 
 <a id="pc1-results"></a>
 ### PC1: виміряна користь, контракт і рішення 01.11.2026
@@ -120,6 +120,61 @@ Snapshot робить deep copy всіх завершених хорд, **вкл
 **Критерії перегляду no-go (пропозиція, очікує рішення):** safe swap не втрачає B-покриття у всіх fixtures; на сценаріях із вичерпаним B дає хоча б одну окрему renderer-painted preview frame перед final у ≥5/6 повторів; paired median final regression ≤max(2 ms,5% B), жодна пара >max(8 ms,15% B); validation+copy+post median ≤1 ms/request на цій desktop конфігурації. Це запропоновані пороги для нового досліду, не performance SLA; фізичні пристрої потребують власного доказу. Поточний line не задовольняє доказ painted frame, pole має пару +9.4 ms. Спочатку потрібне рішення, чи продовжувати PC1 з coverage-aware emission/renderer вимірюванням, чи залишити B; PC2 не рекомендується запускати на цих доказах.
 
 **Перевірено:** 60 timed paired jobs, 10 warm-up jobs, 5 origin jobs, 18 cap jobs, 2 held-ACK jobs, 6 cancel/final jobs; справжній Worker/evaluator/sampler, protocol validation, numerical/domain та immutable-prefix assertions, current/duplicate/settled consumer guards, cap bounds, final-without-ACK і terminal останнього target. Початкові smoke запуски знайшли помилки дослідного validation envelope (довгий requestId, відсутні unresolved хвіст і symbols); виправлено до measured серії. Після винесення незалежного oracle за timing та додавання consumer guards виконано фінальну повну серію експерименту; наведені числа саме з неї. Production src/протокол/бюджети/P1–P6 незмінні; повний gate, crash-дослідження та новий manual-сеанс не виконувалися. Raw JSON збережено поза Git, тимчасові builds очищує runner. E2.9i/E2.9 і фізичні прогалини відкриті.
+
+<a id="pc1-refinement-results"></a>
+### Refinement PC1: bounded attempts, coverage-aware swap і renderer
+
+**Refinement виконано; рекомендація — повторний no-go для PC2 і зупинити цей варіант.** Є локальна користь для порожнього B, але вона залежить від фази rAF; перша measured серія порушила заданий tail-поріг final commit, наступна серія його пройшла. Цього недостатньо для стабільного go. Нові архітектурні досліди автоматично не починаються. PC2–PC4, production caps і transport не погоджені.
+
+База — reviewed `ebaef442711aace7ecc463b071746c49b8b87a85`, чиста `plan/neural-network-lab`. [Наперед записані критерії](../../experiments/preview-pc1/CRITERIA.md), [код і відтворення](../../experiments/preview-pc1/README.md#refinement). Середовище незмінне: Node 24.22.2, Chrome 156.0.8078.79 headless, Ryzen 9 3900X, Linux 7.0.0-42-generic; справжній числовий `mountPlotBoard`/JSXGraph SVG, 800×600. Production файли лише імпортуються; test-only transform sampler/evaluate збережений.
+
+**Обмеження витрат:** emission cap і незалежний attempt cap по 4, cumulative geometry cap 2 MB як дослідні параметри. Кожна спроба витрачає attempt до coverage/copy/accounting. Після першого byte rejection preview terminal-disabled до final, без наступних копій і JSON accounting. Counters окремо рахують callbacks, attempts, copies, accountingAttempts, emissions, byte/coverage rejections і disabledSkips. Reviewer probe історичного PC1 (12 copies при 1 emission) є повідомленим зовнішнім доказом; попереднє твердження «max 4 emissions обмежує витрати» стосувалося лише emissions і **не обмежувало спроби**. Історичні цифри PC1 вище збережено без переписування.
+
+Функціональний малий cap на sigmoid у перевіреній серії: control/2000 має **2 attempts/copies/accountings, 1 emission, 1 rejection, 6 disabledSkips** при 9 callbacks; coverage/2000 — 1 attempt, 0 emissions, 1 rejection, 6 disabledSkips. Cap=1 дає по 1 rejected attempt і 0 emissions в обох arms. Не стверджується рівність числа yields історичному probe: timing/chunk boundaries відрізняються. Final продовжується без ACK і без зміни sampler deadline/budgets.
+
+**Один новий кандидат:** дешевий cursor gate чекає ≥половини target X та ≥найправішого кінця видимого B. Лише після цього bounded attempt кліпує готові хорди, об'єднує суміжні X-інтервали без заповнення gaps і перевіряє повне включення видимого B. Coverage rejection terminal; відомі оброблені gaps не заповняться пізніше цим DFS. Consumer повторює перевірку перед кожним swap відносно чинного visible snapshot; старі й нові segments не змішуються. При empty B правило половини X діє як мінімальна корисна порція. Control відтворює первісну emission/swap policy PC1 з **новим спільним attempt bound**, тому не тотожний історичному unbounded коду.
+
+**Методика:** 5 origin jobs, по одній warm-up трійці B/control/coverage на fixture; 4 paired трійки/fixture, порядок B→control→coverage / coverage→control→B із чергуванням. 60 timed jobs на серію. Перша серія виконана з attempts/rejections; після неї додано copies/accountingAttempts/disabledSkips, посилено функціональний small-cap assertion та збереження PNG поза Git, тому для перевірки зміни виконано другу повну серію. Emission/swap policy й пороги між серіями не змінювалися; жодна серія не відкинута через результат. Основна таблиця — друга, з повними counters; перша наведена окремо нижче.
+
+**Критерії до запуску:** coverage не втрачає B; у line median blank duration зменшується ≥8 ms **або** median blank rAF fraction ≥0.25; final arrival/commit median regression ≤max(3 ms,10% B), кожна пара ≤max(12 ms,25% B); median додаткова сума measured copy/accounting/post/gate/validation/clipping/swap/renderer ≤3 ms/request. Окремий progress кадр не потрібен, коли final уже готовий для найближчого кадру. Це дослідні пороги; product SLA не встановлено.
+
+| Fixture / arm | Final arrival ms | Final commit ms | Blank duration ms | Blank rAF fraction | Втрати coverage при progress commits |
+| --- | --- | --- | --- | --- | --- |
+| line / B | 18.00 [17.00–20.20] | 33.35 [32.80–33.60] | 33.35 [32.80–33.60] | 0.50 [0.50–0.50] | 0 |
+| line / control | 18.20 [17.20–19.90] | 33.20 [33.20–33.50] | 16.70 [16.70–17.00] | 0.00 [0.00–0.00] | 0 |
+| line / coverage | 17.40 [16.60–19.40] | 33.25 [32.90–33.30] | 25.00 [16.20–33.30] | 0.25 [0.00–0.50] | 0 |
+| squareY / B | 35.25 [35.10–41.80] | 50.05 [49.90–50.20] | 1.05 [1.00–1.30] | 0.00 [0.00–0.00] | 0 |
+| squareY / control | 36.50 [34.80–37.60] | 49.90 [49.70–50.10] | 1.05 [1.00–1.10] | 0.00 [0.00–0.00] | 1 |
+| squareY / coverage | 36.25 [35.10–37.90] | 49.90 [49.70–50.30] | 1.10 [1.00–1.30] | 0.00 [0.00–0.00] | 0 |
+| squareZoom / B | 24.10 [22.20–33.50] | 33.30 [33.00–50.00] | 0.90 [0.80–0.90] | 0.00 [0.00–0.00] | 0 |
+| squareZoom / control | 24.25 [22.60–29.30] | 33.30 [33.20–33.40] | 0.80 [0.80–0.90] | 0.00 [0.00–0.00] | 0 |
+| squareZoom / coverage | 24.85 [22.70–28.10] | 33.30 [33.00–33.50] | 0.80 [0.80–0.90] | 0.00 [0.00–0.00] | 0 |
+| pole / B | 39.00 [38.50–41.90] | 50.10 [49.70–50.60] | 1.10 [1.00–1.30] | 0.00 [0.00–0.00] | 0 |
+| pole / control | 39.20 [38.90–40.30] | 49.90 [49.60–50.00] | 1.20 [1.10–1.20] | 0.00 [0.00–0.00] | 4 |
+| pole / coverage | 38.70 [38.60–38.90] | 49.95 [49.70–50.10] | 1.15 [1.10–1.30] | 0.00 [0.00–0.00] | 0 |
+| sigmoid / B | 49.15 [48.00–49.90] | 66.50 [49.80–66.80] | 1.00 [1.00–1.00] | 0.00 [0.00–0.00] | 0 |
+| sigmoid / control | 49.75 [48.90–51.20] | 66.40 [50.30–66.60] | 1.05 [1.00–1.10] | 0.00 [0.00–0.00] | 4 |
+| sigmoid / coverage | 49.35 [47.50–51.70] | 58.20 [49.90–66.80] | 1.00 [1.00–1.00] | 0.00 [0.00–0.00] | 0 |
+
+Median [min–max]; timestamps rAF у кожному job унікальні. Blank duration починається з target і закінчується першим nonempty **render commit**, не доведеним physical paint; у непорожнього B це приблизно 1 ms початкової роботи. Blank fraction — порожні унікальні rAF timestamps / всі timestamps до final commit включно; це не часовий інтеграл і не physical display scanout. Видимий непорожній графік не означає повного покриття: control втрачав його частину, що явно відображено останнім стовпцем. Небезпечних arrivals у другій серії: squareY 12, squareZoom 8, pole 7, sigmoid 6; лише частина стала commits завдяки coalescing. Coverage: 0 unsafe arrivals і 0 losses у всіх 20 jobs.
+
+| Fixture | Preparation B/control/coverage median ms | Сумарні measured costs B/control/coverage median ms | Coverage attempts у 4 jobs | Progress frames coverage у 4 jobs |
+| --- | --- | --- | --- | --- |
+| line | 0.25 / 0.25 / 0.20 | 1.80 / 3.15 / 2.10 | 1, 1, 1, 1 | 0, 0, 1, 1 |
+| squareY | 0.25 / 0.20 / 0.20 | 2.55 / 4.50 / 3.95 | 1, 1, 1, 1 | 1, 1, 0, 1 |
+| squareZoom | 0.20 / 0.20 / 0.15 | 1.95 / 2.30 / 2.10 | 0, 0, 0, 0 | 0, 0, 0, 0 |
+| pole | 0.20 / 0.20 / 0.20 | 2.85 / 6.05 / 2.90 | 0, 0, 0, 0 | 0, 0, 0, 0 |
+| sigmoid | 0.40 / 0.35 / 0.30 | 2.45 / 5.40 / 2.25 | 0, 0, 0, 0 | 0, 0, 0, 0 |
+
+Суми включають worker snapshot copy/accounting/post/coverage gate і main validation/freeze/clipping/swap/renderer; початковий B render та final render включено. Preparation показана окремо. Receiver clone і browser paint не відокремлені; costs нижче clock resolution можуть округлитися до нуля. У JSON збережено всі складові й bytes, а не лише суми; endpoint heap не використано як доказ пам'яті через retained snapshots/results, без Worker peak/RSS. Coverage не робить attempts для squareZoom/pole/sigmoid: видиме B простягається до правого краю, cursor gate не пропускає ранні порції. Він зберігає графік, але для цих fixtures не покращує його coverage до final.
+
+**Перша серія та нестабільність:** для sigmoid coverage paired final-commit Δ: median +0.10 ms, максимум **+16.80 ms** при B final commit близько 50 ms — вище заданого max(12 ms,25% B). Причина спостережуваної різниці — перехід через найближчу rAF межу; не встановлено, що її спричинив Worker progress (у coverage sigmoid emissions=0), але виміряне end-to-end порушення критерію не відкидається. У другій серії всі numeric thresholds пройшли: line blank median 33.35→25.00 ms, fraction 0.50→0.25, final commit median 33.35→33.25 ms; coverage sigmoid maximum Δcommit +0.20 ms. Поліпшення line близько половини одного кадру на median, у 2/4 jobs progress став окремим commit, у 2/4 його замінив final до rAF. Відсутність окремого progress у цих двох jobs не класифікується як дефект. Першу tail-відмову та phase-sensitive виграш останній pass не усуває; загальна рекомендація залишається no-go, зупинити цей варіант.
+
+**Paint окремо від timing:** після обох серій функціональний held-final запуск перевіряє B blank, coverage progress і обидва finals за screenshots. Незалежний witness x=103, y=91 у target `[100,112]×[88,104]` дає 0 red pixels для B blank та 16 для coverage progress у перевіреному PNG; після release final в обох arms red pixels ненульові. PNG progress також переглянуто візуально: є часткова числова пряма у правильному місці. Screenshots підтверджують paint цих **функціональних** станів; вони не створюють і не доводять timing-виграш, final у measured jobs не утримувався. Arrival event, завершений `renderer.render`, унікальний rAF timestamp і screenshot paint — окремі поля/докази.
+
+**Збережені guards:** production-shaped geometry validation, freeze, незалежні внутрішні чверті ≤0.505 px, відсутність хорди 1/x через 0, кожен immutable progress segment — точний підмасив final segment, key/sequence/settled consumer guards, union coverage з gap fixture. Два held-ACK jobs мають по 1 emission і final без очікування; late ACK із попереднім key не відкриває слот нового запиту. П'ять cooperative supersessions завершилися cancelled, median latency 6.9 ms [6.4–8.3], наступний target — final. Bounds attempts/copies/accountings/emissions та small cap пройдено; 12 pole finals у кожній серії часткові `budget-exhausted`, решта 48 — `sampled`. Експеримент не має accepted/Fit/history capabilities; production isolation залишається чинним B, не новим доведеним transport.
+
+**Завершення:** збережено відтворюваний код і висновки; raw JSON/PNG поза Git, тимчасові builds очищені runner. JSXGraph build має наявне eval warning, source до runtime renderer не передається. Перевірки — дві серії experiment, функціональні bounds/ACK/cancel/pixel checks, окремий успішний запуск попереднього `run.mjs` після винесення shared fixtures і bounded-worker зміни, syntax, зміст/посилання та diff; full gate, crash-дослідження й нове фізичне приймання не виконувалися. Production src/протокол/залежності/P1–P6 незмінні; E2.9i/E2.9 та фізичні прогалини відкриті. Рішення для review: прийняти refinement і зупинити цей варіант із чинним B; PC2 та інші архітектурні спроби автоматично не запускати.
 
 <a id="viewport-geometry-preview-proposal"></a>
 ## Waiting-preview geometry E2.7c refinement — варіант B

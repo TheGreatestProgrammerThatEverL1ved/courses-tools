@@ -1,6 +1,27 @@
 # PC1: ізольований прогресивний Worker preview
 
 Відтворюваний дослід користі й витрат для [канонічної пропозиції та результатів](../../src/plot/README.md#pc1-results). Це окремий browser harness без продуктового UI, store, Fit або history. Він не входить до production build чи штатного test gate.
+<a id="refinement"></a>
+## Refinement: attempts і справжній renderer
+
+[Критерії та порядок, зафіксовані до measured серії](CRITERIA.md). [Канонічні результати refinement](../../src/plot/README.md#pc1-refinement-results).
+
+```sh
+node tools/neural-network-lab/experiments/preview-pc1/refinement-run.mjs > /tmp/pc1-refinement.json
+node tools/neural-network-lab/experiments/preview-pc1/refinement-summary.mjs /tmp/pc1-refinement.json
+```
+
+`PC1_ARTIFACT_DIR` може вказувати вже створену директорію **поза Git** для чотирьох функціональних PNG. Вони знімаються після timing, з held final тільки для функціонального paint-доказу. Без змінної PNG декодуються в пам'яті й не записуються. Runner перевіряє червоні pixels біля незалежного world witness `(103,91)` лінії x−12: B blank → 0; progress/final → ненульова кількість. Capture не є timing-метрикою. Результати JSON та PNG зберігаються поза Git; тимчасовий Vite build видаляється.
+
+`refinement.ts` coalesce-ить progress/final до одного застосування на rAF; final замінює ще не committed progress, ACK видається після validation/freeze, не після paint. Кожен timestamp у timing реєструється один раз через Set. Поля `events` містять arrival й завершені renderer commits; `frames` містять лише унікальні rAF timestamps із committed geometry. Screenshot є підтвердженим paint тільки у функціональному запиті. React/labels, OS display scanout та природний paint кожного timing кадру не виміряні.
+
+`costs` включає validation/freeze для progress і final, усі main-thread clipping, swap checks та renderer calls, включно з початковим B. Worker metrics включають preparation, snapshot copy, accounting, post та coverage gate. Сума цих витрат не відокремлює receiver deserialization і внутрішній browser paint; ціни транспорту видно також у arrival/final commit. Частина витрат нижче точності clock може бути нульовою. Додаткові oracle перевірки виконуються після final commit, поза timed window. Збережені snapshots та результати спотворюють endpoint heap як і раніше; нового висновку про peak memory немає.
+
+Worker тепер рахує `callbacks/attempts/copies/accountingAttempts/emissions/rejections/coverageRejections/disabledSkips`. `attemptCap` незалежний від emission cap, типово 4; byte rejection terminal, подальші yields тільки збільшують disabledSkips без копіювання/JSON. Coverage rejection також terminal: вже оброблений DFS gap пізніше не заповнюється. Дешевий cursor prefilter не створює масивів geometry; перевірка coverage та копіювання можливі лише всередині attempt. Після byte rejection не використовується припущення про точну монотонність JSON bytes: це консервативна політика відмови від подальшого preview, final продовжується.
+
+Малий cap: 1 byte дає 1 rejected attempt/0 emissions; 2000 bytes для control — рівно 2 copies/accountings, 1 emission, 1 rejection і подальші disabledSkips. Для coverage може бути одна більша rejected порція. Ці assertions виконуються на реальному Worker. Held ACK і late ACK з key попереднього запиту не відкривають другий слот, final завершується; guards перевіряють old key/duplicate/settled. Є п'ять cooperative supersessions із шостим terminal final. Prefix/numeric/domain oracle спільний з PC1, винесений у `fixtures.ts`; accepted publication/Fit/history відсутні в ізольованому harness.
+
+Попередній `run.mjs` збережено для порівняння без renderer; після refinement він також використовує bounded worker. Для **точного історичного** алгоритму PC1 без attempt cap джерело — reviewed commit `ebaef44`, а числа нижче й у канонічному звіті історичні. Refinement control повторює початкову emission/swap policy, але з тим самим новим attempt bound, що й coverage arm; це явно відрізняється від unbounded історичного PC1.
 ## Запуск
 
 З кореня репозиторію, Node 24.x і встановлені залежності workspace:

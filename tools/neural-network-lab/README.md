@@ -244,6 +244,33 @@ PATH=/home/olexandr/.nvm/versions/node/v24.22.2/bin:$PATH NNLAB_ARTIFACTS=/home/
 
 Новий незмінний архів: `~/.local/share/courses-tools/nnlab-browser-gate-refinement/2026-11-01-a17bee7-additional/`. Попередній `2026-11-01-9ddb592/` збережений. Залишений crash тимчасовий fixture build прибрано; завершені harnesses не повідомили cleanup errors, процесів цього runner/Playwright після завершення немає. Користувацькі JSON залишилися поза Git. Перевірено зміст, локальні посилання/якорі та whitespace документації; тести через суто документаційні зміни не повторювалися. Цей goal фіксує достовірний результат одного дозволеного запуску; native crash лишається питанням наступного refinement. E2.9i/E2.9 та touchscreen відкриті, нового manual-сеансу немає.
 
+<a id="native-crash-analysis-e27c-results"></a>
+### Локалізація native crash Node/Rolldown: 01.11.2026
+
+База `2205e8e053e3bbd5b2b3e5188c5e7824d0fdb5cb`, чисте дерево `plan/neural-network-lab`. Пряме доручення дозволило bounded діагностику й виправлення лише за підтвердженої причини. **Фазу й native-функцію локалізовано; причину первісного SIGSEGV не встановлено, fix не заявляється.** Production, harness, залежності/lockfile, P1–P6, 180 ms, бюджети, assertions і штатний паралелізм не змінювалися.
+
+Перевірено manifest усіх **302 файлів** [попереднього діагностичного архіву](#additional-parallel-gate-e27c-results), зокрема compressed core. Точний executable із core metadata — `/home/olexandr/.nvm/versions/node/v24.22.2/bin/node`; поточний binary має SHA-256 `904a6d3484241d466989f9df9ba3aab822b1496191bdb28230eb491a55c32a52`, GNU build ID `3676d6abac231964005b5786036812607133cdc8`. SHA binding збігається з первинним записом: `a598f668450446221687e79d0a288c4d5503ff528d94db77a2178b4d3bb2c3d3`. Binding stripped, GNU build ID відсутній. Початкова спроба `addr2line` без debug data показувала лише найближчий export `napi_register_module_v1`; це **не** назва faulting function.
+
+Із [офіційного релізу v1.2.9](https://github.com/rolldown/rolldown/releases/tag/v1.2.9) отримано `rolldown-binding.linux-x64-gnu.node.debuginfo.tar.zst`. Відповідність symbols встановлена через `.gnu_debuglink`: очікуваний і фактичний CRC32 **0x318ea009**. GDB з точним load offset `0x772bf95aa000` розгорнув стек faulting LWP **33463** та bounded стеки всіх **57 потоків**; повний витяг збережено поза Git. Головний Node LWP 32996 перебував у `epoll_pwait → uv_run → SpinEventLoopInternal`; інші native-потоки — зокрема Tokio/Rayon waits. Самі ці стани не доводять race, resource exhaustion чи OOM.
+
+**Підтверджений шлях падіння:** `rolldown::generate_stage::minify_chunks` (`minify_chunks.rs:69`) → `rolldown_ecmascript::ecma_compiler::dce_or_minify` (`ecma_compiler.rs:128`) → `oxc_minifier::build` → `oxc_semantic::SemanticBuilder::build` → `stats::count` → `walk_expression<oxc_semantic::stats::Counter>` у **oxc_ast_visit 0.150.0**, `generated/visit.rs:1403`. Вкладений шлях містить `walk_ts_instantiation_expression`, arguments/object/switch/function visitors. Faulting instruction — `movzbl (%r14),%r15d`, r14=`0x10000000f`. Це локалізує native AST traversal під час minification готового chunk у Vite build g-fixture; це не browser assertion і не виконання production математики. Який chunk/input і чому reference став некоректним, із доступних optimized frames не встановлено.
+
+Контрольовані перевірки, Node 24 у PATH, кожна arm виконана один раз:
+
+| Гіпотеза / команда | Спостереження | Межа висновку |
+| --- | --- | --- |
+| G-файл сам: `NNLAB_ARTIFACTS=<archive>/g-isolated node --test tools/neural-network-lab/test/browser/curve-fit-session.check.mjs` | **11/11**, exit 0, 26.1 с, skipped/cancelled=0 | Crash не є детермінованою відмовою цього окремого запуску; це не fix. |
+| Той самий Vite config/root і `fitDiagnosticsPlugin({readiness:true})`, build без server/browser | exit 0; `before-build → buildStart → generateBundle → closeBundle → after-build`, 1.02 с | Browser для build не потрібний; solo build не відтворив crash. |
+| Три одночасні незалежні Node build-only процеси з окремими outDir та тими самими options | **3/3 exit 0**, усі завершили phases | Перевірено вузьку гіпотезу міжпроцесної конкуренції; це не еквівалент усьому browser gate й не доказ відсутності race. |
+
+Build-only probe додавав лише bounded phase logger (до 32 записів), не змінював code/options minifier. Його source, точні phases/PID, logs і результати збережені в архіві. Не запускали повторів заради green, не серіалізували gate й не послаблювали перевірок.
+
+**Upstream звірка:** [#9722](https://github.com/rolldown/rolldown/issues/9722) закрито через [#9785](https://github.com/rolldown/rolldown/pull/9785), fix mimalloc-safe 0.1.62→0.1.63 увійшов у **1.1.2**. [Cargo.lock tag v1.2.9](https://github.com/rolldown/rolldown/blob/v1.2.9/Cargo.lock) уже містить mimalloc-safe **0.1.66** / libmimalloc-sys2 **0.1.62**. Описаний там second-worker module-init стек не збігається з нашим minifier/statistics traversal. Автоматичну атрибуцію #9722 відхилено. Цільові GitHub issue searches `repo:rolldown/rolldown is:issue segfault minify` і `repo:oxc-project/oxc is:issue segfault semantic` не повернули збігів; це обмежений пошук, не доказ відсутності upstream defect. Залежності навмання не оновлювалися.
+
+**Конкретний наступний крок:** у вузькому build-only diagnostic зберігати chunk code/filename у `renderChunk` перед minify та відтворювати minifier на захопленому failing input з тією самою Oxc 0.150.0; за відтворення — debug/ASan binding цього tag для перевірки AST ownership/lifetime й мінімізації input. Наразі failing chunk не ідентифіковано, тому обхід через вимкнення minify або dependency bump не обґрунтований. Повний штатний gate за дорученням потрібен після обґрунтованого fix; такого fix немає, тому новий повний gate/typecheck/build продукту не запускалися.
+
+Новий архів: `~/.local/share/courses-tools/nnlab-browser-gate-refinement/2026-11-01-2205e8e-native-analysis/`: binary metadata, symbol-match, офіційний compressed debuginfo, symbolized/thread stacks, probe source/results і manifest. Розпакований working core (~1.9 GB), debuginfo й тимчасовий probe із repo прибрано після збереження висновків; первинний compressed core/попередні архіви й користувацькі фізичні JSON збережено поза Git. Документацію перевірено на зміст, посилання/якорі й whitespace. Історичні sampling/wheel причини лишаються невідомими; нового manual-сеансу немає, touchscreen та сукупні E2.9i/E2.9 відкриті.
+
 <a id="physical-m1-point"></a>
 ### Фізичний M1-point: 29.10.2026
 

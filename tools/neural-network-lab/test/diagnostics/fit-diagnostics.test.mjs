@@ -1,7 +1,44 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { diagnosed, fitDiagnosticDestination, installFitTrace, preserveFitFailure, FIT_DIAGNOSTIC_TIMEOUT_MS } from '../browser/fit-diagnostics.mjs';
+import { EventEmitter } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { diagnosed, fitDiagnosticDestination, fitBrowserDiagnostics, installFitTrace, preserveFitFailure, FIT_DIAGNOSTIC_TIMEOUT_MS } from '../browser/fit-diagnostics.mjs';
+
+test('pre-screenshot state and Node crash/disconnect evidence survive an unreadable page; original error wins', async t => {
+  const artifacts = await mkdtemp(join(tmpdir(), 'nnlab-fit-crash-evidence-'));
+  t.after(() => rm(artifacts, { recursive: true, force: true }));
+  const browser = new EventEmitter();
+  browser.newBrowserCDPSession = async () => ({ async send(method) {
+    return { 'Browser.getVersion': { product: 'Chrome/test' }, 'Browser.getBrowserCommandLine': { arguments: ['chrome'] },
+      'SystemInfo.getProcessInfo': { processInfo: [{ type: 'browser', id: 111 }, { type: 'renderer', id: 222 }] } }[method];
+  } });
+  const page = new EventEmitter();
+  page.viewportSize = () => ({ width: 1366, height: 768 }); page.url = () => 'http://fixture/';
+  page.context = () => ({ newCDPSession: async () => ({ send: async () => ({ targetInfo: { targetId: 'target-1' } }), detach: async () => {} }) });
+  let crashed = false, reads = 0;
+  page.evaluate = async () => { reads++; if (crashed) throw new Error('page crashed'); return { theme: 'light', diagnostic: { pending: true } }; };
+  const lifecycle = await fitBrowserDiagnostics(browser, artifacts, 'fit suite');
+  fitDiagnosticDestination(page, artifacts, { lifecycle, test: 'original screenshot scenario' });
+  await lifecycle.beforeScreenshot(page, 'pending-light-desktop.png');
+  const saved = JSON.parse(await readFile(join(artifacts, 'fit-screenshot-1-before.json'), 'utf8'));
+  assert.equal(saved.state.diagnostic.pending, true); assert.equal(saved.state.theme, 'light');
+  assert.equal(saved.target.targetInfo.targetId, 'target-1'); assert.equal(saved.rendererPid, null);
+  assert.equal(reads, 1);
+  const original = new Error('locator.screenshot: Target crashed');
+  await assert.rejects(diagnosed(page, 'original screenshot', () => {
+    crashed = true; page.emit('crash'); throw original;
+  }), error => error === original);
+  browser.emit('disconnected');
+  const rows = (await readFile(join(artifacts, 'fit-browser-lifecycle.jsonl'), 'utf8')).trim().split('\n').map(row => JSON.parse(row));
+  const crash = rows.find(row => row.event === 'page-crash');
+  assert.equal(crash.test, 'original screenshot scenario'); assert.equal(crash.step, 'pending-light-desktop.png');
+  assert.equal(crash.targetId, 'target-1'); assert.equal(crash.beforeFile, join(artifacts, 'fit-screenshot-1-before.json'));
+  assert.ok(rows.some(row => row.event === 'browser-disconnected')); assert.equal(reads, 2);
+  assert.equal(JSON.parse(await readFile(crash.beforeFile, 'utf8')).state.diagnostic.pending, true);
+});
 
 test('failed wait is attempted once; one read, no release/retry, identical original error', async () => {
   const original = new Error('original wait timeout');

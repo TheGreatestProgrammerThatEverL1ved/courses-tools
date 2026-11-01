@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createPlotHarness, input, finish, publication, currentPlot, plotSnapshot, renderedGeometry,
   curveLabelGeometry, pointLabelGeometry, renderedPoint, beginPan } from './plot-helpers.mjs';
 
-import { fitDiagnosticsPlugin, fitDiagnosticDestination, diagnosed, fitScreenshot, preserveFitFailure } from './fit-diagnostics.mjs';
+import { fitDiagnosticsPlugin, fitDiagnosticDestination, fitBrowserDiagnostics, diagnosed, fitScreenshot, preserveFitFailure } from './fit-diagnostics.mjs';
 
 import { observeFitDelivery } from './fit-delivery.mjs';
 
@@ -92,12 +92,13 @@ async function translatedAccepted(page) {
 }
 
 test('h: продуктовий curve-fit control → session → справжній Worker → accepted geometry/labels', { timeout: 180000 }, async t => {
-  const { artifacts, evidence, open, productOrigin } = await createPlotHarness(t, 'fit-curve', [fitDiagnosticsPlugin()]);
+  const { artifacts, evidence, open, productOrigin, browser } = await createPlotHarness(t, 'fit-curve', [fitDiagnosticsPlugin()]);
+  const lifecycle = await fitBrowserDiagnostics(browser, artifacts, t.name);
   async function observed(t, product = false) {
     // open() navigates immediately; reload once after installing the test-only
     // delivery observer, before starting any expression or fit.
     const page = await open(t, product ? productOrigin : undefined);
-    fitDiagnosticDestination(page, artifacts);
+    fitDiagnosticDestination(page, artifacts, { lifecycle, test: t.name });
     await observeFitDelivery(page); await page.reload(); await page.locator('math-field').waitFor();
     return page;
   }

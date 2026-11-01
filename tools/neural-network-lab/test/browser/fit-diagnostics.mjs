@@ -1,4 +1,5 @@
 import { writeFile } from 'node:fs/promises';
+import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Injected only into h/g fixture builds. Production sources/bundle have no hook.
@@ -180,9 +181,81 @@ export function installFitTrace() {
 export const FIT_DIAGNOSTIC_TIMEOUT_MS = 1000;
 let failureSequence = 0;
 const destinations = new WeakMap();
-export function fitDiagnosticDestination(page, artifacts) {
+// Node-side evidence survives a renderer crash. CDP exposes process IDs and
+// target IDs separately, but no supported page -> renderer PID association.
+export async function fitBrowserDiagnostics(browser, artifacts, suite) {
+  const file = join(artifacts, 'fit-browser-lifecycle.jsonl');
+  const pages = new WeakMap();
+  let pageSequence = 0, shotSequence = 0, session;
+  const record = (event, data = {}) => {
+    try { appendFileSync(file, JSON.stringify({ utc: new Date().toISOString(), at: performance.now(),
+      nodePid: process.pid, suite, event, ...data }) + '\n'); }
+    catch (error) { console.error('Fit lifecycle evidence unavailable:', error.message); }
+  };
+  browser.on('disconnected', () => record('browser-disconnected'));
+  try { session = await browser.newBrowserCDPSession(); }
+  catch (error) { record('browser-cdp-unavailable', { error: error.message }); }
+  const query = async (method, params) => {
+    try { return await session.send(method, params); }
+    catch (error) { return { unavailable: error.message }; }
+  };
+  const [version, commandLine, processes] = await Promise.all([
+    query('Browser.getVersion'), query('Browser.getBrowserCommandLine'), query('SystemInfo.getProcessInfo'),
+  ]);
+  record('browser-identity', { version, commandLine, processes, rendererPidMapping: 'unavailable' });
+  return {
+    observe(page, test) {
+      const context = { pageId: ++pageSequence, test, viewport: page.viewportSize(), url: page.url() };
+      pages.set(page, context);
+      record('page-observed', context);
+      // Do not query the page after crash/disconnect. Keep the last persisted step.
+      page.on('crash', () => record('page-crash', context));
+      page.on('close', () => record('page-close', context));
+    },
+    async beforeScreenshot(page, path) {
+      const context = pages.get(page);
+      if (!context) return;
+      const number = ++shotSequence, saved = join(artifacts, `fit-screenshot-${number}-before.json`);
+      Object.assign(context, { step: path, viewport: page.viewportSize(), url: page.url(), beforeFile: saved });
+      record('screenshot-start', context);
+      let expired = false, timer;
+      const controller = new AbortController();
+      try {
+        await Promise.race([
+          (async () => {
+            const [state, processes, target] = await Promise.all([
+              page.evaluate(() => ({ theme: document.documentElement.dataset.theme,
+                viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio },
+                active: { tag: document.activeElement?.tagName, className: document.activeElement?.className },
+                diagnostic: window.__fitTrace?.read() })),
+              query('SystemInfo.getProcessInfo'),
+              (async () => {
+                let targetSession;
+                try { targetSession = await page.context().newCDPSession(page); return await targetSession.send('Target.getTargetInfo'); }
+                catch (error) { return { unavailable: error.message }; }
+                finally { await targetSession?.detach().catch(() => {}); }
+              })(),
+            ]);
+            if (expired) return;
+            context.targetId = target?.targetInfo?.targetId;
+            await writeFile(saved, JSON.stringify({ ...context, state, processes, target,
+              rendererPid: null, rendererPidMapping: 'unavailable: no CDP target/process association' }, null, 2), { signal: controller.signal });
+            if (!expired) record('screenshot-state-saved', context);
+          })(),
+          new Promise(resolve => { timer = setTimeout(() => { expired = true; controller.abort();
+            record('screenshot-state-deadline', context); resolve(); }, FIT_DIAGNOSTIC_TIMEOUT_MS); }),
+        ]);
+      } catch (error) { record('screenshot-state-unavailable', { ...context, error: error.message }); }
+      finally { expired = true; controller.abort(); clearTimeout(timer); }
+    },
+    screenshotOutcome(page, outcome) { record(`screenshot-${outcome}`, pages.get(page)); },
+  };
+}
+
+export function fitDiagnosticDestination(page, artifacts, { lifecycle, test } = {}) {
   const transport = [];
-  destinations.set(page, { artifacts, transport });
+  destinations.set(page, { artifacts, transport, lifecycle });
+  lifecycle?.observe(page, test);
   page.on('requestfailed', request => {
     transport.push({ url: request.url(), failure: request.failure(), observedAt: Date.now() });
     if (transport.length > 16) transport.shift();
@@ -224,6 +297,11 @@ export async function fitScreenshot(page, options) {
   if (!box || !viewport || box.width > viewport.width || box.height > viewport.height)
     throw new Error(`Graph panel does not fit screenshot viewport: ${JSON.stringify({ box, viewport })}`);
   await page.evaluate(path => window.__fitTrace.record('screenshot-start', { path }), options.path);
-  await diagnosed(page, `screenshot ${options.path}`, () => panel.screenshot(options));
+  const lifecycle = destinations.get(page)?.lifecycle;
+  await lifecycle?.beforeScreenshot(page, options.path);
+  try {
+    await diagnosed(page, `screenshot ${options.path}`, () => panel.screenshot(options));
+    lifecycle?.screenshotOutcome(page, 'end');
+  } catch (error) { lifecycle?.screenshotOutcome(page, 'failed'); throw error; }
   await page.evaluate(path => window.__fitTrace.record('screenshot-end', { path }), options.path);
 }

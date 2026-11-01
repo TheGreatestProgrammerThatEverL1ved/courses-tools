@@ -15,6 +15,69 @@
 Зміна source, математичних версій або screen extent **негайно** прибирає стару геометрію та показує «Обчислення графіка…». Viewport-only зміна зберігає окремий сумісний [waiting-preview](#viewport-geometry-preview-proposal), відкликаючи accepted slots. До coalesced submit діє локальний fence за source/версіями/viewport; після submit додатково працюють requestId/session/latest-only gates наявного scheduler. Completion старого target не може повернути попередній кадр. Попередня geometry може залишатися лише як явно позначений сумісний waiting-preview; вона не є актуальною publication. Session не запускає parsing, point evaluation або іншого математичного runtime в UI.
 
 Порожній source прибирає криву/точку, скасовує роботу й пропонує ввід. Синтаксичні/підготовчі помилки показують локальну українську діагностику; повністю недопустима область має окремий стан. `unresolved`/`budget-exhausted` показують перевірені сегменти з явним повідомленням про **часткову** побудову. Offscreen-порожній результат описується як відсутність кривої у видимій області. Transport/Worker failure прибирає геометрію та надає «Повторити побудову»; обмежене automatic recovery залишається відповідальністю scheduler. Смуга статусу має сталу висоту, щоб зміна тексту не створювала resize/submit-цикл.
+<a id="preview-coverage-proposal"></a>
+## E2.7c/preview-coverage-reported: нове покриття waiting-preview
+
+**Пропозиція, очікує рішення.** База проєктування — `2e74e90633cc0a4b39f7276146d7941366d5d4a7`; чинний B нижче залишається описом реалізації. Тут не змінено production-код, протокол, залежності, бюджети або P1–P6. [Фізичне спостереження й автоматизований контрприклад](../../README.md#physical-touchscreen-comprehensive) — вихідні докази, не гарантія покадрової поведінки телефону. E2.9i/E2.9 та фізичні прогалини залишаються відкритими.
+### Межі наявних даних
+
+`preview.ts` лише кліпує origin-хорди; `session.ts` утримує одну accepted базу. У sampler `explicit.ts` початковий stack обмежений X viewport, `domain.ts` враховує Y, а `offscreen` intervals не містять геометрії для відновлення. Bounding rectangle origin не є сертифікатом суцільного покриття: gaps можуть бути domain, offscreen, unresolved або budget-exhausted.
+
+Для `x−12` перехід `[2,14]×[−12,4]` → `[100,112]×[88,104]` не має спільного X: за утриманої справжньої Worker delivery зафіксовано 0 preview curves/labels, після release — 17 vertices і label. Навіть точна пряма не дає дозволу продовжувати хорди. Для `x²`, X=`[−1,1]`, розширення Y=`[0,0.25]` → `[0,1]` може відкрити раніше відсічені частини `|x|>0.5`; цей приклад — аналіз алгоритму, не нове вимірювання. Похибка хорди між 1 та 1.1 у x=1.05 дорівнює 0.0025: при height=600 вона зростає з 0.375 px до 1.5 px при скороченні Y-span з 4 до 1. Обидва screen scales впливають на sampling; перепроєкція не переносить гарантію точності до нового viewport.
+### Порівняння підходів
+
+| Підхід | Користь | Межа й ціна |
+| --- | --- | --- |
+| Розширене попереднє X/Y-покриття | Halo навколо поточного виду зменшує порожні краї при малому pan | Додаткові обчислення та пам'ять наперед; ширший Y при тому самому extent послаблює screen accuracy. Скінченний halo не покриє довільний стрибок або zoom-in; потрібні окремі sampling scales і бюджет |
+| Bounded reuse кількох сумісних accepted наборів | Допомагає при поверненні у вже відвідані області | Не будує невідвідану область, не повертає offscreen gaps; overlap, eviction і різні масштаби ускладнюють доказ точності. Undo не повинен ставати cache acceptance |
+| **Рекомендовано: прогресивна preview-геометрія поточного Worker-запиту** | Показує завершені перевірені інтервали нового виду до фінального результату; використовує ту саму роботу sampler | Потребує окремого preview message та fences, bounded передачі й валідації. До першої доставки нове покриття може бути порожнім; швидка supersession може не дати жодної порції |
+
+Рекомендація — третій підхід із чинним B як fallback до першої корисної порції. Окремий speculative Worker, halo, історичний cache та повторний coarse pass не пропонуються. Поточний точний запит має безумовний пріоритет; preview є побічним продуктом його вже виконаної роботи. Це не обіцяє безперервної правильної кривої для довільного переходу без нових обчислень чи доставки.
+### Запропонований контракт даних та життєвого циклу
+
+Worker формує immutable cumulative snapshot тільки із завершених sampler segments і gaps; незавершений інтервал не з'єднується з наступним. Проби без чинного bounds gate не стають хордою. Snapshot містить discriminant preview, повні metadata запиту, Worker sessionId, sequence, source/curve ID, origin viewport/extent, sampling policy/limits identity, segments, resolved gaps та явний необроблений X-діапазон. Він не має семантики `current` чи фінального `sampled`; domain/offscreen висновки стосуються тільки origin. Фінальна відповідь лишається єдиним кандидатом accepted publication.
+
+Ключ математичної сумісності для локального показу: source, documentEpoch, mathRevision, inputRevision, integer width/height та identity sampling policy/математичного режиму в живій plot session. Для **надходження нової порції** додатково обов'язкові exact viewport bounds/revision, requestId, Worker sessionId, live request object/generation і sequence, більший за вже прийнятий. Сам збіг source або повернення A→B→A недостатній. Майбутні залежності входять до ключа до дозволу reuse.
+
+Стара B-база й нова Worker-порція мають різні provenance (`accepted-origin` / `worker-progress`). Перша порція з видимою перевіреною хордою атомарно замінює B; їхні сегменти не зшиваються. Подальші cumulative snapshots замінюють попередню порцію цілком. Порожня progress-порція не прибирає B, але фінальний empty/domain/offscreen результат прибирає його. Labels і board використовують один snapshot та поточний viewport. Notice розрізняє попередню геометрію й частково побудовану поточну, зберігає busy та не обіцяє повного покриття.
+
+При наступній viewport-only зміні вже валідована порція може тимчасово перепроєктуватися за правилами B, з незмінним origin, без chaining derived geometry; запізнілі порції старого запиту вже відхиляються. Source/math/input/epoch/extent change, invalid viewport, empty source, error/recovery/restart/retry/cancel/dispose синхронно відкликають обидва джерела й generation до paint. Новий same-text source/epoch не відновлює старі дані. Style/theme/visibility/label читаються актуальні без математичного submit.
+
+Session тримає не більше однієї accepted fallback-бази та одного progress snapshot; renderer має лише один derived кадр. Після фінального acceptance progress звільняється, fallback замінюється фінальним результатом. При invalidation/dispose всі посилання й pending delivery звільняються. Пам'ять не записується в document, history, persistence чи export. Fit читає тільки чинні accepted slots за незмінними fences: навіть точна progress-пряма або повернення до origin не вмикає Fit. Pending Fit intent не відновлюється через preview.
+### Scheduling, ресурси й вичерпання
+
+Наявний scheduler має один active і latest pending; supersession кооперативно cancel-ить sampler, watchdog захищає від зависання. Запропонований progress handler не завершує ticket, не записує `previous/current`, не очищує watchdog, не скидає його deadline і не витісняє pending. Identity/shape/finite numbers/розміри/segments перевіряються до зміни будь-яких slots. Duplicate/out-of-order/wrong-session/старі final replies не змінюють ні preview, ні статус. Final acceptance закриває progress generation до callback; пізня порція не відновлює waiting.
+
+Preview створюється лише на вже наявних cooperative yield межах, за наявності нових завершених інтервалів. Пропонується один непідтверджений progress message на запит із acknowledgement; поки він у дорозі, sampler продовжує основну роботу, а нові проміжні snapshots не накопичуються. ACK не є умовою завершення або фінальної відповіді. Новий target/cancel відкликає pending preview без replay; запізнілий ACK звіряє session/request/sequence. Final має пріоритет над ще не надісланим preview. UI coalesce-ить показ до одного rAF; hard invalidation лишається синхронною.
+
+Факти коду: типові межі — 20 000 evaluations, 8192 vertices, depth 24, 1500 ms, 2048 intervals; chunks 32 evaluations/8 ms; wire geometry cap 2 000 000 bytes. Це ліміти, не виміряні витрати. Нижня оцінка числового payload 8192 пар Float64 — 131 072 bytes; JS arrays, gaps, clone, validation і SVG додають невиміряну пам'ять. Cumulative copies можуть дати значну сумарну ціну навіть при bounded live memory.
+
+Перед реалізацією пропонується окремо погодити preview cap: максимум 4 emissions на запит і сумарно не більше одного чинного geometry byte cap для preview payload цього запиту; кожен snapshot також проходить чинну межу геометрії. Це кандидати для вимірювання, не чинні бюджети й не доведений оптимум. Лічильник bytes рахується за тим самим wire accounting, а не наведеною нижньою Float64-оцінкою. При перевищенні пропускати progress, продовжувати final; accepted sampling limits/tolerance не послаблювати. Витрати підготовки preview входять у час поточної роботи, без подовження deadline. Потрібне порівняння з B: час до першої видимої хорди/фіналу, allocations/peak memory, bytes, cancellations і main-thread validation/paint. Жодного нового latency SLA або виграшу на фізичному пристрої тут не виміряно.
+
+Коли покриття відсутнє, залишаються порожній waiting і чесний статус; при unresolved/domain/budget gaps — тільки перевірені сегменти, без містків чи екстраполяції. Частковий фінал замінює preview як і нині. Якщо progress overhead суттєво погіршує фінал, emission вимикається/пропускається; збільшення production бюджету не є автоматичним рішенням.
+### Bounded етапи після окремого погодження
+
+Наведені ID — запропоновані підзадачі цього refinement, ще не доручення реалізації. Кожна потребує окремого goal/review; новий transport не ховається в UI-задачу.
+
+| ID / залежність | Межа результату та приймання |
+| --- | --- |
+| PC1 / рішення користувача | Уточнити preview envelope/ACK, byte accounting, cap і числові критерії допустимого overhead за вимірюванням прототипу поза production. Порівняти з B на однакових fixtures; за неприйнятної ціни повернути рішення на review |
+| PC2 / PC1 | Worker sampler progress + scheduler transport, без UI. Детерміновані stale/duplicate/out-of-order/final-before-progress, cancel/ACK/restart/watchdog checks; один active/latest pending; accepted payload і policy незмінні |
+| PC3 / PC2 | Session provenance, atomic board/label swap, lifecycle та notice. Fit/history/export ізоляція; hard fence до paint, cleanup/remount; один bounded progress snapshot |
+| PC4 / PC3 | Real Worker end-to-end і цільові regressions нижче, незалежна числова перевірка та вимірювання витрат; повний відповідний gate майбутньої реалізації. Фізичне приймання лишається окремим комплексним сценарієм, наявні записи повторно не запитуються |
+
+| Сценарій | Критерій майбутнього приймання |
+| --- | --- |
+| `x−12`, заданий великий pan | При утриманні **всіх** deliveries нових хорд немає. Окремо release progress при held final: видима пряма з `y=x−12`, provenance progress, busy, accepted slots порожні; release final дає ready без history write |
+| `x²`, Y expansion і zoom-in | Нові Worker-сегменти відновлюють доступні ділянки біля ±1; незалежні внутрішні точки перевіряють screen error за чинними accepted критеріями для origin progress. Старий projected B не видається за точний target result; бюджетні gaps допустимі й видимі як partial |
+| `1/x` | Жодна progress/accepted хорда не перетинає x=0; gaps зберігаються при clipping та замінах, labels лише на наявних хордах |
+| Швидкий zoom | Latest pending bounded, нові targets cancel-ять старі; final останнього target не голодує через progress/ACK. Виміряти bytes/latency проти B; перервана робота не зобов'язана дати preview |
+| Source/epoch, resize A→B→A | Синхронний hard fence; held replies/ACK від A не повертають його геометрію після зміни, навіть при однаковому тексті та bounds |
+| Stale/duplicate/recovery | Progress не змінює publication/watchdog/history; wrong IDs і повтор sequence ігноруються, malformed current payload проходить визначений protocol failure; старий callback не прибирає свіжий retry |
+| Fit, Undo/Redo, rollback | Preview не дає Fit capability; viewport Undo/Redo лише перепроєктує сумісні дані й запускає чинний sampling, source/epoch undo invalidates. Один жест — один Undo, preview не додає history/export data; rollback повертає bounds за чинним lifecycle |
+
+**Рішення для користувача:** погодити рекомендований прогресивний Worker-підхід і PC1 як наступний окремий обсяг; кандидати caps та допустимий overhead мають бути уточнені й погоджені до production реалізації. Зараз виконано лише дизайн; наявний gate 243/243 бази — попередній доказ чинної реалізації, не перевірка запропонованого протоколу.
+
 <a id="viewport-geometry-preview-proposal"></a>
 ## Waiting-preview geometry E2.7c refinement — варіант B
 

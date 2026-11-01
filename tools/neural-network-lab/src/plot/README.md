@@ -1,6 +1,9 @@
 # Числовий renderer E2.7c, точки E2.8a та стилі E2.8b/c
 
 **E2.7c пройшов зовнішнє review за повідомленням користувача для `06905606f114a052e1f073b41ba795e8bc63bb62`. E2.8a, E2.8b та E2.8c реалізовано, очікують review.** Панель «Графіки» показує один source наявного MathLive-редактора. [E2.7b](sampling/README.md) пройшов зовнішнє review за повідомленням користувача для `6323fd491ca4970e96a99607ee8b39eef8591cef`. Реалізовані явні криві й окремі точки; повні CALC-01/D-05/D-06 залишаються відкритими.
+## Extreme zoom і числова межа JSXGraph
+
+[board.ts](board.ts) підключає дві вузькі поправки до pinned JSXGraph 1.13.3: native `Math.hypot` замість naive sum-of-squares та [нормування осьового screen-line equation](renderer-arithmetic.ts) перед `meetLineBoard`, лише якщо його проміжні добутки можуть overflow. Поправки діють на спільний модуль JSXGraph цього frontend; це не зміна глобального `Math`, evaluator/Worker чи navigation transforms. Під час оновлення залежності потрібно повторно звірити runtime methods і regression, оскільки TypeScript declarations не описують ці внутрішні методи. Звичайний `meetLineBoard` path збережений; viewport/числова geometry не обрізаються й не масштабуються приховано. [Контрприклад, red/green, арифметика, перевірені масштаби та межі доказів](../../README.md#extreme-zoom-e27c-results) — у README тулу. Профіль `isViewport`, точність/atomic rejection navigation і sampling budgets незмінні.
 ## Шлях даних і актуальність
 
 `ExpressionEditor` → `DocumentStore.expressionSource` → [session.ts](session.ts) → наявний [scheduler/Worker](../workers/README.md#sampling-e27b) → accepted geometry → [adapter.ts](adapter.ts) → JSXGraph SVG.

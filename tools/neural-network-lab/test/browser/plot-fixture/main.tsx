@@ -44,6 +44,9 @@ const api = {
     const board = [...active].at(-1);
     return { created, freed, active: active.size, plotting, box: board?.getBoundingBox(),
       width: board?.canvasWidth, height: board?.canvasHeight,
+      axes: board ? Object.values(board.defaultAxes).map((axis: any) => ({
+        delta: axis.defaultTicks.ticksDelta, ticks: axis.defaultTicks.ticks.length,
+      })) : [],
       points: board ? Object.values(board.objects).filter((o: any) => o.elType === 'point' && o.visProp.cssclass === 'numeric-plot-point').map((p: any) => ({
         id: p.id, coordinates: [p.X(), p.Y()], screen: p.coords.scrCoords.slice(1),
         cx: Number(p.rendNode.getAttribute('cx')), cy: Number(p.rendNode.getAttribute('cy')),

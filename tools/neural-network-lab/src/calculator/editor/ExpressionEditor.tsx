@@ -22,6 +22,8 @@ function nextFocus(field: HTMLElement, backwards: boolean): HTMLElement | null {
 export function ExpressionEditor({ store, source }: { store: DocumentStore; source: string }) {
   const host = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<MathfieldElement | null>(null);
+  const keypad = useRef<HTMLButtonElement>(null);
+  const keyboardDismissed = useRef(false);
   const [message, setMessage] = useState('');
 
   useEffect(() => {
@@ -34,7 +36,7 @@ export function ExpressionEditor({ store, source }: { store: DocumentStore; sour
     fieldRef.current = field;
     field.setAttribute('aria-label', 'Вираз');
     field.className = 'expression-field';
-    field.mathVirtualKeyboardPolicy = 'manual';
+    field.mathVirtualKeyboardPolicy = 'auto';
     host.current!.append(field);
     field.inlineShortcuts = {
       ...field.inlineShortcuts,
@@ -43,6 +45,72 @@ export function ExpressionEditor({ store, source }: { store: DocumentStore; sour
     field.inlineShortcutTimeout = 0;
     field.value = store.getSnapshot().document.expressionSource;
     let mounted = true;
+    keyboardDismissed.current = false;
+    const keyboard = window.mathVirtualKeyboard;
+    let touchFocus = false, allowTouchFocus = true;
+    let outsideFocus: HTMLElement | null = null;
+    const revokeTouchFocus = () => {
+      if (!mounted || !touchFocus || allowTouchFocus || document.activeElement !== field) return;
+      field.blur();
+      if (outsideFocus?.isConnected) outsideFocus.focus();
+    };
+    const onKeyboardToggle = (event: Event) => {
+      const showing = (event as CustomEvent<{ visible: boolean }>).detail.visible;
+      if (showing && keyboardDismissed.current) event.preventDefault();
+      if (!showing) keyboardDismissed.current = true;
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const path = event.composedPath();
+      if (path.includes(keypad.current!)) {
+        touchFocus = event.pointerType === 'touch'; allowTouchFocus = true; return;
+      }
+      if (path.includes(field)) {
+        touchFocus = event.pointerType === 'touch'; allowTouchFocus = true;
+        const toggle = path.some(el => el instanceof Element && el.getAttribute('part') === 'virtual-keyboard-toggle');
+        // An internal toggle owns its show/hide. A fresh field tap also works
+        // after manual dismissal while the field has retained focus.
+        if (toggle) { if (!keyboard.visible) keyboardDismissed.current = false; return; }
+        keyboardDismissed.current = false;
+        if (touchFocus && document.activeElement === field) keyboard.show();
+        return;
+      }
+      // MathLive keycaps live outside the editor in the shared keyboard portal.
+      if (path.some(el => el instanceof Element && el.classList.contains('ML__keyboard'))) return;
+      if (!touchFocus) return;
+      allowTouchFocus = false; outsideFocus = null;
+      keyboardDismissed.current = true;
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      if (event.target !== field) { outsideFocus = document.activeElement as HTMLElement | null; return; }
+      // A real touch also works on hybrids whose primary pointer is fine.
+      if (touchFocus && allowTouchFocus && !keyboardDismissed.current) queueMicrotask(() => {
+        // The native sink focus precedes MathLive's keyboard connection.
+        if (mounted && touchFocus && allowTouchFocus && !keyboardDismissed.current
+          && document.activeElement === field) keyboard.show();
+      });
+      // MathLive 0.110.0 can focus its sink 60 ms after a touch has already
+      // moved outside. Revoke that late focus, preserving the actual control.
+      if (touchFocus && !allowTouchFocus) {
+        // Let MathLive finish its synchronous focus/blur guard first. Hiding
+        // on pointerdown would relayout the page before the control's click.
+        queueMicrotask(revokeTouchFocus);
+      }
+    };
+    const onOutsideClick = () => {
+      // A plot tap can prevent the browser's default focus change. Observe its
+      // completed click after the external control/React handler has run.
+      if (!touchFocus || allowTouchFocus) return;
+      keyboard.hide();
+      queueMicrotask(revokeTouchFocus);
+    };
+    const onKeyboardNavigation = (event: KeyboardEvent) => {
+      if (event.key === 'Tab') { touchFocus = false; keyboardDismissed.current = false; }
+    };
+    keyboard.addEventListener('before-virtual-keyboard-toggle', onKeyboardToggle);
+    document.addEventListener('pointerdown', onPointerDown, { capture: true, passive: true });
+    document.addEventListener('focusin', onFocusIn, true);
+    document.addEventListener('click', onOutsideClick, { passive: true });
+    document.addEventListener('keydown', onKeyboardNavigation, true);
     let exitTimer = 0;
     const exitAfterMathLiveFocus = (target: HTMLElement | null) => {
       if (exitTimer) return;
@@ -51,6 +119,8 @@ export function ExpressionEditor({ store, source }: { store: DocumentStore; sour
       exitTimer = window.setTimeout(() => {
         exitTimer = 0;
         if (!mounted || document.activeElement !== field) return;
+        keyboardDismissed.current = true;
+        keyboard.hide();
         field.blur();
         if (target?.isConnected) target.focus();
       }, 75);
@@ -91,6 +161,11 @@ export function ExpressionEditor({ store, source }: { store: DocumentStore; sour
     return () => {
       mounted = false;
       clearTimeout(exitTimer);
+      keyboard.removeEventListener('before-virtual-keyboard-toggle', onKeyboardToggle);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('focusin', onFocusIn, true);
+      document.removeEventListener('click', onOutsideClick);
+      document.removeEventListener('keydown', onKeyboardNavigation, true);
       field.removeEventListener('input', onInput);
       field.removeEventListener('change', save);
       field.removeEventListener('undo-state-change', onUndoState);
@@ -103,9 +178,11 @@ export function ExpressionEditor({ store, source }: { store: DocumentStore; sour
 
   return <div className="expression-editor">
     <div className="expression-line"><span className="expression-number" aria-hidden="true">1</span><div ref={host} /></div>
-    <button className="keypad-toggle" type="button" aria-label="Математична клавіатура" title="Математична клавіатура" onClick={() => {
+    <button ref={keypad} className="keypad-toggle" type="button" aria-label="Математична клавіатура" title="Математична клавіатура" onClick={() => {
+      const opening = !window.mathVirtualKeyboard.visible;
+      keyboardDismissed.current = !opening;
       fieldRef.current?.focus();
-      if (window.mathVirtualKeyboard.visible) window.mathVirtualKeyboard.hide(); else window.mathVirtualKeyboard.show();
+      if (opening) window.mathVirtualKeyboard.show(); else window.mathVirtualKeyboard.hide();
     }}>Клавіатура</button>
     <p className="expression-help">Один вираз. Enter: ввід; Esc: вихід; Tab: далі.</p>
     {message && <p className="expression-message" role="alert">{message}</p>}

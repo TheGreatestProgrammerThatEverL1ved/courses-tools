@@ -252,8 +252,8 @@ export async function createPlotHarness(t, name, fixturePlugins = []) {
   const productOrigin = `http://127.0.0.1:${production.address().port}`;
   browser = await chromium.launch({ executablePath: process.env.NNLAB_CHROMIUM || '/opt/google/chrome/chrome', headless: true, timeout: 15000 });
   evidence.chrome = browser.version();
-  async function open(t, url = origin, delay = false) {
-    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } }); page.setDefaultTimeout(15000);
+  async function open(t, url = origin, delay = false, contextOptions = {}) {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, ...contextOptions }); page.setDefaultTimeout(15000);
     const errors = []; page.on('pageerror', e => errors.push({ message: e.message, stack: e.stack, url: page.url() }));
     t.after(async () => { try { assert.deepEqual(errors, []); } finally { await page.close(); } });
     await observeWorkers(page);

@@ -203,6 +203,22 @@ npm run build
 
 Цільові три suites — **53/53**, skipped/cancelled=0, 57.1 с; три typecheck та Vite build успішні (попередні JessieCode eval/chunk warnings). Додаткові тимчасові мінімальні probes містили лише незмінний reverse-input сценарій і один `sigmoid peak 0` з тих самих suites/fixtures, без skips/retries; **4/4** з parents. Вони перевірили розширений coordinator trace. Це не заміна повного gate і не підтвердження виправлення двох невідтворених відмов. Нового manual-сеансу немає; E2.9i/E2.9 та touchscreen не закриті.
 
+**Один фінальний штатний паралельний gate — незавершений.** Запущено на чистому `9ddb592a6cfdfa798ea40784816717ce9965b2b8` після наведених перевірок:
+
+```sh
+PATH=/home/olexandr/.nvm/versions/node/v24.22.2/bin:$PATH NNLAB_ARTIFACTS=/tmp/nnlab-gate-refinement/final npm run test:browser -w @courses-tools/neural-network-lab
+```
+
+Команда стартувала 01.11.2026 о 09:04:16 UTC; останній запис log — 09:05:21 UTC. Tool повернув terminal exit **143**, процесів цього test runner/Playwright після завершення немає. Підсумку pass/fail runner не встиг записати; джерело завершення не встановлене. Відомого assertion failure у записаній частині немає, але ordered output неповний, тому це не доказ відсутності інших відмов. Gate **не green і не повторювався**. Повторний build/бюджет/timeout/паралелізм для його приховування не змінювалися.
+
+До обриву log підтвердив extreme suite **13/13** і успішний новий notice leaf. Збережений `sampling-browser.json` містить той самий `sigmoid peak 0`: `current/ok/sampled`, gaps=[], 549 evaluations/138 vertices/depth 18, без refusal; document 35.4 ms, preparation 8.0 ms, до sampling після preparation 56.5 ms, sampling 696.2 ms, shared до sampling-end 796.2/1500 ms, 50 yields / 222.5 ms сумарного wall time. `touch-navigation-browser.json` зберіг успішний reverse-input сценарій: wheel після up у 1075.0 ms має hover=true, canBegin=true, active=null, retiring=0, tail/burst=null, hit=точка; його native event prevented=true. Ці завершені сценарії не підміняють сукупний gate. `curve-fit-session/fit-wait-failure-1.json` є очікуваним **controlled collector failure** на `x+q` з чинного тесту, не новою історичною відмовою.
+
+Після обриву окремий bounded diagnostic перевірив лише гіпотезу про порядок Worker delivery/mouse-up: справжній result утримано наявним fixture observer, доставлено до up або після up, потім current-publication fence та native wheel. Обидва порядки пройшли (3/3 з parent), hover лишився true; arbitrary sleeps/повторних спроб немає. Гіпотеза не підтвердилася, тестову підготовку не змінено. Це діагностика відкритого питання, не ще один фінальний gate.
+
+**Залишкові блокери:** немає мінімального failing repro/точного exhausted budget для первісного sigmoid і конкретного guard для первісного wheel; немає завершеного фінального gate через exit 143. Виправленим позначено лише notice assertion. Повну ціль усунення трьох відмов не оголошено виконаною.
+
+Логи всіх виконаних прогонів, command/SHA/environment/terminal metadata, bounded JSON traces та чотири переглянуті notice PNG з checksum manifest збережено **поза Git** у `~/.local/share/courses-tools/nnlab-browser-gate-refinement/2026-11-01-9ddb592/`. Одноразові probe scripts, непотрібні screenshots/build directories і робочий `/tmp/nnlab-gate-refinement/` прибрано після перенесення фактів та перевірки копій. Нові локальні посилання/якорі й whitespace перевірено. Production `src/` тотожний reviewed `d3cae3a`; SHA-256 користувацького `1793456626993-d93bf4fa.json` незмінний: `9aecd7c449bec6dd1a3ba82699f1de9f2b333b0ac54a9d1d10c39cfa6c05912b`.
+
 <a id="physical-m1-point"></a>
 ### Фізичний M1-point: 29.10.2026
 

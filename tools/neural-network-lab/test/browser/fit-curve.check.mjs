@@ -165,7 +165,7 @@ test('h: продуктовий curve-fit control → session → справжн
     evidence.scenarios.push({ name: t.name, source, viewport: v });
   });
 
-  await t.test('refinement: fallback font, narrow pending/transport recovery fit without scrolling and keep extent/focus', async t => {
+  await t.test('refinement: fallback font, readable scrollable transport notice, keyboard retry and stable extent', async t => {
     const page = await observed(t);
     // A wider installed fallback reproduces a wrapped control label without
     // changing the product font size, notice text or 360px viewport.
@@ -184,15 +184,54 @@ test('h: продуктовий curve-fit control → session → справжн
       await page.evaluate(() => window.__fitWire.release()); await status(page, 'applied'); await accepted(page, 'fallback applied');
       await page.evaluate(() => { window.__fitWire.transport = true; });
       await fit(page).click(); await status(page, 'failed');
-      const transport = await page.locator('.plot-notice').evaluate(el => ({ scroll: el.scrollHeight, client: el.clientHeight }));
+      const notice = page.locator('.plot-notice'), error = page.locator('.plot-fit-error');
+      const transport = await notice.evaluate(el => ({ scroll: el.scrollHeight, client: el.clientHeight,
+        width: el.clientWidth, scrollWidth: el.scrollWidth, height: el.getBoundingClientRect().height,
+        overflow: getComputedStyle(el).overflowY }));
+      assert.equal(transport.height, 224); assert.equal(transport.overflow, 'auto');
+      assert.ok(transport.scrollWidth <= transport.width + 1, JSON.stringify(transport));
+      assert.equal(await error.getAttribute('role'), 'status');
+      assert.equal(await error.getAttribute('aria-live'), 'polite');
+      assert.ok((await error.textContent()).trim().length > 0);
+      assert.equal(await fit(page).getAttribute('aria-describedby'), await error.getAttribute('id'));
+      const beforeScroll = (await plotSnapshot(page)).snapshot;
+      // Long diagnostics may scroll inside the fixed notice. Reach their last
+      // line with native input and prove that neither text nor plot is clipped.
+      await notice.scrollIntoViewIfNeeded();
+      const box = await notice.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      if (transport.scroll > transport.client) {
+        await page.mouse.wheel(0, transport.scroll);
+        await page.waitForFunction(() => {
+          const el = document.querySelector('.plot-notice');
+          return el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+        });
+      }
+      const readable = await error.evaluate(el => {
+        const r = el.getBoundingClientRect(), host = el.closest('.plot-notice'), n = host.getBoundingClientRect();
+        const css = getComputedStyle(el);
+        return { contained: r.top >= n.top + host.clientTop && r.bottom <= n.top + host.clientTop + host.clientHeight
+          && r.left >= n.left && r.right <= n.right,
+          font: parseFloat(css.fontSize), line: parseFloat(css.lineHeight), overflow: el.scrollWidth <= el.clientWidth + 1 };
+      });
+      assert.ok(readable.contained && readable.overflow && readable.font >= 13 && readable.line >= readable.font, JSON.stringify(readable));
+      assert.deepEqual((await plotSnapshot(page)).snapshot, beforeScroll);
       await fitScreenshot(page, { path: join(artifacts, `fit-curve-refinement-transport-${theme}-${size}.png`) });
-      assert.ok(transport.scroll <= transport.client + 1, JSON.stringify(transport));
       assert.deepEqual(await extent(page), idleExtent);
       await page.evaluate(() => { window.__fitWire.transport = false; });
-      await diagnosed(page, `recovery click ${theme}/${size}`, () => page.getByRole('button', { name: 'Відновити обчислення', exact: true }).click());
+      await fit(page).focus(); await page.keyboard.press('Tab');
+      const retry = page.getByRole('button', { name: 'Відновити обчислення', exact: true });
+      assert.equal(await retry.evaluate(el => {
+        const r = el.getBoundingClientRect(), n = el.closest('.plot-notice').getBoundingClientRect();
+        return el === document.activeElement && el.matches(':focus-visible') && !el.disabled
+          && r.top >= n.top && r.bottom <= n.bottom && r.left >= n.left && r.right <= n.right
+          && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+      }), true);
+      await page.keyboard.press('Enter');
       assert.equal(await fit(page).evaluate(el => el === document.activeElement), true);
       await diagnosed(page, `recovery availability ${theme}/${size}`, () => page.waitForFunction(() => document.querySelector('.plot-curve-fit button').getAttribute('aria-disabled') === 'false'));
       assert.deepEqual(await extent(page), idleExtent);
+      evidence.scenarios.push({ name: t.name, theme, size, transport, readable, idleExtent });
     }
   });
 

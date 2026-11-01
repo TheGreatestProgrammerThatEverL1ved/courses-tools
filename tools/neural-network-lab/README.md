@@ -139,7 +139,7 @@ Initial point=(8,−4), screen/SVG=(463,304.5), label «Фізична точк�
 <a id="extreme-zoom-e27c-results"></a>
 ### Extreme zoom-out: E2.7c refinement, 31.10.2026
 
-**Відтворено зависання renderer і додано виправлення; очікує review.** База `9bb796ddec3620f7ec783a14f4d4785188025d91`, гілка `plan/neural-network-lab`, початкове дерево чисте. Це автоматизоване продовження [повідомлення користувача](#physical-desktop-followup), а не доказ точного source/build/input первісного інциденту: вони залишаються невідомими. Нового manual-сеансу немає; touchscreen та сукупні E2.9i/E2.9 відкриті.
+**Відтворено зависання renderer; виправлення `d3cae3afc94feb47abda24efd8282de44694f954` прийнято review за повідомленням користувача 01.11.2026.** Незалежно підтверджено unit 2/2, extreme-browser 13/13 і build/typecheck. База `9bb796ddec3620f7ec783a14f4d4785188025d91`, гілка `plan/neural-network-lab`, початкове дерево чисте. Це автоматизоване продовження [повідомлення користувача](#physical-desktop-followup), а не доказ точного source/build/input первісного інциденту: вони залишаються невідомими. Нового manual-сеансу немає; touchscreen та сукупні E2.9i/E2.9 відкриті.
 
 **Відтворення й локалізація.** Linux Mint 22.1 x86_64, Node 24.22.2, Chrome 156.0.8078.79 headless, JSXGraph 1.13.3, desktop 1366×768/DPR=1, renderer 657×424. Перевірені альтернативи source — `(2,4)`, `x`, `x^2`; жодна не приписується первісному інциденту. Пряме встановлення `X=Y=[−10^155,10^155]` зависає для всіх трьох ще на UI-update осей, незалежно від sampling. Окремий короткий navigation route: справжній `page.mouse.wheel(0,600)` над центром площини після початкових bounds `±10^154` переходить приблизно до `±2·10^154` і спричиняє те саме зависання. На reviewed `board.ts` сусідні `±1.3·10^154` повертають керування (63/61 ticks), `±1.4·10^154` — зависають.
 
@@ -174,6 +174,34 @@ npm run test:browser -w @courses-tools/neural-network-lab
 - `touch-navigation.check.mjs:364`: timeout очікування нової viewportRevision після native wheel. Збережена діагностика має source `(8,-4)`, current publication/rev=1, history=1/0/inactive, extent=657×424; wheel у 1184.6 мс має trusted=true, board=true, prevented=false після mouse up у 1120.5 мс. Нового numerical preview не було; точний guard відмови не встановлено. Поточні hover/ownership/P1–P6 та 180 мс не змінювалися. Фізичного touchscreen-сеансу чи нового touch refinement не починали.
 
 Чинні plot, preview/hint, point-fit, keyboard/mouse lifecycle, viewport transform/lock, wheel/outside suites у цьому повному прогоні пройшли. Це не закриття сукупних E2.9/PERF чи перелічених трьох питань. Accepted/preview/Fit separation, gaps, P1–P6, 180 мс та current-hover g.3 залишені в чинних компонентах. Одноразові diagnostic scripts/логи прибрано після перенесення фактів сюди; regression fixtures збережено. Фінальна звірка: 639 локальних посилань/якорів трьох змінених документів, diff без whitespace-помилок; SHA-256 фізичного `1793456626993-d93bf4fa.json` залишився `9aecd7c449bec6dd1a3ba82699f1de9f2b333b0ac54a9d1d10c39cfa6c05912b`. Користувацькі JSON не редагувалися й не додаються до Git.
+
+<a id="browser-gate-refinement-e27c-results"></a>
+### Залишкові відмови browser gate: E2.7c refinement, 01.11.2026
+
+База `d3cae3afc94feb47abda24efd8282de44694f954`, чисте початкове дерево, гілка `plan/neural-network-lab`. Linux Mint 22.1 x86_64, Node 24.22.2, Chrome 156.0.8078.79 headless. Production `src/`, математичні бюджети, assertions sampling/wheel, timeout і штатний паралелізм не змінено. Native hypot/axis fix та extreme regressions збережені. **Доведено й виправлено одну застарілу перевірку; дві історичні причини поки відкриті.** Успішне відтворення послідовності дій не вважається відтворенням відмови.
+
+**Notice.** Початковий діагностичний штатний паралельний прогін із read-only wheel trace повторив `scrollHeight=253/clientHeight=223` для DejaVu Sans, 360×800, light; підсумок **230/232**, одна leaf-відмова та її parent, skipped/cancelled=0, 106.5 с. Зіставлення з [погодженим fixed-height notice](src/plot/README.md#навігаційна-підказка-поза-координатною-площиною) встановило причину: старий assertion забороняв дозволену внутрішню вертикальну прокрутку довгої діагностики. UI-дефект цим випадком не доведено. [Регресія](test/browser/fit-curve.check.mjs) тепер позитивно перевіряє 224 px notice, відсутність горизонтального overflow, повний error-текст після native wheel scroll, font/line-height, live status і зв’язок `aria-describedby`, Tab до видимого retry з `:focus-visible`/hit-test, Enter recovery й повернення focus до Fit. Snapshot під час scroll і extent у pending/failed/recovered незмінні. Нормальний pending досі перевіряється без scroll. Матриця — light/dark × 360×800, 1366×768, 960×500; PNG вузького transport-повідомлення в обох темах переглянуто.
+
+**Sampling — причина історичного exhaustion не встановлена.** На незмінному production Worker `sigmoid peak 0` пройшов початковий паралельний прогін, цільовий набір і мінімальний один-request сценарій. У всіх трьох typed result — `current → ok → sampled`, gaps порожні, 549 evaluations/138 vertices/depth 18; ліміт shared meter — 1500 ms, refusal відсутня. [Наявна bounded timing діагностика](test/browser/sampling-diagnostics.mjs) лишилася незмінною. Вимірювання Worker `performance.now`, округлено до 0.1 ms:
+
+| Прогін | Document | Preparation | Вхід у sampler після preparation | Sampling | Shared до sampling-end | Yield count / сумарний wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Початковий штатний паралельний | 38.4 | 3.6 | 33.3 | 1174.3 | 1249.6 | 68 / 374.4 |
+| Цільові три suites | 17.3 | 2.3 | 21.0 | 249.4 | 290.0 | 23 / 71.4 |
+| Мінімальний один peak request | 16.9 | 2.2 | 19.8 | 225.1 | 264.1 | 21 / 62.1 |
+
+Це wall time, не CPU-профіль. Різниця часу не встановлює CPU-load, timer throttling чи конкретний дефект. Первісний запуск не мав timing artifact: його фактично вичерпаний ліміт/фазу відновити з тексту `budget-exhausted` неможливо. Оптимізацію yield/runtime навмання не внесено, budget не збільшено, numerical assertion не послаблено.
+
+**Wheel — точний guard історичної відмови не встановлено.** Послідовність native mouse-down → competing CDP touch → rejected wheel → mouse move/up → current publication → wheel пройшла ті самі три прогони без додаткового mouse move, очікувань чи зміни підготовки. [Test-only plugin](test/browser/wheel-diagnostics.mjs) зберігає максимум 64 observations у точці guard, також для uncancellable branch: hover, актуальний rect/coords/target/hit, modifiers/deltas, lock, burst/tail, ownership і coordinator reservation/retiring/notification/history; dropped рахується. Спостереження не змінюють production branches або input. В мінімальному сценарії другий wheel: `(658,324)` у rect `(314.953125,107,657,424)`, hit/target=`ellipse.numeric-plot-point`, hover=true, outside/excluded=false, cancelable/trusted=true, dy=−100, lock=false, active=null, retiring=0, notifying=false, canBegin=true, burst/tail=null; wheel прийнято й нова revision створена. Перший wheel відхилено через активну mouse reservation; контрольний foreign-transaction wheel — через зовнішню transaction. Це перевіряє корисність діагностики, але не доводить guard попереднього збою. Current-hover, ownership/P1–P6 і 180 ms збережено; stale input не дозволено.
+
+Фактичні цільові перевірки з кореня repo (Node 24 у PATH):
+
+```sh
+NNLAB_ARTIFACTS=/tmp/nnlab-gate-refinement/targeted node --test tools/neural-network-lab/test/browser/fit-curve.check.mjs tools/neural-network-lab/test/browser/sampling.check.mjs tools/neural-network-lab/test/browser/touch-navigation.check.mjs
+npm run build
+```
+
+Цільові три suites — **53/53**, skipped/cancelled=0, 57.1 с; три typecheck та Vite build успішні (попередні JessieCode eval/chunk warnings). Додаткові тимчасові мінімальні probes містили лише незмінний reverse-input сценарій і один `sigmoid peak 0` з тих самих suites/fixtures, без skips/retries; **4/4** з parents. Вони перевірили розширений coordinator trace. Це не заміна повного gate і не підтвердження виправлення двох невідтворених відмов. Нового manual-сеансу немає; E2.9i/E2.9 та touchscreen не закриті.
 
 <a id="physical-m1-point"></a>
 ### Фізичний M1-point: 29.10.2026

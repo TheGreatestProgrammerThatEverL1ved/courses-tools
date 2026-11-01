@@ -1,3 +1,4 @@
+import { wheelDiagnosticsPlugin } from './wheel-diagnostics.mjs';
 import { waitingPreview } from './plot-helpers.mjs';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -117,7 +118,7 @@ async function nativeCompetitionWheel(page, dy) {
 }
 
 test('E2.9h.1/h.2: Chromium CDP touch pan/pinch/capture, cancellation and native page scroll/zoom', { timeout: 180000 }, async t => {
-  const { artifacts, evidence, open } = await createPlotHarness(t, 'touch-navigation', [fitDiagnosticsPlugin({ readiness: true })]);
+  const { artifacts, evidence, open } = await createPlotHarness(t, 'touch-navigation', [fitDiagnosticsPlugin({ readiness: true }), wheelDiagnosticsPlugin()]);
   const scenario = (name, body) => t.test(name, async t => {
     const page = await open(t, undefined, true); fitDiagnosticDestination(page, artifacts);
     await observeFitDelivery(page); await page.reload(); await page.locator('math-field').waitFor();
@@ -145,11 +146,11 @@ test('E2.9h.1/h.2: Chromium CDP touch pan/pinch/capture, cancellation and native
       await body(page, touch);
       const trace = await page.evaluate(() => window.__touch); assert.equal(trace.dropped, 0);
       evidence.scenarios.push({ name, snapshot: (await plotSnapshot(page)).snapshot, trace,
-        competition: await page.evaluate(() => window.__competition) });
+        wheelGuards: await page.evaluate(() => window.__wheelGuards), competition: await page.evaluate(() => window.__competition) });
     } catch (error) {
       // Read native ownership/default evidence before after-hooks close the page.
       try { evidence.scenarios.push({ name, failure: error.message,
-        trace: await page.evaluate(() => window.__touch), competition: await page.evaluate(() => window.__competition) }); }
+        trace: await page.evaluate(() => window.__touch), wheelGuards: await page.evaluate(() => window.__wheelGuards), competition: await page.evaluate(() => window.__competition) }); }
       catch (readError) { evidence.scenarios.push({ name, failure: error.message, unavailable: readError.message }); }
       await preserveFitFailure(page, name, error);
     }

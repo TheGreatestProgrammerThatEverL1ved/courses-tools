@@ -44,6 +44,6 @@ try {
   await page.mouse.up();await page.evaluate(()=>{window.__normalHold=false;window.__normalHeld.splice(0).forEach(f=>f());});
   await page.waitForFunction(()=>['ready','partial'].includes(document.querySelector('.plot-panel').dataset.phase));
   result.defaultB=true;result.pilotApiAbsent=true;assert.deepEqual(result.errors,[]);
-  const artifacts=join(homedir(),'.local/state/courses-tools-preview-ui');await mkdir(artifacts,{recursive:true});await writeFile(join(artifacts,'ordinary-build.json'),JSON.stringify(result,null,2));
+  const artifacts=process.env.NNLAB_G2_ARTIFACTS||join(homedir(),'.local/state/courses-tools-preview-ui');await mkdir(artifacts,{recursive:true});await writeFile(join(artifacts,'ordinary-build.json'),JSON.stringify(result,null,2));
   console.log(JSON.stringify(result));
 } finally {await browser?.close();if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}await rm(temporary,{recursive:true,force:true});}

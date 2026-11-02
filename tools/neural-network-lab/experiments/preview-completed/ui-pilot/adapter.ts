@@ -3,9 +3,13 @@ import type { PreviewOrigin, PlotPreview } from '../../../src/plot/preview.ts';
 import type { PlotViewport } from '../../../src/plot/sampling/contract.ts';
 import type { DocumentVersions } from '../../../src/workers/protocol.ts';
 import { currentMode, emit, notify, register } from './registry.ts';
+import { samplingPlan } from './overscan.ts';
+import type { SamplingPlan } from './overscan.ts';
 
 type Provenance = PreviewOrigin & { readonly generation: number; readonly owner?: number;
-  readonly compatibility: string; readonly versions: DocumentVersions; readonly baseline?: PreviewOrigin; readonly policy: 'G1-R/production-default/0.5' };
+  readonly compatibility: string; readonly versions: DocumentVersions; readonly baseline?: PreviewOrigin;
+  readonly displayTarget: PlotViewport; readonly samplingViewport: PlotViewport; readonly samplingPlan?: SamplingPlan;
+  readonly policy: 'G1-R/production-default/0.5' | 'centered-spans/equal-px-world/production-default/0.5' };
 function sampled(segments) {
   let remaining=512;const total=segments.reduce((n,s)=>n+s.length,0);
   return { segments:segments.map(s=>{const out=s.slice(0,remaining);remaining-=out.length;return out;}).filter(s=>s.length),
@@ -14,21 +18,35 @@ function sampled(segments) {
 
 // Same post-reference-fix G1-R state machine. UI acceptance stays in the
 // unmodified production accept()/currentCurve()/currentPoint() guards.
-export function createPilotPolicy({store,scheduler,target,show,accept,retry,readDisplay}) {
+export function createPilotPolicy({store,scheduler,target,show,accept,retry,readDisplay,isLocked}) {
   let token, disposed=false, supported, latestAccept,hadInput=false,pendingAtBegin=false,baseline: PlotPreview|undefined;
   let originalViewport: PlotViewport|undefined;
   class UIController extends CompletedGesture {
+    planForDispatch: SamplingPlan;
+    samplingViewport(target,reason) {
+      const mode=currentMode(),factor=this.phase==='gesture-active'&&reason!=='finish-latest'
+        ? mode==='G2×2'?2:mode==='G2×3'?3:1 : 1;
+      this.planForDispatch=samplingPlan(target.viewport,factor);
+      return this.planForDispatch.samplingViewport;
+    }
     event(event, extra={}) {
       const row={event,at:now(),phase:this.phase,generation:this.generation,token:this.token?.id,...extra};
       const {viewport,...metadata}=extra as any;
       emit('policy-'+event,{...row,viewport, ...metadata});return row;
     }
     originOf(work,publication) {
-      return Object.freeze({...super.originOf(work,publication),versions:Object.freeze({...work.target.versions})});
+      return Object.freeze({...super.originOf(work,publication),versions:Object.freeze({...work.target.versions}),
+        displayTarget:work.target.viewport,samplingViewport:work.samplingViewport,samplingPlan:work.samplingPlan});
     }
     // The experiment QA history is replaced with the existing bounded recorder.
     // Only current work/base/origin/derived references remain in this consumer.
-    dispatch(...args) {super.dispatch(...args);this.jobs.length=0;}
+    dispatch(...args) {
+      const previous=this.work;super.dispatch(...args);this.jobs.length=0;
+      if(this.work&&this.work!==previous) {
+        this.work.samplingPlan=this.planForDispatch;
+        emit('sampling-job',{requestId:this.work.ticket.requestId,displayTarget:this.work.target.viewport,plan:this.planForDispatch});
+      }
+    }
     render(segments,viewport,kind,extra={}) {
       const row=super.render(segments,viewport,kind,extra);this.commits.length=0;
       if(kind==='final'&&latestAccept?.serial===this.latest?.serial)latestAccept.accept(this.accepted);
@@ -52,7 +70,9 @@ export function createPilotPolicy({store,scheduler,target,show,accept,retry,read
     return Object.freeze({key:JSON.stringify([o?.sessionId,o?.requestId,o?.viewport]),source:target().source,
       viewport:o?.viewport??row.viewport,requestId:o?.requestId??c.base?.requestId??'B',sessionId:o?.sessionId??c.base?.sessionId??'',
       generation:c.generation,owner:token?.generation,compatibility:target().compatibility,
-      versions:Object.freeze({...o?.versions}),baseline:baseline&&Object.freeze({...baseline.origin,partial:baseline.kind==='curve'&&baseline.partial}),policy:'G1-R/production-default/0.5'});
+      versions:Object.freeze({...o?.versions}),baseline:baseline&&Object.freeze({...baseline.origin,partial:baseline.kind==='curve'&&baseline.partial}),
+      displayTarget:o?.displayTarget??o?.viewport??row.viewport,samplingViewport:o?.samplingViewport??o?.viewport??row.viewport,
+      samplingPlan:o?.samplingPlan,policy:o?.samplingPlan?.requestedFactor>1?'centered-spans/equal-px-world/production-default/0.5':'G1-R/production-default/0.5'});
   }
   function publish(row) {
     const current=target();
@@ -63,7 +83,8 @@ export function createPilotPolicy({store,scheduler,target,show,accept,retry,read
     show({phase:'waiting',viewport:row.viewport,preview,message:'Обчислення графіка… Показано попередню геометрію; нові ділянки ще не побудовано.'+(preview.partial?' Попередню криву побудовано частково: неуточнені ділянки або вичерпано бюджет.':'')+(row.scaleRejected?' Масштаб уточнюється.':'')});
     emit('derived',{reason:row.reason,phase:c.phase,serial:row.serial,viewport:row.viewport,
       origin:preview.origin,coverage:row.coverage,baseline:row.baselineLength,added:row.addedCoverage,
-      outsideHalo:row.outsideHalo,scaleRejected:row.scaleRejected,retainedBases:row.retainedBases,geometry:sampled(row.segments)});
+      outsideHalo:row.outsideHalo,scaleRejected:row.scaleRejected,lostBaseline:row.lostBaseline,
+      retainedBases:row.retainedBases,residentBytes:row.residentBytes,derivedBytes:JSON.stringify(row.segments).length*2,geometry:sampled(row.segments)});
   }
   function prepare() {
     const current=target();
@@ -85,7 +106,7 @@ export function createPilotPolicy({store,scheduler,target,show,accept,retry,read
   const policy={
     canSwitch:()=>!token&&!store.getSnapshot().history.transactionActive,
     switchMode() {const before=store.getSnapshot();release('mode-change');retry();return {before,after:store.getSnapshot()};},
-    armed(next) {token=next;if(currentMode()==='G1-R')prepare();emit('gesture-begin',{owner:next.generation});notify();},
+    armed(next) {token=next;if(currentMode()!=='B')prepare();emit('gesture-begin',{owner:next.generation});notify();},
     finish(next) {
       if(token!==next)return;token=undefined;
       if(c.token&&c.latest&&(hadInput||pendingAtBegin)) {
@@ -98,6 +119,20 @@ export function createPilotPolicy({store,scheduler,target,show,accept,retry,read
       emit('gesture-finish',{owner:next.generation});notify();
     },
     cancelled(next,reason='cancel') {if(token!==next)return;token=undefined;release(reason);notify();},
+    finishRejected() {
+      // Reviewed G1-R remains the control, including its false-return fence.
+      // For G2, false can also mean a successful zero-net commit. Keep only the
+      // exact target's already-issued final, with all lock/reentrancy gates.
+      const current=target();
+      if(currentMode().startsWith('G2')&&!disposed&&!isLocked()&&!store.isNotifying()
+        &&!store.getSnapshot().history.transactionActive&&c.phase==='finishing'&&c.latest
+        &&JSON.stringify(c.latest.viewport)===JSON.stringify(current.viewport)
+        &&JSON.stringify(c.latest.versions)===JSON.stringify(current.versions)
+        &&supported===current.compatibility) {
+        emit('no-change-finish',{generation:c.generation});return;
+      }
+      release('finish-rollback');
+    },
     fence(reason) {release(reason);},
     accepted(p,current,value) {
       if('kind' in value){baseline=undefined;supported=undefined;return;}
@@ -108,7 +143,7 @@ export function createPilotPolicy({store,scheduler,target,show,accept,retry,read
         gaps:value.gaps,geometry:sampled(value.segments)});
     },
     input(current,generation) {
-      if(disposed||currentMode()!=='G1-R'||!token||supported!==current.compatibility||baseline?.kind!=='curve') {
+      if(disposed||currentMode()==='B'||!token||supported!==current.compatibility||baseline?.kind!=='curve') {
         if(c.finishing||c.latest){release('ordinary-input');}
         return false;
       }
@@ -117,9 +152,11 @@ export function createPilotPolicy({store,scheduler,target,show,accept,retry,read
       latestAccept={serial:next.serial,accept:p=>accept(p,current.key,generation)};
       return true;
     },
+    baseline() { return baseline?.kind==='curve'?{segments:baseline.segments,viewport:baseline.origin.viewport}:undefined; },
     snapshot() {return {mode:currentMode(),active:!!token,phase:c.phase,source:target().source,
       origin:c.origin?.requestId,finishing:c.phase==='finishing',fullFinishingOrigin:!!c.finishing?.origin,
-      work:c.work?.ticket.requestId,pending:c.pending?.serial,generation:c.generation,base:c.base?.requestId,
+      work:c.work?.ticket.requestId,pending:c.pending?.serial,generation:c.generation,base:c.base?.requestId,costs:{...c.costs},
+      derivedVertices:c.displayed?.segments.reduce((n,s)=>n+s.length,0)??0,
       retainedBases:new Set([c.base?.segments,c.origin?.segments,baseline?.kind==='curve'?baseline.segments:undefined,((scheduler.getSnapshot().phase==='current'?scheduler.getSnapshot().publication:scheduler.getSnapshot().previous)?.geometry?.curves[0]?.result as any)?.value?.segments].filter(Boolean)).size,events:c.events.length,jobs:c.jobs.length,commits:c.commits.length};},
     dispose() {disposed=true;token=undefined;release('dispose');c.unsubscribe();unstore();unregister();},
   };
@@ -135,7 +172,7 @@ export function pilotGestures(inner,policy) {
     finish(token) {
       if(!inner.owned(token))return inner.finish(token);
       closing=token;policy().finish(token);
-      try {const result=inner.finish(token);if(!result)policy().fence('finish-rollback');return result;}
+      try {const result=inner.finish(token);if(!result)policy().finishRejected();return result;}
       finally {closing=undefined;}
     },
     cancel(token) {return inner.cancel(token);},

@@ -87,6 +87,7 @@ export class CompletedGesture {
     const entry=now();if(frameGeneration!==this.frameGeneration||this.disposed)return;
     this.frame=undefined;this.event('frame',{timestamp,entry});this.dispatch('frame');
   }
+  samplingViewport(target, _reason) { return target.viewport; }
   dispatch(reason,force=false) {
     if(this.disposed||this.failure||!this.pending)return;
     const hold=this.mode==='G1'&&this.phase==='gesture-active'&&this.work&&!this.work.done&&this.work.owner===this.token;
@@ -94,9 +95,10 @@ export class CompletedGesture {
     const target=this.pending;this.pending=undefined;
     if(!force&&this.work&&!this.work.done&&this.work.target===target)return;
     const submitted=now();
-    const ticket=this.lane.scheduler.submit({rows:[],plot:{curves:[{id:'editor-expression',source:target.source}],viewport:target.viewport}},target.versions);
+    const samplingViewport=this.samplingViewport(target,reason);
+    const ticket=this.lane.scheduler.submit({rows:[],plot:{curves:[{id:'editor-expression',source:target.source}],viewport:samplingViewport}},target.versions);
     const submitEnd=now();this.costs.submit+=submitEnd-submitted;
-    const work={target,ticket,owner:this.token,generation:this.generation,done:false,processed:false,submitted,submitEnd};
+    const work={target,samplingViewport,ticket,owner:this.token,generation:this.generation,done:false,processed:false,submitted,submitEnd};
     this.work=work;this.jobs.push(work);
     this.event('submit',{at:submitted,serial:target.serial,requestId:ticket.requestId,reason});
     ticket.completion.then(result=>this.complete(work,result)).catch(error=>{this.failure={code:error.message};this.fence('consumer error');this.rejectWaiters(error);});
@@ -104,7 +106,7 @@ export class CompletedGesture {
   originOf(work,publication) {
     const geometry=publication.geometry,curve=geometry?.curves[0];
     assert(publication.result.ok&&curve?.result.ok&&!('kind' in curve.result.value),'mathematical error');
-    assert(curve.source===work.target.source&&equal(geometry.viewport,work.target.viewport),'origin snapshot identity');
+    assert(curve.source===work.target.source&&equal(geometry.viewport,work.samplingViewport),'origin snapshot identity');
     return Object.freeze({source:work.target.source,viewport:geometry.viewport,requestId:publication.metadata.requestId,
       sessionId:publication.sessionId,generation:work.generation,owner:work.owner?.id,
       compatibility:work.target.compatibility,segments:curve.result.value.segments,gaps:curve.result.value.gaps,
@@ -172,7 +174,8 @@ export class CompletedGesture {
     const finish=this.event('finish',{owner:owner.id,serial:this.latest?.serial,workerCount:this.lane.workers.length});
     if(!this.latest)return finish;
     if(this.work&&!this.work.done&&this.work.target===this.latest&&this.work.owner===owner
-      &&this.work.generation===this.generation&&this.work.target.compatibility===this.compatibility(this.latest.viewport)) {
+      &&this.work.generation===this.generation&&this.work.target.compatibility===this.compatibility(this.latest.viewport)
+      &&equal(this.work.samplingViewport,this.latest.viewport)) {
       this.work.finalEligible=true;this.pending=undefined;this.event('finish-exact-active');
     } else {this.pending=this.latest;this.dispatch('finish-latest',true);}
     // Keep the already-rendered frame. No clipping, render or byte traversal

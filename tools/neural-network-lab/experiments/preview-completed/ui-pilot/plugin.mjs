@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 const adapter=fileURLToPath(new URL('./adapter.ts',import.meta.url));
 const entry=fileURLToPath(new URL('./main.ts',import.meta.url));
+const registry=fileURLToPath(new URL('./registry.ts',import.meta.url));
 function once(source,old,next,label) {
   if(source.split(old).length!==2)throw Error('G1-R pilot source drift: '+label);
   return source.replace(old,next);
@@ -16,12 +17,19 @@ export function pilotPlugin(metadata) {
         {tag:'script',attrs:{type:'module',src:entry},injectTo:'body'}]};
     }},
     transform(code,id) {
+      if(id.endsWith('/src/plot/adapter.ts')) {
+        code=`import { measured } from ${JSON.stringify(registry)};\n`+code;
+        code=once(code,"      if (disposed) return;", "      return measured('numeric-render',()=>{\n      if (disposed) return;",'render begin');
+        code=once(code,'    },\n    dispose()', '      });\n    },\n    dispose()','render end');
+        return {code,map:null};
+      }
       if(id.endsWith('/src/plot/session.ts')) {
-        code=`import { createPilotPolicy, pilotGestures } from ${JSON.stringify(adapter)};\n`+code;
+        code=`import { measured } from ${JSON.stringify(registry)};\nimport { createPilotPolicy, pilotGestures } from ${JSON.stringify(adapter)};\n`+code;
+        code=once(code,'  function refresh() {',"  function refresh() {return measured('refresh',refreshBody);}\n  function refreshBody() {",'symmetric refresh observation');
         code=once(code,'const viewportGestures = createViewportGesture(store, viewportLock, curveFit.cancel);',
           'const viewportGestures = pilotGestures(createViewportGesture(store, viewportLock, curveFit.cancel), () => pilot);','coordinator');
         code=once(code,'  function revoke(fenceAcceptance = true) {',
-          '  const pilot = createPilotPolicy({store,scheduler,target,show,accept,retry:()=>api.retry(),readDisplay:()=>lastDisplay});\n  function revoke(fenceAcceptance = true) {\n    pilot.fence("production-revoke");','fences');
+          '  const pilot = createPilotPolicy({store,scheduler,target,show,accept,retry:()=>api.retry(),readDisplay:()=>lastDisplay,isLocked:()=>viewportLock.getSnapshot()});\n  function revoke(fenceAcceptance = true) {\n    pilot.fence("production-revoke");','fences');
         code=once(code,"    if ('kind' in value) {", "    pilot.accepted(publication,current,value);\n    if ('kind' in value) {",'accepted observation');
         code=once(code,'      const preview = previewBase ? projectPreview(previewBase.geometry, current.viewport) : undefined;',
           '      if (pilot.input(current,acceptanceGeneration)) return;\n      const preview = previewBase ? projectPreview(previewBase.geometry, current.viewport) : undefined;','gesture policy');

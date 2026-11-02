@@ -17,12 +17,12 @@ export async function manifest() {
   for(const path of ['tools/neural-network-lab/src','tools/neural-network-lab/experiments/preview-completed','tools/neural-network-lab/test/browser/physical-fixture','tools/neural-network-lab/test/browser/plot-fixture'])await visit(path);
   for(const file of ['package-lock.json','package.json','tools/neural-network-lab/vite.config.ts','tools/neural-network-lab/test/browser/serve-physical.mjs'])
     sources[file]=createHash('sha256').update(await readFile(join(root,file))).digest('hex');
-  return {head:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),sourceHash:createHash('sha256').update(JSON.stringify(sources)).digest('hex'),sources,policy:'G1-R UI pilot/post-reference-fix',defaultMode:'B'};
+  return {head:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),sourceHash:createHash('sha256').update(JSON.stringify(sources)).digest('hex'),sources,policy:'G2 centered spans x2/x3 / G1-R control',defaultMode:'B'};
 }
 export async function servePilot(options={}) {
   const metadata=await manifest();
   const server=await servePhysical({...options,vitePlugins:[pilotPlugin(metadata)],
-    validateReport:report=>report.pilotBuild?.sourceHash===metadata.sourceHash&&['B','G1-R'].includes(report.initialMode)});
+    validateReport:report=>report.pilotBuild?.sourceHash===metadata.sourceHash&&['B','G1-R','G2×2','G2×3'].includes(report.initialMode)});
   return {...server,metadata};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {

@@ -36,3 +36,21 @@ node tools/neural-network-lab/experiments/preview-completed/ui-pilot/analyze.mjs
 `check.mjs` — automation, не фізичне приймання. `serve.mjs` типово слухає loopback:4175; `NNLAB_PHYSICAL_HOST/PORT/ARTIFACTS` задають явний локальний/LAN запуск і каталог записів. Використовується чинний physical recorder; користувач виконує один вільний B/G1-R сеанс і передає один filename та спостереження. Нові benchmark null/final не запускаються.
 
 Фактично виконано 10 UI-сценаріїв, 17+14 core checks, 3 recorder tests та ordinary build inspection. Один фізичний G1-R запис Phone1 підтвердив покращення щодо попереднього UX і залишкові holes; B/mode changes не записані. [Аналіз, checksum і межі](RESULTS.md#g1r-ui-pilot). Сервер цього сеансу закрито; користувацький JSON не комітиться.
+
+## G2: ширше completed-origin покриття
+
+Test-only centered world spans і sampling extent ×2/×3 (area ×4/×9), B/G1-R контролі. **No-go для просування:** ×2 має обмежену користь за більшої Worker роботи/довшого exact final, ×3 не стабільно кращий і погіршує sigmoid. [Точна методика](METHOD.md#g2-method), [32-trial результати, витрати, failure control та межі](RESULTS.md#g2-coverage). Qualified performance лишається inconclusive; історичні no-go чинні. Production і фізичне приймання не змінюються.
+
+Node 24.x, із кореня, команди відтворення (не доручення повторювати measured серію):
+
+```sh
+node tools/neural-network-lab/experiments/preview-completed/ui-pilot/overscan.check.mjs
+node tools/neural-network-lab/experiments/preview-completed/ui-pilot/cleanup.check.mjs
+node tools/neural-network-lab/experiments/preview-completed/ui-pilot/check.mjs --g2
+node tools/neural-network-lab/experiments/preview-completed/ui-pilot/sampling.check.mjs
+# Одна передвизначена серія, без конкурентних timing-процесів:
+NNLAB_G2_ARTIFACTS="$HOME/.local/state/courses-tools-preview-g2/measured" node tools/neural-network-lab/experiments/preview-completed/ui-pilot/study.mjs
+node tools/neural-network-lab/experiments/preview-completed/ui-pilot/summarize-study.mjs "$HOME/.local/state/courses-tools-preview-g2/measured/study.json"
+```
+
+`NNLAB_G2_ARTIFACTS` дозволяє окрему папку evidence; старі архіви зберігаються. `NNLAB_CHROMIUM` у спільному runner задає executable (типово `/opt/google/chrome/chrome`). Server/browser/build належать `withPilot` навіть за startup failure; ordinary production config не використовує plugin. UI menu починається з B, не persisted; G2 так само недоступний для switch у reservation/transaction. Немає автоматичного переходу до H/C, PC чи наступної продуктової задачі.

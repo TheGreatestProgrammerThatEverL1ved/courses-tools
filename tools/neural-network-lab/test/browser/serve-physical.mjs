@@ -46,9 +46,9 @@ export async function servePhysical({ host = '127.0.0.1', port = 4173, vitePlugi
       } catch { if (!res.headersSent) res.writeHead(400).end(); }
     });
     server.listen(port, host); await once(server, 'listening');
-    return { server, head, artifacts, origin: `http://${host}:${server.address().port}`,
-      async close() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
-        await rm(temporary, { recursive: true, force: true }); } };
+    return { server, head, artifacts, temporary, origin: `http://${host}:${server.address().port}`,
+      async close() { try {server.closeAllConnections(); await new Promise(resolve => server.close(resolve));}
+        finally {await rm(temporary, { recursive: true, force: true });} } };
   } catch (error) {
     server?.close(); await rm(temporary, { recursive: true, force: true }); throw error;
   }

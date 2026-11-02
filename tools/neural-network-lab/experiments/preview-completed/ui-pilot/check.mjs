@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { withPilot } from './runner.mjs';
 import { mkdir,writeFile,readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { servePilot } from './serve.mjs';
 import { observeWorkers } from '../../../test/browser/worker-observer.mjs';
 import { input,currentPlot,publication,renderedGeometry,curveLabelGeometry } from '../../../test/browser/plot-helpers.mjs';
-const artifacts=join(homedir(),'.local/state/courses-tools-preview-ui');await mkdir(artifacts,{recursive:true});
-const harness=await servePilot({port:0,artifacts:join(artifacts,'automation-sessions')});
-const browser=await chromium.launch({executablePath:'/opt/google/chrome/chrome',headless:true});
+const artifacts=process.env.NNLAB_G2_ARTIFACTS||join(homedir(),'.local/state/courses-tools-preview-g2');await mkdir(artifacts,{recursive:true});
+await withPilot(async ({harness,browser})=>{
 const evidence={head:harness.head,sourceHash:harness.metadata.sourceHash,manifest:harness.metadata,scenarios:[],errors:[]};
 const frame=p=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
 const snap=p=>p.evaluate(()=>({document:window.__plot.store.getSnapshot(),stats:window.__plot.stats(),pilot:window.__g1Pilot.snapshot(),trace:window.__g1Pilot.trace}));
@@ -81,21 +79,22 @@ function baselineUnion(segments,v) {
   assert.ok(expected-covered<=1e-10,'independent analytic B line coverage');
 }
 async function scenario(name,body) {
+  if(process.argv.includes('--g2')&&!name.startsWith('G2'))return;
   const page=await open();try{await body(page);evidence.scenarios.push({name,passed:true,snapshot:await snap(page)});}
   catch(error){await page.screenshot({path:join(artifacts,'failure.png')}).catch(()=>{});evidence.scenarios.push({name,passed:false,error:error.stack,snapshot:await snap(page)});throw error;}
   finally{await page.close();}
 }
 try {
-  for(const arm of ['B','G1-R']) {
+  for(const arm of ['B','G1-R','G2×2','G2×3']) {
     await scenario(arm+' mouse/far/finish/history/wheel',async page=>{
       await load(page);await mode(page,arm);const before=await snap(page),r=await page.locator('.plot-board').boundingBox();
       const x=Math.round(r.x+r.width*.85),y=Math.round(r.y+r.height*.1);
       await page.mouse.move(x,y);await page.mouse.down();assert.equal(await page.locator('#g1r-mode').isDisabled(),true);
       assert.equal(await page.evaluate(()=>window.__g1Pilot.setMode(window.__g1Pilot.mode==='B'?'G1-R':'B')),false);
       for(let i=1;i<=50;i++){await page.mouse.move(Math.round(x-r.width*1.3*i/50),Math.round(y+r.height*.975*i/50));await page.waitForTimeout(12);}
-      if(arm==='G1-R')await page.evaluate(()=>{window.__wire.hold=true;});
+      if(arm!=='B')await page.evaluate(()=>{window.__wire.hold=true;});
       await frame(page);const moving=await snap(page);math(moving.stats,'x-12');
-      if(arm==='G1-R') {
+      if(arm!=='B') {
         const far=moving.trace.filter(e=>e.event==='derived'&&e.outsideHalo>0&&e.added>0);
         assert.ok(new Set(far.map(e=>e.origin.requestId)).size>=2,'far completed origins in real UI');
         assert.ok(far.every(e=>e.retainedBases<=2&&e.baseline>=0));
@@ -105,10 +104,13 @@ try {
           const request=traffic.find(r=>r.requestId===row.origin.requestId&&r.sessionId===row.origin.sessionId);assert.ok(request,'real origin ticket');
           for(const key of ['documentEpoch','mathRevision','inputRevision','viewportRevision'])assert.equal(row.origin.versions[key],request[key],'typed origin versions');
           assert.deepEqual(row.origin.viewport,request.snapshot.plot.viewport);
+          assert.deepEqual(row.origin.samplingViewport,request.snapshot.plot.viewport);
+          assert.ok(row.origin.displayTarget.width<=row.origin.samplingViewport.width);
+          if(arm.startsWith('G2'))assert.equal(row.origin.samplingPlan.requestedFactor,arm==='G2×2'?2:3);
         }
       }
       await page.mouse.up();await frame(page);
-      if(arm==='G1-R') {
+      if(arm!=='B') {
         const finishing=await snap(page);assert.equal(finishing.pilot[0].finishing,true);
         assert.deepEqual(finishing.stats.curves.map(c=>[c.x,c.y,c.d]),moving.stats.curves.map(c=>[c.x,c.y,c.d]),'actual finish renderer continuity');
         assert.equal(await fit(page).getAttribute('aria-disabled'),'true');
@@ -141,7 +143,7 @@ try {
       assert.equal((await snap(page)).document.history.transactionActive,true);
       assert.equal(await page.evaluate(()=>window.__g1Pilot.trace.filter(e=>e.event==='gesture-finish').length),count,'1↔2 does not finish whole gesture');
       await send('touchEnd');await currentPlot(page,'curve','touch final');assert.equal((await snap(page)).document.history.undoDepth,1);
-      if(arm==='G1-R')assert.ok((await snap(page)).trace.some(e=>e.event==='derived'&&e.scaleRejected),'pinch scale rejection');
+      if(arm!=='B')assert.ok((await snap(page)).trace.some(e=>e.event==='derived'&&e.scaleRejected),'pinch scale rejection');
       const saved=(await snap(page)).document;
       const rr=await page.locator('.plot-board').boundingBox();await page.mouse.move(rr.x+rr.width/2,rr.y+rr.height/3);await page.mouse.down();await page.mouse.move(rr.x+rr.width/2-50,rr.y+rr.height/3+20);await frame(page);
       await page.keyboard.press('Escape');await page.mouse.up();await currentPlot(page,'curve','escape rollback');assert.deepEqual((await snap(page)).document.document,saved.document);assert.deepEqual((await snap(page)).document.history,saved.history);
@@ -157,7 +159,7 @@ try {
       await page.waitForFunction(()=>window.__plot.stats().curves.length>0&&window.__plot.stats().curves.every(c=>c.configuredWidth===4&&c.stroke==='rgb(255, 0, 0)'));const styled=await snap(page);await curveLabelGeometry(page,'Pilot <C>',undefined,true);
       await page.getByLabel('Показувати графік',{exact:true}).uncheck();await frame(page);assert.ok((await snap(page)).stats.curves.every(c=>c.visible==='hidden'));assert.equal(await page.locator('.plot-curve-label').count(),0);
       await page.getByLabel('Показувати графік',{exact:true}).check();
-      if(arm==='G1-R') {
+      if(arm!=='B') {
         await page.locator('.plot-board').scrollIntoViewIfNeeded();const r=await page.locator('.plot-board').boundingBox();
         await page.mouse.move(r.x+r.width*.6,r.y+r.height*.3);await page.mouse.down();
         for(let i=1;i<=10;i++){await page.mouse.move(r.x+r.width*.6-i*4,r.y+r.height*.3+i*2);await page.waitForTimeout(12);}
@@ -183,8 +185,8 @@ try {
       await load(page,'x-12',{xMin:2,xMax:14,yMin:100,yMax:120});assert.equal((await snap(page)).stats.curves.length,0);
     });
   }
-  await scenario('B/G1-R square and steep sigmoid numerical UI gestures',async page=>{
-    for(const arm of ['B','G1-R'])for(const [source,viewport] of [['x^2',{xMin:-1,xMax:1,yMin:-32,yMax:32}],['\\operatorname{sigmoid}(1000000(x-0.123456789))',{xMin:-.5,xMax:.5,yMin:-.1,yMax:1.1}]]) {
+  await scenario('B/G1-R/G2 square and steep sigmoid numerical UI gestures',async page=>{
+    for(const arm of ['B','G1-R','G2×2','G2×3'])for(const [source,viewport] of [['x^2',{xMin:-1,xMax:1,yMin:-32,yMax:32}],['\\operatorname{sigmoid}(1000000(x-0.123456789))',{xMin:-.5,xMax:.5,yMin:-.1,yMax:1.1}]]) {
       await load(page,source,viewport);await mode(page,arm);const r=await page.locator('.plot-board').boundingBox();
       await page.mouse.move(r.x+r.width*.7,r.y+r.height*.5);await page.mouse.down();
       for(let i=1;i<=20;i++){await page.mouse.move(r.x+r.width*.7-i*5,r.y+r.height*.5);await page.waitForTimeout(12);}
@@ -192,8 +194,8 @@ try {
       const publicationResult=await publication(page);math((await snap(page)).stats,source,publicationResult.geometry.curves[0].result.value.gaps);
     }
   });
-  await scenario('G1-R delayed/settled/source-extent ABA/new gesture/cleanup',async page=>{
-    await load(page);await mode(page,'G1-R');
+  for(const arm of ['G1-R','G2×2','G2×3'])await scenario(arm+' delayed/settled/source-extent ABA/new gesture/cleanup',async page=>{
+    await load(page);await mode(page,arm);
     await page.evaluate(()=>{window.__wire.hold=true;});await input(page,'x^2');await page.waitForFunction(()=>window.__wire.held.length>0);
     await input(page,'x-12');await page.setViewportSize({width:1280,height:1000});await frame(page);await page.setViewportSize({width:1440,height:1100});
     await page.evaluate(()=>{window.__wire.release();window.__wire.duplicate();});await currentPlot(page,'curve','ABA final');
@@ -205,23 +207,40 @@ try {
     await page.evaluate(()=>window.__plot.mount());await page.locator('math-field').waitFor();await currentPlot(page,'curve','remount');
     await page.reload();await page.locator('#g1r-mode').waitFor();assert.equal(await page.locator('#g1r-mode').inputValue(),'B','mode not persisted');
   });
-  await scenario('G1-R new gesture and mode before old final; settled lock fence',async page=>{
-    await load(page);await mode(page,'G1-R');const r=await page.locator('.plot-board').boundingBox();
+  for(const arm of ['G1-R','G2×2','G2×3'])await scenario(arm+' new gesture and mode before old final; settled lock fence',async page=>{
+    await load(page);await mode(page,arm);const r=await page.locator('.plot-board').boundingBox();
     const drag=async()=>{await page.mouse.move(r.x+r.width*.6,r.y+r.height*.3);await page.mouse.down();for(let i=1;i<=12;i++){await page.mouse.move(r.x+r.width*.6-i*5,r.y+r.height*.3+i*3);await page.waitForTimeout(12);}await frame(page);};
     await drag();await page.evaluate(()=>window.__wire.hold=true);await page.mouse.up();await frame(page);assert.equal((await snap(page)).pilot[0].finishing,true);
     const oldTicket=(await snap(page)).pilot[0].work,beforeClick=(await snap(page)).stats.curves.map(c=>[c.x,c.y,c.d]),clickVersions=(await snap(page)).document.versions;
     await page.mouse.move(Math.round(r.x+r.width*.6),Math.round(r.y+r.height*.3));await page.mouse.down();await page.mouse.up();await frame(page);
     const click=await snap(page);assert.deepEqual(click.document.versions,clickVersions,'no-input click changes no versions');assert.equal(click.document.history.transactionActive,false);assert.equal(click.document.history.undoDepth,1);
-    assert.notEqual(click.pilot[0].work,oldTicket,'foreign-owner finish without new input gets fresh final ticket');
+    assert.notEqual(click.pilot[0].work,oldTicket,'foreign-owner finish cannot keep old ticket');
+    if(arm.startsWith('G2'))assert.ok(click.pilot[0].work,'G2 no-input finish retains fresh final ticket');
     assert.deepEqual(click.stats.curves.map(c=>[c.x,c.y,c.d]),beforeClick,'no-input finish keeps already shown snapshot');
     await drag();await page.mouse.up();await page.evaluate(()=>{window.__wire.release();window.__wire.duplicate();});await exact(page);
     assert.equal((await snap(page)).document.history.undoDepth,2);assert.equal((await snap(page)).pilot[0].finishing,false);
     await drag();await page.evaluate(()=>window.__wire.hold=true);await page.mouse.up();await frame(page);const before=(await snap(page)).document;
     await page.selectOption('#g1r-mode','B');assert.deepEqual((await snap(page)).document,before);await page.evaluate(()=>window.__wire.release());await exact(page);
-    await mode(page,'G1-R');const saved=(await snap(page)).document;
+    await mode(page,arm);const saved=(await snap(page)).document;
     await page.evaluate(()=>{window.__wire.after=()=>document.querySelector('.plot-lock').click();});
     await drag();await page.mouse.up();await exact(page);assert.deepEqual((await snap(page)).document.document,saved.document);assert.deepEqual((await snap(page)).document.history,saved.history);
     assert.equal(await page.locator('.plot-lock').getAttribute('aria-pressed'),'true');await page.locator('.plot-lock').click();
+  });
+  for(const arm of ['G2×2','G2×3'])await scenario(arm+' zero-net wheel exact final and narrow styles',async page=>{
+    await load(page);await mode(page,arm);const before=(await snap(page)).document;
+    const r=await page.locator('.plot-board').boundingBox();await page.mouse.move(Math.round(r.x+r.width/2),Math.round(r.y+r.height/2));
+    for(const delta of [-55,55])for(let i=0;i<8;i++){await page.mouse.wheel(0,delta);await page.waitForTimeout(12);}
+    await page.waitForFunction(()=>!window.__plot.store.getSnapshot().history.transactionActive);await exact(page);
+    const after=await snap(page);assert.equal(after.pilot[0].phase,'ordinary');assert.equal(after.pilot[0].finishing,false);
+    const netChanged=JSON.stringify(after.document.document.viewport)!==JSON.stringify(before.document.viewport);
+    assert.equal(after.document.history.undoDepth,before.history.undoDepth+Number(netChanged));
+    await page.setViewportSize({width:430,height:900});await exact(page);
+    for(const theme of ['light','dark']) {
+      await page.locator('.theme-control select').selectOption(theme);await frame(page);
+      await page.locator('.plot-board').scrollIntoViewIfNeeded();await exact(page);
+      await page.screenshot({path:join(artifacts,arm+'-'+theme+'-narrow.png')});
+      await curveLabelGeometry(page,'Pilot C',undefined,true);
+    }
   });
   await scenario('themes/narrow/recorder build-mode plumbing (NOT PHYSICAL)',async page=>{
     await load(page);
@@ -260,6 +279,7 @@ try {
   assert.deepEqual(evidence.errors,[]);
 } finally {
   await writeFile(join(artifacts,'automation.json'),JSON.stringify(evidence,null,2));
-  await browser.close();await harness.close();
 }
 console.log(JSON.stringify({passed:evidence.scenarios.length,sourceHash:harness.metadata.sourceHash,artifacts}));
+
+}, {artifacts:join(artifacts,'automation-sessions')});

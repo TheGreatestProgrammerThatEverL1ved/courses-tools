@@ -34,7 +34,7 @@
 | [PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md) | Навчальна мета, аудиторія та контекст проєкту |
 | [Комплексне ручне приймання](docs/MANUAL_TESTING.md) | Спільна практика для всіх тулів: один сценарій, запис і підсумкові спостереження |
 | [Вимоги Neural Network Lab](tools/neural-network-lab/REQUIREMENTS.md) | Чотири поля UI, відповідність Desmos, нейромережа, інтеграція, критерії перевірки та відкриті питання |
-| [План Neural Network Lab](tools/neural-network-lab/IMPLEMENTATION_PLAN.md) | Окремі задачі для /goal, залежності, покриття вимог і відкриті блокери |
+| [План Neural Network Lab](tools/neural-network-lab/IMPLEMENTATION_PLAN.md) | Продуктові пакети /goal, залежності, три checkpoint-и, покриття вимог і відкриті блокери |
 | [Синтаксичний профіль Neural Network Lab](tools/neural-network-lab/docs/SYNTAX.md) | Погоджений профіль O-02: запис формул, класи рядків і діагностики |
 | [Результати E0](tools/neural-network-lab/E0_RESULTS.md) | Дослідницькі результати R1–R5, обмеження доказів і команди відтворення |
 | [Промпт для Codex](docs/prompts/neural-network-lab-plan.md) | Створення плану реалізації без початку програмування |

@@ -17,10 +17,10 @@ function client() {
       worker.onmessage=({data:m})=>{
         if(m.key!==key)return;
         clearTimeout(timer);cancelPending=undefined;
-        const arrival=performance.now()-start,t=performance.now();
+        const receipt=performance.now(),arrival=receipt-start,t=performance.now();
         if(!m.outcome||!isComputeResponse({type:'result',sessionId:'reserve',requestId:key,documentEpoch:1,mathRevision:1,inputRevision:0,viewportRevision:1,...m.outcome}))return reject(Error('invalid response'));
         freezeWire(m.outcome);
-        resolve({...m,arrival,validation:performance.now()-t});
+        resolve({...m,arrival,receipt,validated:performance.now(),validation:performance.now()-t});
       };
       worker.onerror=e=>{clearTimeout(timer);reject(Error(e.message));};
       worker.postMessage({key,snapshot:{rows:[],plot:{curves:[{id:'editor-expression',source}],viewport}},cap:0});
@@ -29,7 +29,7 @@ function client() {
 }
 const geometry = m=>m.outcome.geometry;
 const entry = m=>({requestId:m.key,viewport:geometry(m).viewport,segments:geometry(m).curves[0].result.value.segments,gaps:geometry(m).curves[0].result.value.gaps,status:geometry(m).curves[0].result.value.status});
-async function trial(source,history,target,mode) {
+async function trial(source,history,target,mode,timing='historical') {
   const main=client(),reserve=client(),cache=new Reserve(mode);
   const compatibility=JSON.stringify({source,session:1,epoch:1,math:1,input:0,width:target.width,height:target.height,policy:'production-0.5',limits:'production-default'});
   cache.fence(compatibility);
@@ -45,7 +45,9 @@ async function trial(source,history,target,mode) {
       }
       preparation.push({cacheWork:performance.now()-t});
     }
-    const start=performance.now(),costs={clipping:0,renderer:0,validation:0};
+    let startFrame;
+    if(timing==='K1')startFrame=await new Promise<number>(resolve=>requestAnimationFrame(resolve));
+    const start=performance.now(),startLag=startFrame===undefined?null:start-startFrame,costs={clipping:0,renderer:0,validation:0};
     let t=performance.now();const b=clipSegments(base.segments,target);
     const preview=mode==='B'?b:[...b,...cache.project(target)];costs.clipping+=performance.now()-t;
     t=performance.now();renderer.render(preview,target,style);costs.renderer+=performance.now()-t;
@@ -53,12 +55,17 @@ async function trial(source,history,target,mode) {
     const frames=[];let frame,done=false;
     const tick=timestamp=>{frames.push({timestamp,visible:preview.length>0});if(!done)frame=requestAnimationFrame(tick);};
     frame=requestAnimationFrame(tick);
-    const final=await main.sample(source,target),arrival=performance.now()-start;
+    const dispatch=performance.now()-start;
+    const final=await main.sample(source,target),continuation=performance.now()-start;
+    const receipt=final.receipt-start,validated=final.validated-start;
+    const arrival=timing==='K1'?receipt:continuation;
     costs.validation+=final.validation;
     t=performance.now();const finalSegments=clipSegments(entry(final).segments,target);costs.clipping+=performance.now()-t;
-    await new Promise<void>(resolve=>requestAnimationFrame(()=>{
-      t=performance.now();renderer.render(finalSegments,target,style);costs.renderer+=performance.now()-t;resolve();
-    }));
+    const readyToRender=performance.now()-start;
+    let renderBegin;
+    const drawFinal=()=>{renderBegin=performance.now()-start;t=performance.now();renderer.render(finalSegments,target,style);costs.renderer+=performance.now()-t;};
+    if(timing==='K1')drawFinal();
+    else await new Promise<void>(resolve=>requestAnimationFrame(()=>{drawFinal();resolve();}));
     const commit=performance.now()-start;done=true;cancelAnimationFrame(frame);
     check(geometry(final),source);
     // Check only added geometry at target scales. B may be coarser after zoom-in.
@@ -68,7 +75,7 @@ async function trial(source,history,target,mode) {
     const coverage=length(pr),baseline=length(br),full=length(fr);
     const lostBaseline=baseline-intersect(br,pr),missingFinal=full-intersect(fr,pr);
     if(lostBaseline>1e-10)throw Error('lost B coverage');
-    return {mode,arrival,commit,blank:preview.length?initialCommit:commit,lostBaseline,missingFinal,coverage,baseline,full,gain:full?(coverage-baseline)/full:0,
+    return {mode,timing,startFrame,startLag,dispatch,receipt,validated,continuation,readyToRender,renderBegin,rafWait:renderBegin-readyToRender,arrival,commit,blank:preview.length?initialCommit:commit,lostBaseline,missingFinal,coverage,baseline,full,gain:full?(coverage-baseline)/full:0,
       costs,frames,preparation,cacheAccountingMs:cache.accountingMs,cacheCopyMs:cache.copyMs,residentBytes:cache.resident(),previewBytes:bytes(preview),finalBytes:final.finalBytes,metrics:final.metrics,
       numericPayloadLowerBound:preview.reduce((n,s)=>n+s.length*16,0),
       overlapVertices:preview.reduce((n,s)=>n+s.length,0)};

@@ -1,6 +1,6 @@
 # Дослід bounded reserve після PC1
 
-**Дослід завершено: рекомендація no-go для H/C, зберегти B.** [Канонічні результати](RESULTS.md). [Передвизначені критерії](CRITERIA.md).
+**Актуальне рішення: H/C inconclusive, зберегти B.** [Калібрування та висновки](CALIBRATION_RESULTS.md); [історичні результати](RESULTS.md). [Передвизначені критерії](CRITERIA.md).
 
 ```sh
 node tools/neural-network-lab/experiments/preview-reserve/run.mjs > /tmp/preview-reserve-results.json
@@ -22,3 +22,14 @@ Node 24.22.2, Chrome 156.0.8078.79 headless, Ryzen 9 3900X. Exit 0: FIFO трь�
 Halo x−12 намальований у target [6.8,18.8]×[−12,4]. Незалежний witness (15,3) дав 22 червоні pixels у PNG; зображення також переглянуте візуально. Це функціональний paint після завершення reserve, поза timing. Наступний розширений запуск підтвердив також cache-return і final paint; див. канонічні результати.
 
 Попередній timing process handle і його /tmp output зникли після зміни середовища; його результат не зараховано. Актуальна серія зберігається поза Git у ~/.local/state/courses-tools-preview-reserve/. Повтор зумовлений відсутністю результату та доданими metrics, а не відбором успішного результату.
+
+## Відтворення калібрування
+
+Потрібен Node 24.x. Запуски послідовні, без конкурентних performance/browser експериментів. [Умови придатності та незмінні пороги](CALIBRATION.md).
+
+```sh
+node tools/neural-network-lab/experiments/preview-reserve/run.mjs --null > /tmp/null-k1.json
+node tools/neural-network-lab/experiments/preview-reserve/summarize.mjs /tmp/null-k1.json > /tmp/null-summary.json
+```
+
+`--calibrated --control /tmp/null-summary.json` дозволяє єдину фінальну серію лише за придатного контролю. Поточний контроль непридатний: фінальний запуск не виконували. `--functional` додатково перевіряє K1 H/C smoke без performance-вердикту. Без нових flags runner зберігає історичний режим; для точного історичного вимірювача використовуйте b031d77.

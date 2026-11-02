@@ -1,6 +1,7 @@
 import { boundedRecorder } from '../../../test/browser/physical-fixture/recorder.ts';
 export const modes = ['B','G1-R','G2×2','G2×3'] as const;
 export type PilotMode = typeof modes[number];
+export const detailed = new URLSearchParams(location.search).get('diagnostics')==='full';
 let mode: PilotMode = 'B';
 const policies = new Set<any>(), listeners = new Set<(row: any) => void>(), changes = new Set<() => void>();
 const trace = boundedRecorder<any>(2000);
@@ -13,7 +14,9 @@ export function measured<T>(name: string, run: () => T): T {
   }
 }
 export function emit(event: string, detail: Record<string, unknown> = {}) {
-  const row = { event, at: performance.now(), mode, ...detail };
+  if(!detailed&&!['accepted','gesture-begin','gesture-finish','committed-finish','policy-fence','mode-change'].includes(event))return;
+  const data=detailed?detail:Object.fromEntries(['owner','generation','reason','requestId','viewport','source','status','previous','next'].filter(k=>k in detail).map(k=>[k,detail[k]]));
+  const row = { event, at: performance.now(), mode, ...data };
   trace.add(row);for (const listener of listeners) listener(row);
 }
 export const currentMode = () => mode;
@@ -28,7 +31,7 @@ export function setMode(next: PilotMode) {
   emit('mode-change', { previous, next, states });notify();return true;
 }
 export const pilot = {
-  get mode() { return mode; }, canSwitch, setMode,
+  detailed, get mode() { return mode; }, canSwitch, setMode,
   subscribe(listener) { listeners.add(listener);return () => listeners.delete(listener); },
   onChange(listener) { changes.add(listener);return () => changes.delete(listener); },
   snapshot() { return [...policies].map(p => p.snapshot()); },

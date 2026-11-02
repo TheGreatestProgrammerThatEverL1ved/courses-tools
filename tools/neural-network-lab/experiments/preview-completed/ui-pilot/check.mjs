@@ -39,7 +39,7 @@ async function open() {
       removeEventListener(type,listener,options){super.removeEventListener(type,this.bindings?.get(listener)??listener,options);this.bindings?.delete(listener);}
     };
   });
-  await page.goto(harness.origin);await page.locator('#g1r-mode').waitFor();assert.equal(await page.locator('#g1r-mode').inputValue(),'B');return page;
+  await page.goto(harness.origin+'?diagnostics=full');await page.locator('#g1r-mode').waitFor();assert.equal(await page.locator('#g1r-mode').inputValue(),'B');return page;
 }
 async function exact(page) {
   await page.waitForFunction(()=>{
@@ -82,6 +82,7 @@ function baselineUnion(segments,v) {
 }
 async function scenario(name,body) {
   if(process.argv.includes('--g2')&&!name.startsWith('G2'))return;
+  if(process.argv.includes('--finish-only')&&!/new gesture and mode|zero-net|cleanup lock pulse/.test(name))return;
   const page=await open();try{await body(page);evidence.scenarios.push({name,passed:true,snapshot:await snap(page)});}
   catch(error){await page.screenshot({path:join(artifacts,'failure.png')}).catch(()=>{});evidence.scenarios.push({name,passed:false,error:error.stack,snapshot:await snap(page)});throw error;}
   finally{await page.close();}
@@ -219,6 +220,8 @@ try {
     assert.notEqual(click.pilot[0].work,oldTicket,'foreign-owner finish cannot keep old ticket');
     assert.ok(click.pilot[0].work,'no-input finish retains real fresh final ticket');
     assert.ok(click.pilot[0].finalOwner>0&&click.pilot[0].finalCoordinatorOwner>0,'fresh ticket has actual closed gesture owner');
+    assert.equal(click.pilot[0].finalCoordinatorOwner,click.trace.findLast(e=>e.event==='gesture-finish').owner);
+    assert.equal(click.pilot[0].finalOwner,click.trace.findLast(e=>e.event==='finish').owner);
     assert.deepEqual(click.stats.curves.map(c=>[c.x,c.y,c.d]),beforeClick,'no-input finish keeps already shown snapshot');
     await page.evaluate(()=>{window.__wire.release();window.__wire.duplicate();});await exact(page);
     assert.deepEqual((await snap(page)).document.versions,clickVersions);assert.equal((await snap(page)).document.history.undoDepth,1);

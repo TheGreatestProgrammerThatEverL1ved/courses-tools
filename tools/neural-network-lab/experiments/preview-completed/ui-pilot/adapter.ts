@@ -2,7 +2,7 @@ import { CompletedGesture, now, ranges, length } from '../controller.ts';
 import type { PreviewOrigin, PlotPreview } from '../../../src/plot/preview.ts';
 import type { PlotViewport } from '../../../src/plot/sampling/contract.ts';
 import type { DocumentVersions } from '../../../src/workers/protocol.ts';
-import { currentMode, emit, notify, register } from './registry.ts';
+import { currentMode, emit, notify, register, detailed } from './registry.ts';
 import { samplingPlan } from './overscan.ts';
 import type { SamplingPlan } from './overscan.ts';
 
@@ -58,7 +58,7 @@ export function createPilotPolicy({store,scheduler,target,show,accept,retry,read
     }
     fence(reason) { release(reason); }
   }
-  const c=new UIController({scheduler,workers:{length:undefined},receipts:new Map()},'G1',()=>{});
+  const c=new UIController({scheduler,workers:{length:undefined},receipts:new Map()},'G1',()=>{});c.detailed=detailed;
   function release(reason) {
     c.generation++;c.cancelFrame();c.token=undefined;c.phase='fenced';
     c.work=c.pending=c.latest=c.base=c.origin=c.finishing=c.displayed=c.accepted=undefined;
@@ -81,7 +81,7 @@ export function createPilotPolicy({store,scheduler,target,show,accept,retry,read
       gaps:row.origin?.gaps??(baseline?.kind==='curve'?baseline.gaps:[]),diagnostics:[],
       partial:(baseline?.kind==='curve'&&baseline.partial)||!!row.origin&&row.origin.status!=='sampled',origin:origin(row)});
     show({phase:'waiting',viewport:row.viewport,preview,message:'Обчислення графіка… Показано попередню геометрію; нові ділянки ще не побудовано.'+(preview.partial?' Попередню криву побудовано частково: неуточнені ділянки або вичерпано бюджет.':'')+(row.scaleRejected?' Масштаб уточнюється.':'')});
-    emit('derived',{reason:row.reason,phase:c.phase,serial:row.serial,viewport:row.viewport,
+    if(detailed)emit('derived',{reason:row.reason,phase:c.phase,serial:row.serial,viewport:row.viewport,
       origin:preview.origin,coverage:row.coverage,baseline:row.baselineLength,added:row.addedCoverage,
       outsideHalo:row.outsideHalo,scaleRejected:row.scaleRejected,lostBaseline:row.lostBaseline,
       retainedBases:row.retainedBases,residentBytes:row.residentBytes,derivedBytes:JSON.stringify(row.segments).length*2,geometry:sampled(row.segments)});
@@ -115,7 +115,7 @@ export function createPilotPolicy({store,scheduler,target,show,accept,retry,read
         c.finish();
         if(c.work)c.work.finalCoordinatorOwner=next.generation;
         const segments=before?.segments??(prior?.preview?.kind==='curve'?prior.preview.segments:[]);
-        emit('finishing',{viewport:before?.viewport??prior?.viewport,coverage:before?.coverage??length(ranges(segments)),geometry:sampled(segments),
+        if(detailed)emit('finishing',{viewport:before?.viewport??prior?.viewport,coverage:before?.coverage??length(ranges(segments)),geometry:sampled(segments),
           originId:c.finishing?.originId,retainedFullOrigin:!!c.finishing?.origin});
       } else {c.token=undefined;c.cancelFrame();c.phase='ordinary';}
       emit('gesture-finish',{owner:next.generation});notify();return certificate;
@@ -142,7 +142,7 @@ export function createPilotPolicy({store,scheduler,target,show,accept,retry,read
         requestId:p.metadata.requestId,sessionId:p.sessionId,versions:Object.freeze({...current.versions})}),segments:value.segments,gaps:value.gaps,diagnostics:value.diagnostics,partial:value.status!=='sampled'});
       supported=current.compatibility;
       emit('accepted',{requestId:p.metadata.requestId,viewport:current.viewport,source:current.source,status:value.status,
-        gaps:value.gaps,geometry:sampled(value.segments)});
+        ...(detailed?{gaps:value.gaps,geometry:sampled(value.segments)}:{})});
     },
     input(current,generation) {
       if(disposed||currentMode()==='B'||!token||supported!==current.compatibility||baseline?.kind!=='curve') {
@@ -159,7 +159,7 @@ export function createPilotPolicy({store,scheduler,target,show,accept,retry,read
       origin:c.origin?.requestId,finishing:c.phase==='finishing',fullFinishingOrigin:!!c.finishing?.origin,
       work:c.work?.ticket.requestId,workOwner:c.work?.owner?.id,finalOwner:c.work?.finalOwner?.id,finalCoordinatorOwner:c.work?.finalCoordinatorOwner,pending:c.pending?.serial,generation:c.generation,base:c.base?.requestId,costs:{...c.costs},
       derivedVertices:c.displayed?.segments.reduce((n,s)=>n+s.length,0)??0,
-      retainedBases:new Set([c.base?.segments,c.origin?.segments,baseline?.kind==='curve'?baseline.segments:undefined,((scheduler.getSnapshot().phase==='current'?scheduler.getSnapshot().publication:scheduler.getSnapshot().previous)?.geometry?.curves[0]?.result as any)?.value?.segments].filter(Boolean)).size,events:c.events.length,jobs:c.jobs.length,commits:c.commits.length};},
+      detailed,retainedBases:new Set([c.base?.segments,c.origin?.segments,baseline?.kind==='curve'?baseline.segments:undefined,((scheduler.getSnapshot().phase==='current'?scheduler.getSnapshot().publication:scheduler.getSnapshot().previous)?.geometry?.curves[0]?.result as any)?.value?.segments].filter(Boolean)).size,events:c.events.length,jobs:c.jobs.length,commits:c.commits.length};},
     dispose() {disposed=true;token=undefined;release('dispose');c.unsubscribe();unstore();unregister();},
   };
   const unregister=register(policy),unstore=store.subscribe(notify);return policy;

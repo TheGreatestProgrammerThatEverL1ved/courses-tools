@@ -6,8 +6,9 @@ function once(source,old,next,label) {
   if(source.split(old).length!==2)throw Error('G1-R pilot source drift: '+label);
   return source.replace(old,next);
 }
-export function pilotPlugin(metadata) {
+export function pilotPlugin(metadata, sourceOverrides={}) {
   return {name:'test-only-g1r-ui-pilot',enforce:'pre',
+    load(id) {return sourceOverrides[id];},
     transformIndexHtml:{order:'pre',handler(html) {
       if(!html.includes('id="recorder-bar"'))throw Error('pilot needs physical recorder fixture');
       html=html.replace('Neural Network Lab — комплексний тест','Neural Network Lab — G1-R UI pilot')

@@ -17,6 +17,7 @@ const scales = v => [v.width/(v.xMax-v.xMin),v.height/(v.yMax-v.yMin)];
 const equal = (a,b) => JSON.stringify(a)===JSON.stringify(b);
 
 export class CompletedGesture {
+  detailed=true;
   generation=0; tokenSequence=0; serial=0; phase='ordinary'; token;
   source=''; versions={documentEpoch:1,mathRevision:1,inputRevision:0,viewportRevision:0};
   latest; pending; work; frame; frameGeneration=0; base; origin; accepted; initial; displayed; finishing;
@@ -122,8 +123,8 @@ export class CompletedGesture {
     const state=this.lane.scheduler.getSnapshot(),p=result.publication;
     if(state.phase!=='current'||state.publication!==p||p.metadata.requestId!==work.ticket.requestId)return;
     this.work=undefined;
-    const account=now(),origin=this.originOf(work,p);work.payloadBytes=this.immutableBytes(p);work.stats=origin.stats;
-    this.immutableBytes(origin);
+    const account=now(),origin=this.originOf(work,p);work.stats=origin.stats;
+    if(this.detailed){work.payloadBytes=this.immutableBytes(p);this.immutableBytes(origin);}
     this.costs.accounting+=now()-account;
     if(this.mode==='G1'&&this.phase==='gesture-active'&&work.owner===this.token) {
       this.origin=origin;
@@ -151,19 +152,25 @@ export class CompletedGesture {
     const usable=this.origin&&this.origin.compatibility===this.latest.compatibility&&scales(this.origin.viewport).every((s,i)=>s>=scales(viewport)[i]);
     const extra=usable?clipSegments(this.origin.segments,viewport):[],segments=Object.freeze([...baseline,...extra]);
     this.costs.clipping+=now()-start;
-    const row=this.render(segments,viewport,'preview',{reason,origin:this.origin,baseline,extra,scaleRejected:!!this.origin&&!usable});
-    const account=now(),b=ranges(baseline),r=ranges(segments),a=ranges(extra),span=this.initial.xMax-this.initial.xMin;
-    const halo=[[this.initial.xMin-span/2,this.initial.xMax+span/2]];
-    row.baselineLength=length(b);row.coverage=length(r);row.lostBaseline=length(b)-intersect(b,r);
-    row.outsideHalo=length(a)-intersect(a,halo);row.addedCoverage=length(r)-length(b);
-    const retained=[this.base,this.origin].filter(Boolean),state=this.lane.scheduler.getSnapshot();
+    const row=this.render(segments,viewport,'preview',{reason,origin:this.origin,scaleRejected:!!this.origin&&!usable,
+      ...(this.detailed?{baseline,extra}:{})});
+    const account=now(),retained=[this.base,this.origin].filter(Boolean),state=this.lane.scheduler.getSnapshot();
     const publication=state.phase==='current'?state.publication:state.previous;
     const published=publication?.geometry?.curves[0]?.result;
     if(published?.ok&&!retained.some(o=>o.segments===published.value.segments))retained.push(publication);
-    row.residentBytes=retained.reduce((n,o)=>n+this.immutableBytes(o),0);row.retainedBases=retained.length;
+    row.retainedBases=retained.length;
     assert(row.retainedBases<=2,'bounded retained bases');
-    row.vertices=segments.reduce((n,s)=>n+s.length,0);
-    assert(row.lostBaseline<=1e-10,'lost B coverage');
+    // B is included by construction in the same immutable concatenation in
+    // both modes. Numeric union/halo and serialized-size QA are opt-in.
+    if(this.detailed) {
+      const b=ranges(baseline),r=ranges(segments),a=ranges(extra),span=this.initial.xMax-this.initial.xMin;
+      const halo=[[this.initial.xMin-span/2,this.initial.xMax+span/2]];
+      row.baselineLength=length(b);row.coverage=length(r);row.lostBaseline=length(b)-intersect(b,r);
+      row.outsideHalo=length(a)-intersect(a,halo);row.addedCoverage=length(r)-length(b);
+      row.residentBytes=retained.reduce((n,o)=>n+this.immutableBytes(o),0);
+      row.vertices=segments.reduce((n,s)=>n+s.length,0);
+      assert(row.lostBaseline<=1e-10,'lost B coverage');
+    }
     this.costs.accounting+=now()-account;
     this.event('preview',{at:row.commit,serial:row.serial,originId:this.origin?.requestId,reason,coverage:row.coverage,outsideHalo:row.outsideHalo});
     return row;

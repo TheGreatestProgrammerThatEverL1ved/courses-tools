@@ -54,3 +54,17 @@ node tools/neural-network-lab/experiments/preview-completed/ui-pilot/summarize-s
 ```
 
 `NNLAB_G2_ARTIFACTS` дозволяє окрему папку evidence; старі архіви зберігаються. `NNLAB_CHROMIUM` у спільному runner задає executable (типово `/opt/google/chrome/chrome`). Server/browser/build належать `withPilot` навіть за startup failure; ordinary production config не використовує plugin. UI menu починається з B, не persisted; G2 так само недоступний для switch у reservation/transaction. Немає автоматичного переходу до H/C, PC чи наступної продуктової задачі.
+
+## G1-R після G2: finish correctness і діагностика
+
+Новий factor-1 дослід має окремий [контракт](METHOD.md#g1-light-method) і [результати](RESULTS.md#g1-light). Correctness baseline — `17655e7d18c24d645a90f81ef61cf69593644744`; мінімальна й повна діагностика функціонально зіставляються, production лишається B. G2/H/C/PC та старі performance gates не відновлюються. Node 24.x, запуск із кореня:
+
+```sh
+NNLAB_G2_ARTIFACTS="$HOME/.local/state/courses-tools-preview-g1-light/verification" node tools/neural-network-lab/experiments/preview-completed/ui-pilot/check.mjs
+NNLAB_G2_ARTIFACTS="$HOME/.local/state/courses-tools-preview-g1-light/equivalence" node tools/neural-network-lab/experiments/preview-completed/ui-pilot/diagnostics.check.mjs
+# Єдина компактна серія для відтворення, не повтор до pass:
+NNLAB_G2_ARTIFACTS="$HOME/.local/state/courses-tools-preview-g1-light/measured" node tools/neural-network-lab/experiments/preview-completed/ui-pilot/study.mjs --g1-light --baseline-ref 17655e7d18c24d645a90f81ef61cf69593644744
+node tools/neural-network-lab/experiments/preview-completed/ui-pilot/summarize-study.mjs "$HOME/.local/state/courses-tools-preview-g1-light/measured/study.json"
+```
+
+Змінна `NNLAB_G2_ARTIFACTS` збережена як сумісний recorder/runner path override; назва не означає G2 sampling у цій серії. Звичайний pilot root — minimal observer/QA; `?diagnostics=full` — явна повна діагностика. Сирі JSON/source manifests/PNG зберігаються поза Git, історичні архіви незмінні.

@@ -20,7 +20,7 @@ await withPilot(async({harness,browser})=>{
     page.on('pageerror',e=>evidence.errors.push(e.message));await observeWorkers(page);
     await page.addInitScript(()=>{const Native=window.Worker;window.Worker=class extends Native {constructor(...args){super(...args);window.__faultWorker=this;}};});
     try {
-      await page.goto(harness.origin);await page.locator('#g1r-mode').waitFor();
+      await page.goto(harness.origin+'?diagnostics=full');await page.locator('#g1r-mode').waitFor();
       await page.evaluate(v=>{const s=window.__plot.store;s.replaceDocument({...s.getSnapshot().document,viewport:v});},v);
       await input(page,source);await currentPlot(page,'curve');await page.selectOption('#g1r-mode',arm);await currentPlot(page,'curve');
       await page.locator('.plot-board').scrollIntoViewIfNeeded();const r=await page.locator('.plot-board').boundingBox();

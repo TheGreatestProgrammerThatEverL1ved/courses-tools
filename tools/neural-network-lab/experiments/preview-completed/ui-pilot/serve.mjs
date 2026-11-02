@@ -20,8 +20,20 @@ export async function manifest() {
   return {head:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),sourceHash:createHash('sha256').update(JSON.stringify(sources)).digest('hex'),sources,policy:'G2 centered spans x2/x3 / G1-R control',defaultMode:'B'};
 }
 export async function servePilot(options={}) {
-  const metadata=await manifest();
-  const server=await servePhysical({...options,vitePlugins:[pilotPlugin(metadata)],
+  const metadata=await manifest(),sourceOverrides={};
+  if(options.baselineRef) {
+    if(!/^[0-9a-f]{40}$/.test(options.baselineRef))throw Error('full baseline SHA required');
+    const root=execFileSync('git',['rev-parse','--show-toplevel'],{encoding:'utf8'}).trim();
+    for(const relative of ['controller.ts','ui-pilot/adapter.ts']) {
+      const file='tools/neural-network-lab/experiments/preview-completed/'+relative;
+      const source=execFileSync('git',['show',options.baselineRef+':'+file],{encoding:'utf8'});
+      sourceOverrides[join(root,file)]=source;metadata.sources[file]=createHash('sha256').update(source).digest('hex');
+    }
+    metadata.baselineRef=options.baselineRef;
+    metadata.sourceHash=createHash('sha256').update(JSON.stringify(metadata.sources)).digest('hex');
+  }
+  metadata.policy=options.baselineRef?'correctness-fixed G1-R baseline / shared observer':'G1-R minimal/full diagnostics';
+  const server=await servePhysical({...options,vitePlugins:[pilotPlugin(metadata,sourceOverrides)],
     validateReport:report=>report.pilotBuild?.sourceHash===metadata.sourceHash&&['B','G1-R','G2×2','G2×3'].includes(report.initialMode)});
   return {...server,metadata};
 }

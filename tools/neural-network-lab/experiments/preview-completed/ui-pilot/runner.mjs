@@ -5,10 +5,10 @@ import { servePilot } from './serve.mjs';
 // must neither strand the other resource nor replace the original exception.
 export async function withPilot(run, {artifacts, launch = () => chromium.launch({
   executablePath: process.env.NNLAB_CHROMIUM || '/opt/google/chrome/chrome', headless: true,
-}), onHarness = () => {}} = {}) {
+}), onHarness = () => {}, pilotOptions = {}} = {}) {
   let harness, browser, primary;
   try {
-    harness = await servePilot({port: 0, artifacts});
+    harness = await servePilot({...pilotOptions, port: 0, artifacts});
     onHarness(harness);
     browser = await launch();
     return await run({harness, browser});

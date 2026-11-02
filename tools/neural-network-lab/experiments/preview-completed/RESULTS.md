@@ -332,3 +332,102 @@ Preflight failures збережено: спершу oracle використов�
 Пройдено **26 реальних UI сценаріїв** на Node 24.22.2 / Chrome 156: B/G1-R плюс shared G2 lifecycle, незалежна geometry, mouse/wheel, touch/pinch/1↔2, far coverage, finish continuity, history/styles/labels, points/empty/domain/partial, source/extent ABA, queued/settled callbacks, no-input fresh final, zero-net wheel. Додані cleanup lock pulse та foreign transaction в усіх трьох G arms: справжній rollback fences final навіть після повернення тих самих bounds, чужа transaction збережена. G2 performance-матриця не повторюється.
 
 Після додавання final owner пройшли також **17 lifecycle +14 finishing/accounting core probes**, special/isolation. Correctness UI source hash `455c3a50b5d8e6ce00697fedbef520c5b346b5c18ff25fc652aed412e4763191`; raw — `~/.local/state/courses-tools-preview-g1-light/correctness/`. Це baseline до оптимізації, не новий performance pass.
+
+### Оптимізація після correctness baseline
+
+Baseline commit **`17655e7d18c24d645a90f81ef61cf69593644744`** створено до оптимізації, frozen sources/raw збережені. Потім додано простий explicit diagnostics gate: pilot типово minimal, `?diagnostics=full` вмикає старі geometry/union/halo/byte QA. Default isolated core лишається detailed, щоб старі mathematical/lifecycle probes не втратили coverage. Sampling/clipping/scale/compatibility, protocol validation, retention та accepted/Fit guards не вимикалися.
+
+Підтверджені усунені витрати: у minimal режимі не виконуються union/halo summaries та byte-size QA для publication/origin, не серіалізується derived frame для diagnostics, не будуються sampled geometry entries; finishing не рахує QA coverage/sample. Для цього не змінено mathematical segments, show чи renderer. B+extra лишаються тією самою immutable concatenation, bounded-bases assert виконується в обох режимах. Числовий QA B-union лишився full-mode перевіркою та незалежним observer oracle. Geometry cache, FIFO, dedup за неперевіреним збігом, нових renderer skip rules чи sampling policies немає. Повторне clipping і renderer copies не оптимізувалися: еквівалентність їхнього пропуску не доведена.
+
+Common minimal recorder зберігає тільки whitelist scalar metadata/viewport, без geometry/gaps/store snapshots. Для чистоти нового порівняння його застосовано **до обох G1 builds і B**: fixed baseline далі обчислює старі QA/sample objects, але observer не утримує ці references; optimized не обчислює їх узагалі. Отже 24-trial memory numbers не порівнюються зі старим full-recorder архівом як чисте зменшення heap. Структурне скорочення QA allocations відокремлено від спільної мінімізації diagnostic retention.
+
+### Поточні functional докази
+
+Optimized source пройшов **26 UI сценаріїв**; після посилення owner equality ще **9 цільових finish regressions** для трьох G1/G2 режимів: new gesture/no-input fresh ticket, zero-net wheel, cleanup lock pulse/foreign transaction. Ticket ID реально існує, `finalOwner` дорівнює closed controller owner, `finalCoordinatorOwner` — фактичному coordinator owner; після controlled release exact payload переходить у accepted display. Відмова rollback/lock не підміняється no-change success, queued/settled callbacks не відновлюють стару authority. Це shared G2 correctness regression, не продовження його performance досліду.
+
+**Full/min equivalence:** 4 функції ×2 diagnostics modes, по **14 однакових контрольованих станів** на функцію. NativeWorker deliveries утримуються лише у functional probe, не у measured trials. Числа/SVG paths, viewport, документ, versions/history, phase та final gaps deep-equal: B preview, два completed origins, finishing continuity, новий click до old final, accepted result, current styles/label/visibility, native touch/pinch 1→2→1, source/extent ABA, rollback, explicit recovery; dispose звільняє policy. У minimal trace немає geometry або store snapshots. Full/min trace rows у цій самій програмі **134/54** для кожної функції, без твердження про heap. Незалежний numerical/B oracle використано поза timing, actual final renderer точно зіставлено з real publication/versions.
+
+Обидва core прогони, після correctness та після diagnostic gate, дали **17 lifecycle +14 finishing/accounting**, special/isolation; full QA шлях не послаблено. Node 24 typecheck пройшов. Ordinary незмінений config build: 6 text assets без pilot markers, default B/API absence і real B smoke. Startup launch failure після real build зберіг первинний Error, закрив server і видалив temporary build; успішний real browser path зробив те саме. Production/config/package/lock/budgets не змінені. Full product gate/E0/старий crash не повторювалися.
+
+Preparation failures збережено окремо: source ABA probe спершу повторював x² як той самий source, а pinch probe помилково вимагав непорожню криву після законного zoom у порожню область. Обидва очікування виправлено до measured серії: alternate source реально інший; exact acceptance перевіряється за phase/source/bounds/extent/versions і допускає математично порожню geometry. Runtime не змінювався заради цих probe expectations.
+
+### Єдина компактна серія: identity та метод
+
+**3 discarded warm-up +24 trials**, без failures/page errors, retries/filtering чи повтору measured серії. Всі три warm-ups також пройшли. Порядок для кожної з чотирьох functions: B→G1-fixed→G1-optimized, потім зворотний. Обидва G1 — factor **1**, ті самі sampling/lifecycle rules; fixed adapter/controller взяті через source override із correctness commit, решта build/observer спільні. Порівняння з історичним instrumented G1/G2 архівом як speedup не виконувалося.
+
+Source identities:
+
+| Build | Effective source SHA-256 |
+| --- | --- |
+| Current B /G1-optimized | `2349046ed703e3789b5965f38252a716957d54e5cd13b6a2c59664de12c8437a` |
+| Correctness G1-fixed +same observer | `8d52a3b0f9afbb55b8f714ff925d8623d70eae4023796f808aa66081289875e0` |
+
+У кожному manifest **118 files**; effective differences рівно **adapter.ts/controller.ts**. Matrix/observer/source hashes записано до warm-up у `measured/study-plan.json`; обидва 118-file frozen trees звірено з manifest. Node **24.22.2**, Linux **7.0.0-42-generic**, AMD Ryzen 9 3900X, headless Chrome **156.0.8078.79**, page 1440×1100, actual plot 694×756. Після серії runtime не змінювався; лише offline summary позначає невиміряні scale-rejection counters як `null`, а не initialized zero. Frozen початковий summarizer збережений.
+
+Повторно використано чинний runner/trajectories: 32 long-pan inputs на 1.2 spans, 8 fast ще на 1.4, 16 reversal назад на 1.4, release/final; потім 8 wheel −55 та 8 +55, незмінний 180 ms finish. Initial accepted baseline і settled mode retry поза вікном. Один active Worker на page, послідовні trials. Worker observer зберігає scalar metadata/stats/vertices і cancellation commands, без full geometry/додаткової payload serialization. Спільний wrapper лічить уже наявні main-thread stringify calls; actual renderer checkpoint робить незалежний numeric oracle і повертає scalars, не geometry history.
+
+Median input cadence у G1-fixed **33.3–33.6 ms**, optimized **33.3–33.7 ms**, B **33.3–49.7 ms**; max до **53.0 ms**. Checkpoints і rAF мають власну ціну; однакові input parameters не гарантують однакових actual dispatch/completion timestamps. Це descriptive desktop automation, не фізична швидкість/paint і не qualified performance gate.
+
+### Observed synchronous work та виконані jobs
+
+Суми за **8 measured trials на arm**, warm-up виключено. Cancel — actual outgoing cancellation commands; недоставлена робота має невідомі evaluations, не нуль.
+
+| Arm | Jobs /delivered results | Cancel commands | Known evaluations | Σ sampler elapsed, ms | Geometry stringify calls |
+| --- | --- | --- | --- | --- | --- |
+| B | 576 /482 | 100 | 64 545 | 3 900.0 | 1 446 |
+| G1-fixed | 562 /562 | 0 | 80 378 | 5 555.2 | 3 835 |
+| G1-optimized | 562 /562 | 0 | 80 387 | 5 636.6 | 1 686 |
+
+У цій траєкторії всі G1 active jobs устигли settled до finish; cooperative cancel за unfinished work доведений functional held-delivery probes, а не нульовим counter тут. B має 94 jobs без delivered result; їхній evaluation cost невідомий. Partial тільки для 1/x: **24/26/26 budget-exhausted** results у B/fixed/optimized, з чинними offscreen/depth gaps; решта sampled. Budgets/transport не змінено.
+
+Optimized geometry serialization має **3×562 calls**, що узгоджується з незміненими protocol validation paths; зайві consumer QA serialization зникли: **3835→1686, −56.0%**. Загальні main stringify calls **30 767→28 511**, сумарний observed stringify wall span **74.3→36.0 ms** за 8 trials. Це нове порівняння з однаковим wrapper, а не зі старим archive. Instrumentation timer overhead лишається всередині цих observations.
+
+| Mean на trial, ms | B | G1-fixed | G1-optimized |
+| --- | --- | --- | --- |
+| Controller inclusive callbacks | — | 31.30 | **24.01** |
+| Clipping component | — | 5.98 | 6.26 |
+| QA/accounting component | — | 5.95 | **0.88** |
+| Inclusive refresh | 5.15 | 10.54 | **8.29** |
+| Numeric renderer | 160.85 | 203.86 | **206.95** |
+| NativeWorker receive handler | 10.44 | 10.95 | 11.67 |
+| Minimal observer accounting | 0.45 | 0.49 | 0.50 |
+
+Controller work зменшився на **7.29 ms/trial (~23.3%, ~0.10 ms/input)**. Всі 8 observed controller pairs менші у optimized, що узгоджується зі структурним вилученням QA. Renderer не прискорився; його виклики: fixed **1138**, optimized **1138**, B **864**. Clipping і renderer allocations лишились. Controller/refresh/handler spans можуть перекриватися; вони не сумуються в total CPU. Зокрема wrapper finish/proxy cleanup поза controller timer не є повністю профільованою main-thread роботою. Структурне зменшення витрат підтверджене, загальний end-to-end speedup не доведений.
+
+### Coverage, exact final та counterexamples
+
+Mean actual numeric union /математично видимий X-інтервал; після крапки з комою — empty/visible samples, два repeats разом. У sigmoid 22/144 snapshots математично offscreen, denominator **122**; інші — **144**. Це sampled geometry, не time-weighted coverage/paint.
+
+| Function | B | G1-fixed | G1-optimized |
+| --- | --- | --- | --- |
+| x−12 | 76.96%; 13/144 | 77.29%; 16/144 | 78.79%; 16/144 |
+| x² | 70.63%; 18/144 | 87.54%; 8/144 | 88.48%; 6/144 |
+| 1/x | 81.24%; 9/144 | 90.30%; 4/144 | **89.37%; 6/144** |
+| steep sigmoid | 60.80%; 18/122 | 84.09%; 7/122 | 84.36%; 7/122 |
+
+Зміни optimized проти fixed **+1.50/+0.95/−0.92/+0.26 pp** не є універсальним coverage improvement; 1/x лишив гірший sampled випадок. Mathematical policy не змінювалась, але actual scheduling/cadence може змінити доставлені origins. Full/min deterministic functional equivalence не перетворює два timed repeats на причинний proof якості руху.
+
+Усі **24/24 trials**, включно з zero-net wheel, дійшли до exact **accepted display**, не лише правильного reply: bounds/extent/source/versions звірені з document; history delta відповідає фактичному net viewport change. No-change не додає Undo, net-change gesture — один крок. Жодного measured Worker restart, нових errors чи утриманого full finishing origin немає.
+
+| Finish→exact accepted callback | B | G1-fixed | G1-optimized |
+| --- | --- | --- | --- |
+| Pan range, ms | −3.7…22.2 (2 already exact) | 15.8…25.1 | 15.7…21.4 |
+| Pan median, ms | 19.10 | 16.80 | 16.10 |
+| Wheel range, ms | −151.9…−129.2 (8 already exact) | 15.5…23.3 | **15.4…35.5** |
+| Wheel median, ms | −147.55 | 18.40 | 18.05 |
+
+Від'ємний B callback — exact був готовий до gesture finish, не негативна latency. **Counterexample:** sigmoid wheel repeat 0 optimized **35.5 ms** проти fixed **22.3 ms**; його не прибрано й не повторено. Callbacks не є receipt/paint; старі performance thresholds не перекалібровувалися і цими даними не знімаються. Кращий mean controller span не доводить кращі всі tails.
+
+Незалежний actual-renderer vertex/quarter-chord max error **0.372426 px**, extra-only **0.045508 px**; pole bridges 0. B-union незалежно перевірено у **224/242/242 aligned waiting snapshots** B/fixed/optimized, loss 0. Інші snapshots не підміняються цим denominator. Scale/compatibility gates залишилися тим самим кодом і доведені functional full/min probes; minimal timing observer окремий rejection count не знімав (`null` у summary).
+
+### Allocations, retention і висновок
+
+Всі checkpoints мали **≤2 full bases**. Protocol maxGeometryBytes 2 000 000 /maxVertices 8192 та всі чинні limits збережено. Peak delivered vertices **65/100/100**, actual displayed derived vertices **95/191/191** для B/fixed/optimized: лише raw coordinate lower bounds **1520/3056/3056 bytes**, плюс Point/segment objects, X/Y renderer copies, SVG/DOM і transient validation/clone payload. Немає заяви, що allocations усієї mathematical geometry чи total heap зменшились.
+
+Common minimal trace peak **69/24/24 rows**, serialized scalar metadata **26 914/5 762/5 802 bytes**; full geometry references у ньому **0** для всіх arms. Цю мінімізацію observer застосовано симетрично, тому не приписуємо ці малі цифри лише optimized controller. Окремий full mode лишає чинний bound 2000 rows ×512 sampled vertices/row (до 1 024 000 point references плюс metadata); його треба вмикати явно. Derived concat та renderer copies рахуються окремо від двох bases. Scalar study history bounded скінченними 72 inputs/trial, не є geometry cache. Heap/GC/structured-clone peak не профільовано.
+
+**Висновок:** correctness fix доведений сильними owner/accepted/history/rollback regressions; структурне усунення зайвих QA traversals/serializations і diagnostic geometry allocation у minimal режимі доведене; у цій єдиній серії measured controller work нижчий. При цьому mathematical/renderer allocation не скорочена, coverage не монотонно кращий і є гірший wheel tail. Optimized test-only варіант лишається для review; **production readiness/performance inconclusive**, історичні no-go чинні. Production B, E2.9i/E2.9, глобальні PERF/O-04 не закрито; G2/H/C/PC не продовжуються, нового фізичного приймання немає.
+
+Raw/manifests/two frozen trees/summary/PNG та preparation failures — `~/.local/state/courses-tools-preview-g1-light/`, основна серія `measured/`. Старі user JSON і G1/G2 архіви незмінні поза Git. Власні servers/browser/build resources закриваються через guaranteed cleanup; після фінального cleanup live processes/temporary builds перевіряються окремо.
+
+Фінальна звірка: обидва 118-file frozen manifests valid; runtime source drift 0 (лише названий offline summary update). 85 production/config/package files byte-identical reviewed базі, 729 локальних Markdown targets/anchors без помилок, syntax pilot .mjs/.js та diff whitespace пройшли. Власних live task processes/temporary physical builds немає; тимчасові логи після збереження прибрано. User JSON у repo та позарепозиторна копія мають незмінний SHA-256 `840d14767b365cbd18f48772a9592bbd3cd4cdc6e09212a80b2921157c5134ae`; до Git не додані.

@@ -3,28 +3,41 @@ import {mkdir,writeFile,readFile,copyFile} from 'node:fs/promises';
 import {homedir,cpus,platform,release} from 'node:os';
 import {join,dirname} from 'node:path';
 import {withPilot} from './runner.mjs';
+import {servePilot} from './serve.mjs';
 import {input} from '../../../test/browser/plot-helpers.mjs';
 import {inspect} from './study-oracle.mjs';
 const artifacts=process.env.NNLAB_G2_ARTIFACTS||join(homedir(),'.local/state/courses-tools-preview-g2');
 await mkdir(artifacts,{recursive:true});
-const arms=['B','G1-R','G2×2','G2×3'];
+const light=process.argv.includes('--g1-light');
+const refIndex=process.argv.indexOf('--baseline-ref'),baselineRef=refIndex<0?undefined:process.argv[refIndex+1];
+if(light&&!/^[0-9a-f]{40}$/.test(baselineRef??''))throw Error('--g1-light requires --baseline-ref full correctness SHA');
+const arms=light?['B','G1-fixed','G1-optimized']:['B','G1-R','G2×2','G2×3'];
+const browserOracle=light?(await readFile(new URL('./study-oracle.mjs',import.meta.url),'utf8')).replace("import assert from 'node:assert/strict';","const assert={ok:(v,m)=>{if(!v)throw Error(m);},equal:(a,b)=>{if(a!==b)throw Error('oracle equality');}};").replaceAll('export ','')+'\nwindow.__studyInspect=inspect;':undefined;
 const cases=[
   {id:'line',source:'x-12',v:{xMin:2,xMax:14,yMin:-12,yMax:4}},
   {id:'square',source:'x^2',v:{xMin:-1,xMax:1,yMin:-8,yMax:64}},
   {id:'pole',source:'1/x',v:{xMin:-1,xMax:1,yMin:-8,yMax:8}},
   {id:'sigmoid',source:'\\operatorname{sigmoid}(1000000(x-0.123456789))',v:{xMin:-.5,xMax:.5,yMin:-.1,yMax:1.1}},
 ];
-const result={kind:'G2 compact descriptive / NOT performance qualification / NOT PHYSICAL',
+const result={kind:light?'G1 factor-1 fixed/optimized / diagnostic / NOT PHYSICAL':'G2 compact descriptive / NOT performance qualification / NOT PHYSICAL',
   environment:{node:process.version,platform:platform(),release:release(),cpu:cpus()[0].model},
-  matrix:{arms,cases,repeats:2,warmups:4,order:'forward/reverse',inputs:{pan:32,fast:8,reverse:16,zoomIn:8,zoomOut:8}},warmups:[],trials:[],errors:[]};
+  matrix:{arms,cases,repeats:2,warmups:arms.length,order:'forward/reverse',inputs:{pan:32,fast:8,reverse:16,zoomIn:8,zoomOut:8}},warmups:[],trials:[],errors:[]};
 const frames=p=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(r)));
 await withPilot(async({harness,browser})=>{
+  let fixed;try {
+  if(light)fixed=await servePilot({port:0,artifacts:join(artifacts,'fixed-sessions'),baselineRef});
+  result.fixedManifest=fixed?.metadata;
   result.manifest=harness.metadata;result.environment.browser=browser.version();
   await writeFile(join(artifacts,'study-build.json'),JSON.stringify(harness.metadata,null,2));
   // Freeze the exact matrix, manifest and source files before warmup/timing.
-  await writeFile(join(artifacts,'study-plan.json'),JSON.stringify({environment:result.environment,matrix:result.matrix,manifest:harness.metadata},null,2));
+  await writeFile(join(artifacts,'study-plan.json'),JSON.stringify({environment:result.environment,matrix:result.matrix,manifest:harness.metadata,fixedManifest:fixed?.metadata},null,2));
   for(const [path,hash] of Object.entries(harness.metadata.sources)) {
     const target=join(artifacts,'frozen-source',path);await mkdir(dirname(target),{recursive:true});await copyFile(path,target);
+  }
+  if(fixed)for(const [path,hash] of Object.entries(fixed.metadata.sources)){
+    const target=join(artifacts,'fixed-source',path);await mkdir(dirname(target),{recursive:true});
+    if(path.endsWith('/controller.ts')||path.endsWith('/ui-pilot/adapter.ts'))await writeFile(target, (await import('node:child_process')).execFileSync('git',['show',baselineRef+':'+path]));
+    else await copyFile(path,target);
   }
   async function ready(page) {
     await page.waitForFunction(()=>{
@@ -43,10 +56,11 @@ await withPilot(async({harness,browser})=>{
     try {
       page.on('pageerror',e=>result.errors.push(e.message));
       await page.addInitScript({path:join(import.meta.dirname,'study-observer.js')});
-      await page.goto(harness.origin);await page.locator('#g1r-mode').waitFor();
+      if(light)await page.addInitScript({content:browserOracle});
+      await page.goto((arm==='G1-fixed'?fixed.origin:harness.origin)+(light?'?lightObserver=1':'?diagnostics=full'));await page.locator('#g1r-mode').waitFor();
       await page.evaluate(v=>{const s=window.__plot.store;s.replaceDocument({...s.getSnapshot().document,viewport:v,expressionSource:''});},c.v);
       await input(page,c.source);await ready(page);
-      await page.selectOption('#g1r-mode',arm);await ready(page);
+      await page.selectOption('#g1r-mode',light&&arm!=='B'?'G1-R':arm);await ready(page);
       await page.locator('.plot-board').scrollIntoViewIfNeeded();await frames(page);await ready(page);
       const initial=await page.evaluate(()=>{const s=window.__plot.stats();return {stats:s,document:window.__plot.store.getSnapshot()};});
       let baseline=initial.stats.curves.map(c=>c.x.map((x,i)=>[x,c.y[i]]));
@@ -66,6 +80,13 @@ await withPilot(async({harness,browser})=>{
         });
       });
       async function checkpoint(stage,index) {
+        if(light){
+          const sample=await page.evaluate(({id})=>{const stats=window.__plot.stats(),doc=window.__plot.store.getSnapshot(),base=window.__g1Pilot.baseline()[0],p=window.__g1Pilot.snapshot()[0],phase=document.querySelector('.plot-panel').dataset.phase;
+            const aligned=['xMin','xMax','yMin','yMax'].every((k,i)=>doc.document.viewport[k]===stats.box[[0,2,3,1][i]]);
+            return {at:performance.now(),phase,aligned,...window.__studyInspect(id,stats,base?.segments??[],base?.viewport??{...doc.document.viewport,width:stats.width,height:stats.height},phase==='waiting'&&aligned),retainedBases:p.retainedBases};
+          },{id:c.id});
+          assert.ok(sample.retainedBases<=2);row.checkpoints.push({stage,index,...sample});return;
+        }
         const sample=await page.evaluate(()=>({at:performance.now(),stats:window.__plot.stats(),phase:document.querySelector('.plot-panel').dataset.phase,baseline:window.__g1Pilot.baseline()[0],target:window.__plot.store.getSnapshot().document.viewport,pilot:window.__g1Pilot.snapshot()[0]}));
         const aligned=['xMin','xMax','yMin','yMax'].every((k,i)=>sample.target[k]===sample.stats.box[[0,2,3,1][i]]);
         const base=sample.baseline??{segments:baseline,viewport:origin};
@@ -115,6 +136,7 @@ await withPilot(async({harness,browser})=>{
       assert.equal(row.wire.terminated,0);const netZoomChange=['xMin','xMax','yMin','yMax'].some(k=>row.finishes[0].exactViewport[k]!==row.finishes[1].exactViewport[k]);
       assert.equal(end.history.undoDepth,1+Number(netZoomChange));row.netZoomChange=netZoomChange;
       assert.equal(row.diagnostic.dropped,0);assert.equal(end.pilot.events,0);assert.equal(end.pilot.jobs,0);assert.equal(end.pilot.commits,0);
+      if(light)for(const job of row.wire.jobs){assert.equal(job.viewport.width,initial.stats.width);assert.equal(job.viewport.height,initial.stats.height);}
       for(const p of row.policy.plans) {
         const job=row.wire.jobs.find(j=>j.requestId===p.requestId);assert.ok(job);assert.deepEqual(job.viewport,p.samplingViewport);
       }
@@ -136,5 +158,6 @@ await withPilot(async({harness,browser})=>{
     }
     assert.deepEqual(result.errors,[]);result.complete=true;result.prepare=process.argv.includes('--prepare');
   } finally {await writeFile(join(artifacts,'study.json'),JSON.stringify(result,null,2));}
+  } finally {await fixed?.close();}
 },{artifacts:join(artifacts,'study-sessions')});
 console.log(JSON.stringify({complete:result.complete,trials:result.trials.length,artifacts}));

@@ -80,6 +80,8 @@ PC1 окремо доручено й виконано як дослід нижч
 
 Наступний [test-only G2 дослід centered spans ×2/×3](../../experiments/preview-completed/RESULTS.md#g2-coverage) завершив одну компактну diagnostic матрицю: користь нестабільна відносно ціни Worker/exact final, no-go для просування. Production B та історичні performance no-go незмінні; E2.9i/E2.9/глобальні PERF відкриті.
 
+Після G2 [виправлено test-only G1-R finish і введено minimal/full diagnostics](../../experiments/preview-completed/RESULTS.md#g1-light): correctness та структурне зменшення QA витрат підтверджені; один diagnostic дослід не довів production performance readiness. B/бюджети, історичні no-go та відкриті E2.9i/E2.9/PERF збережено.
+
 <a id="pc1-results"></a>
 ### PC1: виміряна користь, контракт і рішення 01.11.2026
 

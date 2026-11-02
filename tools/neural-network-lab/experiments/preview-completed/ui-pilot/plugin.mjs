@@ -24,10 +24,10 @@ export function pilotPlugin(metadata) {
         return {code,map:null};
       }
       if(id.endsWith('/src/plot/session.ts')) {
-        code=`import { measured } from ${JSON.stringify(registry)};\nimport { createPilotPolicy, pilotGestures } from ${JSON.stringify(adapter)};\n`+code;
+        code=`import { measured } from ${JSON.stringify(registry)};\nimport { createPilotPolicy, pilotGestures, pilotStore } from ${JSON.stringify(adapter)};\n`+code;
         code=once(code,'  function refresh() {',"  function refresh() {return measured('refresh',refreshBody);}\n  function refreshBody() {",'symmetric refresh observation');
         code=once(code,'const viewportGestures = createViewportGesture(store, viewportLock, curveFit.cancel);',
-          'const viewportGestures = pilotGestures(createViewportGesture(store, viewportLock, curveFit.cancel), () => pilot);','coordinator');
+          'const finishOutcome = {current:undefined};\n  const viewportGestures = pilotGestures(createViewportGesture(pilotStore(store, kind=>{finishOutcome.current=kind;}), viewportLock, curveFit.cancel), () => pilot, finishOutcome);','coordinator');
         code=once(code,'  function revoke(fenceAcceptance = true) {',
           '  const pilot = createPilotPolicy({store,scheduler,target,show,accept,retry:()=>api.retry(),readDisplay:()=>lastDisplay,isLocked:()=>viewportLock.getSnapshot()});\n  function revoke(fenceAcceptance = true) {\n    pilot.fence("production-revoke");','fences');
         code=once(code,"    if ('kind' in value) {", "    pilot.accepted(publication,current,value);\n    if ('kind' in value) {",'accepted observation');

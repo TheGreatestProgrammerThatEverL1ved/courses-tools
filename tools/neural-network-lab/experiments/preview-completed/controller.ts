@@ -176,8 +176,8 @@ export class CompletedGesture {
     if(this.work&&!this.work.done&&this.work.target===this.latest&&this.work.owner===owner
       &&this.work.generation===this.generation&&this.work.target.compatibility===this.compatibility(this.latest.viewport)
       &&equal(this.work.samplingViewport,this.latest.viewport)) {
-      this.work.finalEligible=true;this.pending=undefined;this.event('finish-exact-active');
-    } else {this.pending=this.latest;this.dispatch('finish-latest',true);}
+      this.work.finalOwner=owner;this.work.finalEligible=true;this.pending=undefined;this.event('finish-exact-active');
+    } else {this.pending=this.latest;this.dispatch('finish-latest',true);if(this.work)this.work.finalOwner=owner;}
     // Keep the already-rendered frame. No clipping, render or byte traversal
     // may precede latest dispatch; no callback owns this static snapshot.
     if(this.mode==='G1'&&this.displayed?.kind==='preview'&&this.displayed.serial===this.latest.serial) {

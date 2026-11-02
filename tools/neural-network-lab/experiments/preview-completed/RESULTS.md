@@ -321,3 +321,14 @@ Preflight failures збережено: спершу oracle використов�
 Власні browsers/servers завершено через cleanup; власні temporary builds прибрано, зайвих raw у Git немає. Кореневий `nnlab-comprehensive-1793642880505.json` і його позарепозиторна копія незмінні (SHA-256 `840d14767b365cbd18f48772a9592bbd3cd4cdc6e09212a80b2921157c5134ae`). Нового фізичного приймання, великої null/final серії, product gate/E0/crash досліду не запускалося. E2.9i/E2.9, глобальні PERF/O-04, H/C і PC1–PC4 залишаються відкритими/зупиненими відповідно. Наступний напрям чи production інтеграція цим дослідом не дозволяються.
 
 Фінальна звірка G2: 116 frozen sources без drift, 85 production/config/package files byte-identical reviewed базі; 721 локальне Markdown target/anchor без помилок, syntax усіх pilot .mjs/.js, diff whitespace. Власних live task processes і temporary physical builds не лишилося.
+
+<a id="g1-light"></a>
+## G1-R: виправлення finish та мінімальна діагностика
+
+Нове доручення на reviewed `36fdec83555d78c2b9ce8c47c565aea22660a1ed`, E2.7c/preview-coverage-reported. [Контракт](METHOD.md#g1-light-method). Production інтеграції немає; G2/H/C/PC не продовжуються, історичні no-go чинні.
+
+Перший correctness етап: замість здогадки за `false` test-only wrapper спостерігає реальний store commit/cancel. Це важливо для lock→unlock під час cleanup: фінальний lock=false і незмінні bounds ще не означають commit. Перед збереженням final authority перевіряється certificate generation/latest/target/versions/compatibility/current owner і відсутність lock/reentrancy. Сам coordinator та production store/API не редагувалися. Forced exact job отримує явний closed owner; no-input assertion вимагає реального ticket, owner і accepted display після release керованої доставки.
+
+Пройдено **26 реальних UI сценаріїв** на Node 24.22.2 / Chrome 156: B/G1-R плюс shared G2 lifecycle, незалежна geometry, mouse/wheel, touch/pinch/1↔2, far coverage, finish continuity, history/styles/labels, points/empty/domain/partial, source/extent ABA, queued/settled callbacks, no-input fresh final, zero-net wheel. Додані cleanup lock pulse та foreign transaction в усіх трьох G arms: справжній rollback fences final навіть після повернення тих самих bounds, чужа transaction збережена. G2 performance-матриця не повторюється.
+
+Після додавання final owner пройшли також **17 lifecycle +14 finishing/accounting core probes**, special/isolation. Correctness UI source hash `455c3a50b5d8e6ce00697fedbef520c5b346b5c18ff25fc652aed412e4763191`; raw — `~/.local/state/courses-tools-preview-g1-light/correctness/`. Це baseline до оптимізації, не новий performance pass.

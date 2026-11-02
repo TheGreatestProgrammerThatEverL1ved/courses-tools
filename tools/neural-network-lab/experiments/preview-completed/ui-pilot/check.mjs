@@ -18,6 +18,8 @@ async function open() {
   const page=await browser.newPage({viewport:{width:1440,height:1100},hasTouch:true});page.setDefaultTimeout(12000);
   page.on('pageerror',e=>evidence.errors.push(e.message));await observeWorkers(page);
   await page.addInitScript(()=>{
+    const release=Element.prototype.releasePointerCapture;
+    Element.prototype.releasePointerCapture=function(id){const result=release.call(this,id);const hook=window.__finishCleanup;window.__finishCleanup=undefined;hook?.();return result;};
     window.__wire={hold:false,held:[],last:[],after:undefined,release(){this.hold=false;for(const f of this.held.splice(0))f();},duplicate(){for(const f of this.last)f();}};
     const Native=window.Worker;
     window.Worker=class extends Native {
@@ -215,9 +217,12 @@ try {
     await page.mouse.move(Math.round(r.x+r.width*.6),Math.round(r.y+r.height*.3));await page.mouse.down();await page.mouse.up();await frame(page);
     const click=await snap(page);assert.deepEqual(click.document.versions,clickVersions,'no-input click changes no versions');assert.equal(click.document.history.transactionActive,false);assert.equal(click.document.history.undoDepth,1);
     assert.notEqual(click.pilot[0].work,oldTicket,'foreign-owner finish cannot keep old ticket');
-    if(arm.startsWith('G2'))assert.ok(click.pilot[0].work,'G2 no-input finish retains fresh final ticket');
+    assert.ok(click.pilot[0].work,'no-input finish retains real fresh final ticket');
+    assert.ok(click.pilot[0].finalOwner>0&&click.pilot[0].finalCoordinatorOwner>0,'fresh ticket has actual closed gesture owner');
     assert.deepEqual(click.stats.curves.map(c=>[c.x,c.y,c.d]),beforeClick,'no-input finish keeps already shown snapshot');
-    await drag();await page.mouse.up();await page.evaluate(()=>{window.__wire.release();window.__wire.duplicate();});await exact(page);
+    await page.evaluate(()=>{window.__wire.release();window.__wire.duplicate();});await exact(page);
+    assert.deepEqual((await snap(page)).document.versions,clickVersions);assert.equal((await snap(page)).document.history.undoDepth,1);
+    await drag();await page.mouse.up();await exact(page);
     assert.equal((await snap(page)).document.history.undoDepth,2);assert.equal((await snap(page)).pilot[0].finishing,false);
     await drag();await page.evaluate(()=>window.__wire.hold=true);await page.mouse.up();await frame(page);const before=(await snap(page)).document;
     await page.selectOption('#g1r-mode','B');assert.deepEqual((await snap(page)).document,before);await page.evaluate(()=>window.__wire.release());await exact(page);
@@ -226,7 +231,7 @@ try {
     await drag();await page.mouse.up();await exact(page);assert.deepEqual((await snap(page)).document.document,saved.document);assert.deepEqual((await snap(page)).document.history,saved.history);
     assert.equal(await page.locator('.plot-lock').getAttribute('aria-pressed'),'true');await page.locator('.plot-lock').click();
   });
-  for(const arm of ['G2×2','G2×3'])await scenario(arm+' zero-net wheel exact final and narrow styles',async page=>{
+  for(const arm of ['G1-R','G2×2','G2×3'])await scenario(arm+' zero-net wheel exact final and narrow styles',async page=>{
     await load(page);await mode(page,arm);const before=(await snap(page)).document;
     const r=await page.locator('.plot-board').boundingBox();await page.mouse.move(Math.round(r.x+r.width/2),Math.round(r.y+r.height/2));
     for(const delta of [-55,55])for(let i=0;i<8;i++){await page.mouse.wheel(0,delta);await page.waitForTimeout(12);}
@@ -240,6 +245,28 @@ try {
       await page.locator('.plot-board').scrollIntoViewIfNeeded();await exact(page);
       await page.screenshot({path:join(artifacts,arm+'-'+theme+'-narrow.png')});
       await curveLabelGeometry(page,'Pilot C',undefined,true);
+    }
+  });
+  for(const arm of ['G1-R','G2×2','G2×3'])await scenario(arm+' cleanup lock pulse and foreign transaction',async page=>{
+    for(const action of ['lock-pulse','foreign-transaction']) {
+      await load(page);await mode(page,arm);const before=(await snap(page)).document,r=await page.locator('.plot-board').boundingBox();
+      const x=Math.round(r.x+r.width*.65),y=Math.round(r.y+r.height*.3);
+      await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x-30,y+15);await frame(page);
+      await page.mouse.move(x,y);await frame(page);assert.deepEqual((await snap(page)).document.document.viewport,before.document.viewport);
+      await page.evaluate(action=>{
+        window.__wire.hold=true;window.__finishCleanup=()=>{
+          if(action==='lock-pulse'){document.querySelector('.plot-lock').click();document.querySelector('.plot-lock').click();}
+          else {window.__plot.store.cancelTransaction();window.__plot.store.beginTransaction();}
+        };
+      },action);
+      await page.mouse.up();await frame(page);const fenced=await snap(page);
+      assert.equal(fenced.pilot[0].phase,'fenced');assert.equal(fenced.pilot[0].work,undefined);
+      assert.equal(fenced.document.history.undoDepth,before.history.undoDepth);
+      assert.equal(fenced.document.history.transactionActive,action==='foreign-transaction','foreign transaction survives stale finish');
+      if(action==='foreign-transaction')await page.evaluate(()=>window.__plot.store.cancelTransaction());
+      await page.evaluate(()=>{window.__wire.release();window.__wire.duplicate();});await frame(page);
+      assert.equal((await snap(page)).pilot[0].work,undefined,'queued stale final cannot regain authority');
+      await mode(page,'B');await mode(page,arm);await exact(page);
     }
   });
   await scenario('themes/narrow/recorder build-mode plumbing (NOT PHYSICAL)',async page=>{

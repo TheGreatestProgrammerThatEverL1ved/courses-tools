@@ -109,27 +109,29 @@ export function createPilotPolicy({store,scheduler,target,show,accept,retry,read
     armed(next) {token=next;if(currentMode()!=='B')prepare();emit('gesture-begin',{owner:next.generation});notify();},
     finish(next) {
       if(token!==next)return;token=undefined;
+      const owner=c.token,certificate={owner:next,generation:c.generation,latest:c.latest,controllerOwner:owner};
       if(c.token&&c.latest&&(hadInput||pendingAtBegin)) {
         const before=c.displayed,prior=readDisplay();
         c.finish();
+        if(c.work)c.work.finalCoordinatorOwner=next.generation;
         const segments=before?.segments??(prior?.preview?.kind==='curve'?prior.preview.segments:[]);
         emit('finishing',{viewport:before?.viewport??prior?.viewport,coverage:before?.coverage??length(ranges(segments)),geometry:sampled(segments),
           originId:c.finishing?.originId,retainedFullOrigin:!!c.finishing?.origin});
       } else {c.token=undefined;c.cancelFrame();c.phase='ordinary';}
-      emit('gesture-finish',{owner:next.generation});notify();
+      emit('gesture-finish',{owner:next.generation});notify();return certificate;
     },
     cancelled(next,reason='cancel') {if(token!==next)return;token=undefined;release(reason);notify();},
-    finishRejected() {
-      // Reviewed G1-R remains the control, including its false-return fence.
-      // For G2, false can also mean a successful zero-net commit. Keep only the
-      // exact target's already-issued final, with all lock/reentrancy gates.
+    finishOutcome(certificate,committed) {
       const current=target();
-      if(currentMode().startsWith('G2')&&!disposed&&!isLocked()&&!store.isNotifying()
-        &&!store.getSnapshot().history.transactionActive&&c.phase==='finishing'&&c.latest
-        &&JSON.stringify(c.latest.viewport)===JSON.stringify(current.viewport)
-        &&JSON.stringify(c.latest.versions)===JSON.stringify(current.versions)
-        &&supported===current.compatibility) {
-        emit('no-change-finish',{generation:c.generation});return;
+      // A false return is ambiguous. Only an observed coordinator commit can
+      // preserve final authority; cancel/rollback is never inferred from bounds.
+      if(committed&&certificate&&certificate.generation===c.generation
+        &&certificate.latest===c.latest&&!disposed&&!isLocked()&&!store.isNotifying()
+        &&!store.getSnapshot().history.transactionActive&&supported===current.compatibility
+        &&(!c.latest||JSON.stringify(c.latest.viewport)===JSON.stringify(current.viewport)
+          &&JSON.stringify(c.latest.versions)===JSON.stringify(current.versions))
+        &&(!c.work||c.work.finalCoordinatorOwner===certificate.owner.generation)) {
+        emit('committed-finish',{owner:certificate.owner.generation,generation:c.generation});return;
       }
       release('finish-rollback');
     },
@@ -155,7 +157,7 @@ export function createPilotPolicy({store,scheduler,target,show,accept,retry,read
     baseline() { return baseline?.kind==='curve'?{segments:baseline.segments,viewport:baseline.origin.viewport}:undefined; },
     snapshot() {return {mode:currentMode(),active:!!token,phase:c.phase,source:target().source,
       origin:c.origin?.requestId,finishing:c.phase==='finishing',fullFinishingOrigin:!!c.finishing?.origin,
-      work:c.work?.ticket.requestId,pending:c.pending?.serial,generation:c.generation,base:c.base?.requestId,costs:{...c.costs},
+      work:c.work?.ticket.requestId,workOwner:c.work?.owner?.id,finalOwner:c.work?.finalOwner?.id,finalCoordinatorOwner:c.work?.finalCoordinatorOwner,pending:c.pending?.serial,generation:c.generation,base:c.base?.requestId,costs:{...c.costs},
       derivedVertices:c.displayed?.segments.reduce((n,s)=>n+s.length,0)??0,
       retainedBases:new Set([c.base?.segments,c.origin?.segments,baseline?.kind==='curve'?baseline.segments:undefined,((scheduler.getSnapshot().phase==='current'?scheduler.getSnapshot().publication:scheduler.getSnapshot().previous)?.geometry?.curves[0]?.result as any)?.value?.segments].filter(Boolean)).size,events:c.events.length,jobs:c.jobs.length,commits:c.commits.length};},
     dispose() {disposed=true;token=undefined;release('dispose');c.unsubscribe();unstore();unregister();},
@@ -163,7 +165,14 @@ export function createPilotPolicy({store,scheduler,target,show,accept,retry,read
   const unregister=register(policy),unstore=store.subscribe(notify);return policy;
 }
 
-export function pilotGestures(inner,policy) {
+export function pilotStore(store,outcome) {
+  return {...store,
+    commitTransaction() {const changed=store.commitTransaction();outcome('commit');return changed;},
+    cancelTransaction() {outcome('rollback');return store.cancelTransaction();},
+  };
+}
+
+export function pilotGestures(inner,policy,outcome) {
   let closing;
   const cleanup=(token,fn)=>()=>{if(closing!==token())policy().cancelled(token(),'coordinator-revoke');fn();};
   return {...inner,
@@ -171,9 +180,10 @@ export function pilotGestures(inner,policy) {
     begin(fn) {let token;token=inner.begin(cleanup(()=>token,fn));if(token)policy().armed(token);return token;},
     finish(token) {
       if(!inner.owned(token))return inner.finish(token);
-      closing=token;policy().finish(token);
-      try {const result=inner.finish(token);if(!result)policy().finishRejected();return result;}
-      finally {closing=undefined;}
+      closing=token;const certificate=policy().finish(token);outcome.current=undefined;
+      try {const result=inner.finish(token);policy().finishOutcome(certificate,outcome.current==='commit');return result;}
+      catch(error){policy().fence('finish-error');throw error;}
+      finally {closing=undefined;outcome.current=undefined;}
     },
     cancel(token) {return inner.cancel(token);},
   };

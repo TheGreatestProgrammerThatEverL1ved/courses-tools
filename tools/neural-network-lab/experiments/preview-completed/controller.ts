@@ -19,10 +19,19 @@ const equal = (a,b) => JSON.stringify(a)===JSON.stringify(b);
 export class CompletedGesture {
   generation=0; tokenSequence=0; serial=0; phase='ordinary'; token;
   source=''; versions={documentEpoch:1,mathRevision:1,inputRevision:0,viewportRevision:0};
-  latest; pending; work; frame; frameGeneration=0; base; origin; accepted; initial;
+  latest; pending; work; frame; frameGeneration=0; base; origin; accepted; initial; displayed; finishing;
+  byteSizes=new WeakMap(); byteComputations=0; byteHits=0;
   jobs=[]; commits=[]; events=[]; waiters=[]; failure; disposed=false;
-  costs={submit:0,handler:0,clipping:0,renderer:0,accounting:0}; maxPending=0;
+  costs={controller:0,submit:0,handler:0,clipping:0,renderer:0,accounting:0}; maxPending=0;
   constructor(public lane,public mode,public draw) {
+    // Full callback spans, including bookkeeping. Nested calls count once;
+    // receipt handlers are separate, before Promise continuations.
+    let depth=0;
+    for(const name of ['begin','input','onFrame','dispatch','complete','finish']) {
+      const operation=this[name].bind(this);
+      this[name]=(...args)=>{const start=now(),root=depth++===0;
+        try{return operation(...args);}finally{depth--;if(root)this.costs.controller+=now()-start;}};
+    }
     this.unsubscribe=lane.scheduler.subscribe(()=>{
       const state=lane.scheduler.getSnapshot();
       if(state.phase==='error'||(state.phase==='waiting'&&state.recovery)) {
@@ -33,13 +42,19 @@ export class CompletedGesture {
     });
   }
   event(event,extra={}) {const row={event,at:now(),phase:this.phase,generation:this.generation,token:this.token?.id,...extra};this.events.push(row);return row;}
+  immutableBytes(value) {
+    if(this.byteSizes.has(value)){this.byteHits++;return this.byteSizes.get(value);}
+    assert(Object.isFrozen(value),'account only immutable objects');
+    const size=bytes(value);this.byteSizes.set(value,size);this.byteComputations++;return size;
+  }
   compatibility(v) {return JSON.stringify([this.source,this.versions.documentEpoch,this.versions.mathRevision,this.versions.inputRevision,v.width,v.height,'production-default/0.5']);}
   cancelFrame() {this.frameGeneration++;if(this.frame!==undefined)cancelAnimationFrame(this.frame);this.frame=undefined;}
   reset(source,viewport,versions={}) {
     assert(!this.work||this.work.done,'trial reset requires settled main work');
     this.generation++;this.token=undefined;this.phase='ordinary';this.cancelFrame();
     this.source=source;this.versions={...this.versions,...versions};this.versions.mathRevision++;
-    this.work=this.pending=this.latest=this.base=this.origin=this.accepted=undefined;
+    this.work=this.pending=this.latest=this.base=this.origin=this.accepted=this.displayed=this.finishing=undefined;
+    this.byteSizes=new WeakMap();this.byteComputations=this.byteHits=0;
     this.jobs=[];this.commits=[];this.events=[];
     this.initial=viewport;this.failure=undefined;
     this.event('reset',{source,viewport});
@@ -47,7 +62,7 @@ export class CompletedGesture {
   begin() {
     assert(!this.disposed&&!this.failure,'begin unavailable');
     this.token=Object.freeze({id:++this.tokenSequence,generation:this.generation});
-    this.phase='gesture-active';this.origin=undefined;this.accepted=undefined;
+    this.phase='gesture-active';this.origin=this.finishing=this.displayed=undefined;this.accepted=undefined;
     this.event('begin');return this.token;
   }
   input(viewport) {
@@ -56,18 +71,20 @@ export class CompletedGesture {
     if(this.latest&&(viewport.width!==this.latest.viewport.width||viewport.height!==this.latest.viewport.height)) {
       this.fence('extent');throw Error('extent requires replace');
     }
-    const at=now();this.accepted=undefined;
+    const at=now();this.accepted=this.finishing=undefined;
+    if(this.phase==='finishing')this.phase='ordinary';
     const target=Object.freeze({serial:++this.serial,viewport,source:this.source,generation:this.generation,
       versions:{...this.versions,viewportRevision:++this.versions.viewportRevision},compatibility:this.compatibility(viewport)});
     this.latest=this.pending=target;this.maxPending=Math.max(this.maxPending,1);
     this.event('input',{at,serial:target.serial,viewport});
     this.preview('input');
     this.cancelFrame();const frameGeneration=this.frameGeneration;
-    this.frame=requestAnimationFrame(timestamp=>{
-      const entry=now();if(frameGeneration!==this.frameGeneration||this.disposed)return;
-      this.frame=undefined;this.event('frame',{timestamp,entry});this.dispatch('frame');
-    });
+    this.frame=requestAnimationFrame(timestamp=>this.onFrame(frameGeneration,timestamp));
     return target;
+  }
+  onFrame(frameGeneration,timestamp) {
+    const entry=now();if(frameGeneration!==this.frameGeneration||this.disposed)return;
+    this.frame=undefined;this.event('frame',{timestamp,entry});this.dispatch('frame');
   }
   dispatch(reason,force=false) {
     if(this.disposed||this.failure||!this.pending)return;
@@ -102,7 +119,8 @@ export class CompletedGesture {
     const state=this.lane.scheduler.getSnapshot(),p=result.publication;
     if(state.phase!=='current'||state.publication!==p||p.metadata.requestId!==work.ticket.requestId)return;
     this.work=undefined;
-    const account=now(),origin=this.originOf(work,p);work.payloadBytes=bytes(p);work.stats=origin.stats;
+    const account=now(),origin=this.originOf(work,p);work.payloadBytes=this.immutableBytes(p);work.stats=origin.stats;
+    this.immutableBytes(origin);
     this.costs.accounting+=now()-account;
     if(this.mode==='G1'&&this.phase==='gesture-active'&&work.owner===this.token) {
       this.origin=origin;
@@ -112,7 +130,7 @@ export class CompletedGesture {
     } else if(this.phase!=='gesture-active'||this.mode==='B') {
       if(this.mode==='G1'&&work.owner&&!work.finalEligible)return;
       if(this.latest!==work.target)return;
-      this.accepted=p;this.base=origin;this.origin=undefined;this.phase=this.token?'gesture-active':'ordinary';
+      this.accepted=p;this.base=origin;this.origin=this.finishing=undefined;this.phase=this.token?'gesture-active':'ordinary';
       const final=this.render(origin.segments,origin.viewport,'final');
       final.requestId=origin.requestId;final.receipt=receipt?.receipt;final.handlerEnd=receipt?.handlerEnd;final.continuation=work.continuation;
       this.event('final',{at:final.commit,serial:work.target.serial,requestId:origin.requestId});
@@ -122,13 +140,13 @@ export class CompletedGesture {
   render(segments,viewport,kind,extra={}) {
     const renderBegin=now();this.draw(segments,viewport);const commit=now();this.costs.renderer+=commit-renderBegin;
     const row={kind,serial:this.latest?.serial,phase:this.phase,token:this.token?.id,viewport,segments,renderBegin,commit,...extra};
-    this.commits.push(row);return row;
+    this.commits.push(row);this.displayed=row;return row;
   }
   preview(reason) {
     if(!this.latest)return;
     const viewport=this.latest.viewport,start=now(),baseline=this.base?clipSegments(this.base.segments,viewport):[];
     const usable=this.origin&&this.origin.compatibility===this.latest.compatibility&&scales(this.origin.viewport).every((s,i)=>s>=scales(viewport)[i]);
-    const extra=usable?clipSegments(this.origin.segments,viewport):[],segments=[...baseline,...extra];
+    const extra=usable?clipSegments(this.origin.segments,viewport):[],segments=Object.freeze([...baseline,...extra]);
     this.costs.clipping+=now()-start;
     const row=this.render(segments,viewport,'preview',{reason,origin:this.origin,baseline,extra,scaleRejected:!!this.origin&&!usable});
     const account=now(),b=ranges(baseline),r=ranges(segments),a=ranges(extra),span=this.initial.xMax-this.initial.xMin;
@@ -139,7 +157,7 @@ export class CompletedGesture {
     const publication=state.phase==='current'?state.publication:state.previous;
     const published=publication?.geometry?.curves[0]?.result;
     if(published?.ok&&!retained.some(o=>o.segments===published.value.segments))retained.push(publication);
-    row.residentBytes=retained.reduce((n,o)=>n+bytes(o),0);row.retainedBases=retained.length;
+    row.residentBytes=retained.reduce((n,o)=>n+this.immutableBytes(o),0);row.retainedBases=retained.length;
     assert(row.retainedBases<=2,'bounded retained bases');
     row.vertices=segments.reduce((n,s)=>n+s.length,0);
     assert(row.lostBaseline<=1e-10,'lost B coverage');
@@ -152,10 +170,25 @@ export class CompletedGesture {
     const owner=this.token;this.token=undefined;this.phase='finishing';this.cancelFrame();
     const finish=this.event('finish',{owner:owner.id,serial:this.latest?.serial,workerCount:this.lane.workers.length});
     if(!this.latest)return finish;
-    this.origin=undefined;this.preview('finish');
-    if(this.work&&!this.work.done&&this.work.target===this.latest&&this.work.owner===owner) {
+    if(this.work&&!this.work.done&&this.work.target===this.latest&&this.work.owner===owner
+      &&this.work.generation===this.generation&&this.work.target.compatibility===this.compatibility(this.latest.viewport)) {
       this.work.finalEligible=true;this.pending=undefined;this.event('finish-exact-active');
     } else {this.pending=this.latest;this.dispatch('finish-latest',true);}
+    // Keep the already-rendered frame. No clipping, render or byte traversal
+    // may precede latest dispatch; no callback owns this static snapshot.
+    if(this.mode==='G1'&&this.displayed?.kind==='preview'&&this.displayed.serial===this.latest.serial) {
+      // A settled result may already be scheduler.previous before its consumer
+      // continuation runs. Retain only the derived frame, never a third full
+      // origin through the observation row. QA commits keep their own evidence.
+      const {origin,...frame}=this.displayed;
+      const provenance=origin&&Object.freeze({source:origin.source,viewport:origin.viewport,requestId:origin.requestId,
+        sessionId:origin.sessionId,generation:origin.generation,owner:origin.owner,compatibility:origin.compatibility,status:origin.status});
+      this.finishing=Object.freeze({...frame,originId:origin?.requestId,provenance});
+      this.displayed=this.finishing;
+    }
+    this.origin=undefined;
+    this.event('finish-snapshot',{serial:this.latest.serial,coverage:this.finishing?.coverage??this.displayed?.coverage,
+      originId:this.finishing?.originId,renderCommit:this.displayed?.commit});
     return finish;
   }
   whenFinal() {
@@ -166,7 +199,7 @@ export class CompletedGesture {
   rejectWaiters(error) {for(const waiter of this.waiters.splice(0))waiter.reject(error);}
   fence(reason) {
     this.generation++;this.token=undefined;this.phase='fenced';this.cancelFrame();
-    this.work=this.latest=this.pending=this.base=this.origin=this.accepted=undefined;
+    this.work=this.latest=this.pending=this.base=this.origin=this.accepted=this.displayed=this.finishing=undefined;
     this.lane.scheduler.cancel();this.lane.scheduler.restart();
     this.draw([],this.initial);this.event('fence',{reason});
   }

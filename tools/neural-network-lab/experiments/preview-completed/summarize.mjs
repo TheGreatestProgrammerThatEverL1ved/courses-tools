@@ -3,10 +3,19 @@ const data=JSON.parse(await readFile(process.argv[2],'utf8'));
 if(data.method!=='G1'||!['null','final'].includes(data.kind))throw Error('G1 series required');
 const median=a=>{a=a.toSorted((a,b)=>a-b);return(a[Math.floor((a.length-1)/2)]+a[Math.floor(a.length/2)])/2;};
 const structural=[],summary=[],tails=[];
+if(data.refinement==='G1-R') {
+  if(data.warmups?.length!==16)structural.push('warmup count');
+  for(const name of ['line','square','pole','sigmoid'])for(const repeat of [-2,-1]) {
+    const rows=data.warmups.filter(r=>r.name===name&&r.repeat===repeat);
+    if(rows.length!==2||new Set(rows.map(r=>r.position)).size!==2||new Set(rows.map(r=>r.mode)).size!==2||rows.some(r=>r.count!==64))structural.push('warmup identity');
+  }
+  if(!data.provenance?.sourceHash)structural.push('source provenance');
+}
 if(data.rows.length!==96)structural.push('row count');
 if(data.workers.length!==1||data.failures.length)structural.push('main lifetime/recovery');
 if(JSON.stringify([...new Set(data.rows.map(r=>r.name))].sort())!==JSON.stringify(['line','pole','sigmoid','square']))structural.push('case identity');
 if(data.kind==='null'&&data.rows.some(r=>r.actualMode!=='B'))structural.push('null algorithm');
+if(data.kind==='final'&&data.rows.some(r=>r.actualMode!==r.mode))structural.push('final algorithm');
 for(const name of ['line','square','pole','sigmoid']) {
   const rows=data.rows.filter(r=>r.name===name),b=rows.filter(r=>r.mode==='B'),a=rows.filter(r=>r.mode==='G1');
   for(const rs of [a,b])if(rs.length!==12||new Set(rs.map(r=>r.repeat)).size!==12||rs.some(r=>r.repeat<0||r.repeat>11)||rs.filter(r=>r.position===0).length!==6||rs.filter(r=>r.position===1).length!==6)structural.push(name+' matching/balance');
@@ -35,6 +44,6 @@ for(const r of data.rows) {
   if(!(r.lastInput<=r.finish&&r.finish<=r.receipt&&r.receipt<=r.commit))structural.push('timestamps');
 }
 const suitable=!structural.length&&summary.every(r=>!r.fail.length);
-console.log(JSON.stringify({method:'G1',kind:data.kind,rows:data.rows.length,environment:data.environment,suitable,structural:[...new Set(structural)],
+console.log(JSON.stringify({method:'G1',refinement:data.refinement,provenance:data.provenance,kind:data.kind,rows:data.rows.length,environment:data.environment,suitable,structural:[...new Set(structural)],
   decision:data.kind==='null'?(suitable?'eligible-for-final':'performance-inconclusive'):
     structural.length?'inconclusive-invalid-final':!suitable?'no-go':summary.every(r=>r.originsBeyondHalo>=2)?'eligible-for-review':'no-go-functional',summary,tails},null,2));

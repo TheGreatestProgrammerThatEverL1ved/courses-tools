@@ -1,6 +1,8 @@
 # G1: придатність completed-origin preview
 
-**Рішення: основну функціональну можливість підтверджено для всіх чотирьох функцій; поточний прототип — no-go за передвизначеним performance gate.** Єдиний null control пройшов. У єдиній B/G1 серії x² порушив median last-input→receipt/commit та per-pair tail. Пороги й порядок не змінювалися, нових повторів до pass немає. Production implementation не дозволена; чинний B зберігається.
+Поточний refinement описано в [G1-R нижче](#g1-r-finish-continuity). Попередні розділи до нього зберігають контракт, measured provenance та no-go початкового G1; вони не описують змінену finish-поведінку G1-R.
+
+**Історичне рішення G1 (`10a9d64`): основну функціональну можливість підтверджено для всіх чотирьох функцій; поточний прототип — no-go за передвизначеним performance gate.** Єдиний null control пройшов. У єдиній B/G1 серії x² порушив median last-input→receipt/commit та per-pair tail. Пороги й порядок не змінювалися, нових повторів до pass немає. Production implementation не дозволена; чинний B зберігається.
 
 E2.7c/preview-coverage-reported. Початковий/reviewed HEAD `903ca4198e939c386bbf20e15c9d07a3c14d2e3a`, чиста `plan/neural-network-lab`. [L1](../preview-reserve/PERSISTENT_RESULTS.md) прийнято користувачем як завершений H inconclusive; H/C, їхнє калібрування та PC1–PC4 не продовжувалися. [Контракт і бюджет G1](METHOD.md) зафіксовано до коду/measured запусків. Node 24.22.2, headless Chrome 156.0.8078.79, Ryzen 9 3900X, числова площина 800×600 CSS px.
 ## Реалізований ізольований контракт
@@ -91,3 +93,78 @@ Production G1 автоматично не починається. Можливи
 Фінальний code review також знайшов ownership edge: новий gesture міг початися/завершитися без нового input, а старий active job мав той самий target object. Finish тепер reuse-ить exact job лише за тим самим owner token, інакше force-submit-ить latest через cooperative policy; foreign-owner completion не може стати accepted. Новий probe підтвердив superseded old ticket, новий final ticket і відсутність cold restart; весь актуальний `--checks` пройшов. Цей edge відсутній у виміряних 64-input sequences (один begin, далі нові inputs), їхні контроль/пороги не перекалібровувалися. Окремої performance-оцінки no-input edge після fix немає. Measured versions controller/checks/page/summarizer та source SHA manifest збережені поза Git для provenance; no-go не замінено твердженням про оптимізацію.
 
 Raw: `~/.local/state/courses-tools-preview-completed/` — functional/checks, null/final, компактні summaries/ledger, PNG і source manifest; без Git. Тимчасові builds/runner lock прибрано штатно. Початкові користувацькі записи збережено. Результат готовий до review; E2.9i/E2.9, coverage B й глобальні PERF залишаються відкритими.
+
+<a id="g1-r-finish-continuity"></a>
+## G1-R: безперервний кадр на finish та пріоритет latest
+
+Пряме доручення на refinement, reviewed/start HEAD `10a9d64e1147b1073042aa0363945bedee8dcab0`, чиста `plan/neural-network-lab`. За повідомленням користувача незалежний reviewer підтвердив G1 functional/audit, 17 lifecycle cases та pixel oracle, але виявив render→submit на finish і втрату всього доданого покриття в чотирьох cases. Це **не встановлена причина** історичного performance no-go. [Контракт G1-R і методику](METHOD.md#g1-r-контракт-refinement-перед-реалізацією-та-measured-запусками) записано до реалізації й measured запусків.
+
+Finish синхронно закриває gesture token, скасовує queued frame й відразу reuse-ить exact active job за target/versions/generation/compatibility/owner gates або force-submit-ить latest. Submit/cooperative cancel передують optional visual snapshot bookkeeping. Foreign-owner no-input fix збережено. Немає clipping, renderer або byte traversal на finish; обидва arms зберігають уже показаний кадр. G1-R посилається на ті самі immutable derived arrays із provenance без full-origin reference як visual-only snapshot до exact final; старі callbacks не можуть оновити origin чи кадр. Новий ordinary input повертається до B/latest-only, новий gesture отримує новий owner. Final/empty/domain/partial атомарно замінює кадр. Усі fences відкликають snapshot, а final/fence звільняє його active references.
+
+Нових bases/caps немає: під gesture B + один origin; після finish лишаються derived snapshot та B/scheduler publication без full-origin reference зі snapshot. Scheduler previous/current враховано за geometry identity; steady максимум дві bases. WeakMap містить лише перевірені byte sizes, не окремі geometry values; immutable origin/publication серіалізуються для accounting один раз при появі, cache hits повторно використовують результат. Production guard/caps не обходяться. QA history, working delivery/validation, renderer/heap залишаються поза обіцянкою steady base accounting.
+
+Baseline звірено з production `session.refresh()`/`viewport-gesture.finish()`: commit незмінного target key не створює повторного render/submit. Додаткова real-session regression підтвердила це. Отже зайвий finish render прибрано **симетрично** у B та G1-R. Main work тепер повніше: wall spans усіх controller callbacks (nested один раз) + actual receive handlers, включно з validation, clipping/render, bookkeeping і заміною origins. Деталізовані spans перекриваються й не сумуються вдруге. Поріг ≤3 ms/input незмінний; старі total main values не порівнюються з новими як доказ прискорення, бо спосіб обліку уточнено для обох arms. Жодну потрібну роботу не перенесено за latency boundary.
+
+Актуальний functional run пройшов чотири B/G1 sequences: сусідні qualifying far-origin pairs line/square/pole/sigmoid **4/14/4/11**. Independent vertex/chord ≤0.505 px, gaps/pole та B union guards пройшли. На finish збережено останнє фактичне покриття: **10.4325 / 1.73875 / 1.8525 / 0.92625** world X-units відповідно, без додаткового render. Це не гарантія покриття на будь-якій швидкості: fast probe знову дав 24/24 empty inputs і нуль far gains, scale rejection лишається чинним.
+
+17 попередніх lifecycle cases і **14 finishing/accounting probes** пройшли: far-origin з нульовим B, submit перед visual bookkeeping, actual SVG paths без змін від finish через receive до final; queued frame та real duplicate/stale deliveries; ordinary input і новий gesture до final; source/extent ABA; rollback/restart/dispose; invalid data; error/recovery; settled-before-consumer finish; empty swap/release; 100 byte cache hits без нової серіалізації; settled far-origin retention (опис нижче). Exact active reuse та foreign-owner no-input finish залишились у попередніх 17. Real store/history/publication/Fit/document serialization isolation пройшло; продуктову G1 інтеграцію чи відсутній product export це не доводить.
+
+Finishing witness: B=0, held X coverage **11.115**, один actual red SVG path, snapshot незмінний до final через **32.4 ms**. Trace: finish/submit `20994.8`, snapshot event `20995.0`, final `21027.2` ms page clock. PNG окремо replay-ить записаний кадр і Worker reference для того самого viewport: B/gesture/finish/reference-final **0/23/23/23** red pixels біля `(22.685,10.685)`, поза initial halo xMax=20. Finish PNG переглянуто візуально. PNG підтверджує replay paint; реальну continuity доводить незмінність SVG geometry у live probe, а не затримка timing final чи припущення rAF=paint.
+
+Під час підготовки перший unmeasured checks probe помилково назвав empty viewport, що включав точку x−12 на границі. Fixture зміщено вище кривої; актуальний повний functional run та empty final/release пройшли. Це виправлення очікування тесту до measured, не production fix чи повтор performance до pass.
+
+### Контроль і єдина measured серія G1-R
+
+По одному null і final: **96 measured +16 discarded warm-up trials** кожний, 4×12 matched пар, BG/GB по 6 first/second на arm, ті самі source/history/64 inputs. Один warm main Worker на серію, жодного restart/recovery у measured intervals; cold startup 380.6/362.2 ms потрапив у warm-up. Процеси послідовні; нуль filtering/retries/перекалібрацій. Node 24.22.2, Chrome 156.0.8078.79, Ryzen 9 3900X. Контроль пройшов усі чотири latency thresholds, main work, matching та structural/ledger audits:
+
+| Null G1-label−B | Median Δinput receipt / commit ms | Median Δfinish receipt / commit ms | Max Δfinish commit ms | Δmain ms/input |
+| --- | --- | --- | --- | --- |
+| line | 0.05 / -0.05 | 0.15 / 0.00 | 10.20 | 0.010 |
+| square | 1.45 / 1.55 | 1.40 / 1.50 | 5.00 | 0.040 |
+| pole | -0.05 / 0.10 | -0.10 / 0.05 | 11.60 | 0.014 |
+| sigmoid | -0.05 / 0.05 | 0.15 / 0.20 | 1.50 | -0.041 |
+
+**Рішення measured G1-R: no-go.** За придатного null запущено лише одну final серію. Незмінні limits: median paired ≤max(3 ms,10% median B), кожна пара ≤max(12 ms,25% B пари), median extra main ≤3 ms/input.
+
+| G1-R−B | Median Δinput receipt / commit ms | Median Δfinish receipt / commit ms | Max Δfinish commit ms | Δmain ms/input | Gate |
+| --- | --- | --- | --- | --- | --- |
+| line | -8.90 / -8.85 | -9.15 / -9.10 | 3.00 | 0.867 | pass |
+| square | 1.15 / 0.95 | 0.70 / 0.55 | 11.70 | 0.866 | inputReceipt tail; inputCommit tail |
+| pole | -6.75 / -6.60 | -6.85 / -6.70 | 8.70 | 0.875 | pass |
+| sigmoid | 4.00 / 4.10 | 3.90 / 4.00 | 8.90 | 0.782 | inputReceipt median; inputCommit median; finishReceipt median; finishCommit median |
+
+Square repeat=2 (від нуля) порушив last-input receipt/commit tail: **+12.3/+12.2 ms** при limit 12; finish tail +11.8/+11.7 ms не перевищив 12. Sigmoid порушив усі чотири median gates: **+4.0/+4.1 ms input**, **+3.9/+4.0 ms finish**, limit 3. Main delta пройшов у всіх cases. Medians paired deltas не дорівнюють різниці незалежних arm medians. Причину latency відмов не встановлено; сам finish не render-ив і latest submit відбувся до snapshot event. Зміни no-go cases між історичним G1 та G1-R не доводять конкретний GC/OS/sampling механізм.
+
+Повна видима ціна нижче — незалежні medians arm, B/G1-R; input coverage — X-union/spans на input commits, не painted/time-weighted:
+
+| Функція | Visible % | Empty inputs /64 | Input→commit ms | Finish→commit ms | Total main ms |
+| --- | --- | --- | --- | --- | --- |
+| line | 15.90 / 84.56 | 43.0 / 4.0 | 27.45 / 19.30 | 26.90 / 18.40 | 65.80 / 119.35 |
+| square | 15.90 / 69.03 | 43.0 / 11.5 | 24.90 / 25.75 | 24.35 / 24.80 | 72.10 / 125.35 |
+| pole | 13.93 / 80.40 | 43.0 / 4.0 | 26.70 / 19.20 | 25.75 / 18.10 | 79.50 / 134.30 |
+| sigmoid | 15.90 / 70.88 | 43.0 / 9.0 | 22.80 / 25.85 | 21.90 / 24.75 | 73.35 / 123.00 |
+
+| Функція | Jobs | Full deliveries | Full evaluations | Payload bytes | Max steady accounting bytes |
+| --- | --- | --- | --- | --- | --- |
+| line | 64 / 62 | 58.5 / 61 | 7773.5 / 8115 | 169301 / 177574 | 5118 / 4502 |
+| square | 64 / 47 | 1 / 46 | 129 / 6005 | 3220 / 144535 | 1850 / 4716 |
+| pole | 64 / 58.5 | 50 / 57.5 | 6557 / 8475.5 | 170096 / 228871 | 14190 / 20002 |
+| sigmoid | 64 / 45 | 1 / 44 | 129 / 6612 | 2447 / 123771 | 5704 / 12108 |
+
+Jobs без full delivery, median B/G1-R: line 5.5/1, square 63/1, pole 14/1, sigmoid 63/1. Їхні evaluations невідомі; наведені evaluations — нижня межа всієї роботи. Bytes — JSON UTF-16 accounting, не wire/heap/RSS. Max resident column — максимум recorded steady preview accounting у серії; це не sampled peak у кожному handler або оцінка working heap. Full origins завершуються й рендеряться частіше, тому менше submits не означає менше загального CPU. Unknown cancel CPU, clone/heap та реальний paint кожного moving frame не виміряні.
+
+Consecutive qualifying pairs у final G1-R: line **9/12 trials**, range 0–7; square/pole/sigmoid 12/12, ranges 11–13 / 2–11 / 7–11. Отже functional proof не означає надійний far gain у кожному gesture; fast/scales limits збережено. Snapshot зберігає саме останній уже показаний кадр, а не відновлює geometry, відсутню на останньому input.
+
+### Post-measure reference fix і межі provenance
+
+Фінальний review додав окремий settled far-origin probe: scheduler уже опублікував новий повний result, але consumer continuation ще queued, а latest target новіший. Finish правильно submit-ив latest, проте observation row утримував full old origin разом із B і новою scheduler previous — **3 bases після старої continuation**. Red probe відтворив саме `finishing retained bases after settled old continuation: 3`.
+
+Виправлено активні references: finishing snapshot містить лише вже показані derived arrays і lightweight provenance, без full old origin; `displayed` вказує на цей snapshot. QA commit history лишається окремим recorder. Green актуального повного functional run підтвердив **2 bases**, ті самі SVG paths до final та звільнення references. 17 lifecycle +14 finishing/accounting, four B/G1 core, special numerical/gaps/B/scales/empty/domain/partial, isolation та PNG після fix пройшли. Caps/geometry не збільшено.
+
+**Measured таблиці вище належать frozen версії до цього reference fix.** Її 95-file source manifest має SHA-256 aggregate `102fe45976f871d63915e10de07608649ef817dca5638d2954d1a88a9cb481ac`, однаковий у null/final. У `measured-source/` збережено experiment sources/METHOD; production source відтворюється з reviewed HEAD. Raw містять повний manifest source/package/lock SHA. Поточний controller/checks/runner/auditor відрізняється через reference fix/probe; latency чи pass для поточного exact source не заявляються. Нової performance серії немає, no-go не замінено на go. Source mismatch gate відхилив спробу використати старий null для поточного коду **до build/lock/browser**; так само відхилено unsuitable та старий G1 control. Початковий functional-current manifest від measured відрізнявся лише доданим final-actualMode guard у summarizer; його runtime controller/fixtures ідентичні measured версії.
+
+Raw: `~/.local/state/courses-tools-preview-completed-refined/` — pre/post-fix functional traces і summaries, один null/final +ledgers, актуальні PNG, measured-source та компактний red/green evidence; поза Git. Попередній `courses-tools-preview-completed/` і користувацькі записи не змінено. Непотрібні проміжні повторні traces/empty outputs видалено, builds/locks прибрано finally.
+
+Подальший scope лише за новим дорученням: оцінити непройдені latency gates й точний post-fix source; production інтеграція не дозволена. Чинний B, sampler/transport/watchdog budgets, залежності, accepted/Fit/history/export, P1–P6 та 180 ms незмінні. H/C, PC1–PC4, manual/full product/E0/crash не продовжувалися. Історичний G1 no-go і цей no-go залишаються явними; фінальний результат зупиняється для review.
+
+Фінальна перевірка: isolated Vite/real Worker functional й незалежні audits; 17 lifecycle +14 finishing/accounting; один null/final по 96+16; три negative control gates; syntax 3/3; 706 локальних Markdown targets/anchors шести змінених документів, без помилок; source/package/lock і measured snapshots SHA звірено, `git diff --check` пройшов. Після останнього functional змінено лише коментар empty probe та документацію; runtime controller і перевірки не змінювалися. Повний product gate й нові manual-сеанси не запускалися.

@@ -16,6 +16,7 @@ export async function trial(controller,fixture,kind='normal',count=64,capture=tr
   const start=now(),eventStart=controller.events.length,commitStart=controller.commits.length,jobStart=controller.jobs.length;
   const recordStart=controller.lane.records.length,traceStart=controller.lane.trace.length,messageStart=controller.lane.messages.length;
   const previous={...controller.costs},workerCount=controller.lane.workers.length;
+  const byteStart={computations:controller.byteComputations,hits:controller.byteHits};
   const inputs=sequence(fixture,kind,count);controller.begin();let lastInput;
   for(const viewport of inputs) {await nextFrame();lastInput=controller.input(viewport);}
   const finish=controller.finish(),final=await controller.whenFinal();
@@ -23,7 +24,7 @@ export async function trial(controller,fixture,kind='normal',count=64,capture=tr
   const records=controller.lane.records.slice(recordStart),events=controller.events.slice(eventStart);
   const costs=Object.fromEntries(Object.entries(controller.costs).map(([key,value])=>[key,value-previous[key]]));
   costs.handler=records.reduce((n,r)=>n+r.handlerEnd-r.receipt,0);
-  const work=Object.values(costs).reduce((n,v)=>n+v,0),previews=commits.filter(c=>c.kind==='preview');
+  const work=costs.controller+costs.handler,previews=commits.filter(c=>c.kind==='preview');
   const rebases=previews.filter(c=>c.reason==='rebase'),beyond=rebases.filter(c=>c.outsideHalo>1e-10&&c.addedCoverage>1e-10);
   const deliveries=controller.lane.messages.slice(messageStart).filter(m=>m.data.type==='result').map(m=>m.data);
   const completeStats=deliveries.map(m=>m.geometry?.curves[0]?.result?.value?.stats).filter(Boolean);
@@ -38,7 +39,8 @@ export async function trial(controller,fixture,kind='normal',count=64,capture=tr
     lastInput:inputEvents.at(-1).at,finish:finish.at,receipt:final.receipt,commit:final.commit,
     inputReceipt:final.receipt-inputEvents.at(-1).at,inputCommit:final.commit-inputEvents.at(-1).at,
     finishReceipt:final.receipt-finish.at,finishCommit:final.commit-finish.at,
-    costs,mainWork:work,workPerInput:work/count,jobs:jobs.map(w=>({requestId:w.ticket.requestId,target:w.target,status:w.result?.status,
+    costs,mainWork:work,workPerInput:work/count,byteAccounting:{computations:controller.byteComputations-byteStart.computations,hits:controller.byteHits-byteStart.hits},
+    jobs:jobs.map(w=>({requestId:w.ticket.requestId,target:w.target,status:w.result?.status,
       stats:deliveredById.get(w.ticket.requestId)?.geometry?.curves[0]?.result?.value?.stats,
       payloadBytes:deliveredById.has(w.ticket.requestId)?bytes(deliveredById.get(w.ticket.requestId)):undefined,
       submitted:w.submitted,submitEnd:w.submitEnd,continuation:w.continuation,receipt:controller.lane.receipts.get(w.ticket.requestId)})),
@@ -55,7 +57,7 @@ export async function trial(controller,fixture,kind='normal',count=64,capture=tr
 }
 
 async function series(kind) {
-  const lane=observedLane(),controller=new CompletedGesture(lane,'B',draw),rows=[];
+  const lane=observedLane(),controller=new CompletedGesture(lane,'B',draw),rows=[],warmups=[];
   try {
     for(const fixture of fixtures) {
       console.info(`G1 ${kind} ${fixture.name}`);
@@ -63,10 +65,11 @@ async function series(kind) {
         controller.mode=kind==='null'?'B':mode;
         const row=await trial(controller,fixture,'normal',64,false);
         if(repeat>=0)rows.push({...row,mode,actualMode:controller.mode,repeat,position});
+        else warmups.push({name:row.name,source:row.source,count:row.count,mode,actualMode:controller.mode,repeat,position,historyWall:row.historyWall,workerCountBefore:row.workerCountBefore,workerCountAfter:row.workerCountAfter});
         lane.messages.length=0;lane.records.length=0;lane.trace.length=0;lane.receipts.clear();
       }
     }
-    return {method:'G1',kind,rows,workers:lane.workers.map(({created,ready,terminated})=>({created,ready,terminated})),failures:lane.failures};
+    return {method:'G1',refinement:'G1-R',kind,rows,warmups,workers:lane.workers.map(({created,ready,terminated})=>({created,ready,terminated})),failures:lane.failures};
   } finally {controller.dispose();}
 }
 (window as any).completed={CompletedGesture,observedLane,fixtures,sequence,trial,warm,draw,nextFrame,series,renderer};

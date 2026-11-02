@@ -1,0 +1,93 @@
+# G1: придатність completed-origin preview
+
+**Рішення: основну функціональну можливість підтверджено для всіх чотирьох функцій; поточний прототип — no-go за передвизначеним performance gate.** Єдиний null control пройшов. У єдиній B/G1 серії x² порушив median last-input→receipt/commit та per-pair tail. Пороги й порядок не змінювалися, нових повторів до pass немає. Production implementation не дозволена; чинний B зберігається.
+
+E2.7c/preview-coverage-reported. Початковий/reviewed HEAD `903ca4198e939c386bbf20e15c9d07a3c14d2e3a`, чиста `plan/neural-network-lab`. [L1](../preview-reserve/PERSISTENT_RESULTS.md) прийнято користувачем як завершений H inconclusive; H/C, їхнє калібрування та PC1–PC4 не продовжувалися. [Контракт і бюджет G1](METHOD.md) зафіксовано до коду/measured запусків. Node 24.22.2, headless Chrome 156.0.8078.79, Ryzen 9 3900X, числова площина 800×600 CSS px.
+## Реалізований ізольований контракт
+
+Під час явного gesture token G1 утримує один поточний повний job до завершення й лише найновіший pending viewport. Live work identity, token, generation, compatibility, request/session та scheduler publication gates визначають право завершення оновити один visual origin. Наступним submit-иться останній pending, без черги всіх input. Один довгоживучий Worker, без speculative/coarse/progress роботи. Worker, sampler, transport і production scheduler не змінено: політика G1 — ізольований consumer wrapper навколо наявного scheduler.
+
+Accepted slot відкликається на input; під час G1-жесту foreign-viewport publication може бути тільки visual origin. B додається незмінно, новий origin замінює попередній. Segment clipping не зшиває gaps, не екстраполює й не перетворює derived arrays на новий origin. Source/epoch/math/input/extent, request/session/generation/token збережені в provenance. Extra допускається лише при обох target scales ≤ origin scales; B після zoom-in не отримує нової гарантії точності.
+
+Finish відразу закриває token, прибирає extra origin з display й повертає B до exact final. Старий active job кооперативно cancel-иться через звичайний latest-only submit; точний already-active target може завершитися тим самим ticket. Немає terminate/restart або очікування старого G1 completion на finish. Поза жестом працює B-політика. Source/math/input/epoch/extent, cancel/rollback, error/recovery/restart/dispose відкликають усі visual/accepted owners; hard lifecycle може використовувати звичайний hard cancel/restart, finish — ні.
+
+Retained slots: одна B-база й один completed origin, без visual history. Scheduler `previous/current` теж включено до resident accounting за унікальністю geometry references; steady retained bases ≤2 у всіх measured commits. Production cap 2 000 000 accounting bytes застосовується до числової geometry, metadata/full envelope додаються окремо. Working delivery/validation, SVG, JS heap і QA recorder не є цим resident cap. Recorder для oracles зберігає snapshots у пам'яті: для необмеженого recording він сам не bounded; це не обіцянка bounded peak heap майбутнього UI.
+## Функціональний доказ під час руху
+
+У кожній основній sequence — 64 input frames, pan на 3 початкові X-spans та alternating zoom ×1/×1.02, без пауз для geometry. Line переносить X/Y уздовж x−12; square переносить Y-центр за X-центром²; pole/sigmoid — X при сталому Y-центрі. Inputs подаються через rAF незалежно від Worker completions. У sigmoid far-області включають plateau; це не окреме приймання вузького zoom навколо transition.
+
+Початковий independent functional audit повторно обчислив X-union фактичних extra segments поза initial bounds і 2× halo, перевірив **сусідні** origin completions (не лише загальну кількість). Усі ці origin commits відбулися під одним незавершеним gesture token:
+
+| Функція | Completed rebase commits | Різні origins з доданими far-хордами | Послідовні qualifying pairs | Перший приклад request IDs |
+| --- | --- | --- | --- | --- |
+| x−12 | 57 | 26 | 4 | 1/78 → 1/79 |
+| x² | 44 | 26 | 14 | 1/199 → 1/200 |
+| 1/x | 56 | 29 | 7 | 1/327 → 1/328 |
+| steep sigmoid | 39 | 24 | 12 | 1/433 → 1/434 |
+
+Vertices і quarter/midpoint хорд перевірено незалежними x−12, x², 1/x, logistic та sqrt oracles при ≤0.505 target px. Нуль втрати B union у functional і всіх measured trials (допуск roundoff 10⁻¹⁰ world units). Gaps не перетинаються доданими хордами; 1/x не з'єднується через 0. Actual partial/domain finals мали status `budget-exhausted` зі збереженими gaps; empty offscreen final повністю замінив preview порожньою accepted geometry.
+
+Окремі special sequences: стрибок на 8 spans дав нові completed origins; недостатні scales відхилили extra; pan по 1.5 span/frame дав **24/24 порожніх input-preview і жодного far-origin gain**, хоча jobs завершувалися. Це відтворена межа швидкості стратегії: попередній completed viewport може вже не перетинатися з поточним. Старі extra areas можуть зникати при заміні одного origin; обов'язкове збереження стосується B, а не необмеженої історії G1.
+
+17 типів lifecycle перевірок пройшли: finish під старим active job; finish точного active target без resubmit/restart; новий gesture до старого completion, також **без нового viewport input перед finish**; source/math/input/epoch/extent ABA; rollback/restart/dispose; cancel після rebase; settled callback до consumer continuation для cancel і нового gesture; duplicate/stale real message і callback уже знятого listener; error/recovery fence та явне відновлення. Source/extent ABA використовували реальні Worker jobs, settled probes — синхронний scheduler observer перед Promise continuation. Fault ін'єктований тільки в окремому функціональному probe, не timing.
+
+В усіх core traces кожен dispatch використовував останній input serial, жоден origin не публікувався після finish, жоден Worker не terminate-ився в navigation→final interval. Real production session/store isolation зберегла object identities document/history, accepted publication і Fit capability під час окремого G1 consumer. Waiting preview не дозволив Fit. Document serialization не містить geometry; повного product export ще немає. Це структурна ізоляція, не реалізована G1 інтеграція у Fit/history/export.
+
+PNG oracle replay-ить записаний під час жесту числовий rebase frame поза timing. Line witness `(20.65625,8.65625)` лежить правіше initial 2× halo (`xMax=20`); B/G1/reference-final дали **0/22/22 red pixels**, зображення переглянуто візуально. Reference-final окремо обчислений справжнім Worker для witness viewport `[10.4375,22.4375]×[−3.5625,12.4375]`. Жодної затримки timing final заради screenshot немає. PNG доводить paint цього replay frame; rAF та renderer commit не доводять paint кожного оригінального moving frame.
+## Єдиний null control та performance-серія
+
+Один null: 4 функції × 12 matched пар B/G1-label з actualMode=B = **96 measured trials**, 16 discarded warm-up trials. Один final: той самий бюджет, order BG/GB, по 6 first/second позицій на arm; actual B/G1. На кожний trial однакова origin history та 64 viewport inputs. Обидві серії послідовні, без конкурентних performance-процесів. Один init/ready/Worker на серію, нуль recovery. Cold main startup 364.2/366.4 ms припав на discarded warm-up, не перезапускався між trials.
+
+Null matching, case identity, source/input history, timestamps, bounded queue/retention та numerical gates пройшли. Усі чотири latency metrics і main work пройшли незмінні пороги; tail-відмов немає:
+
+| Null, умовний G1−B | Median Δfinish→commit ms | Max paired Δfinish→commit ms | Median Δmain work ms/input |
+| --- | --- | --- | --- |
+| line | −0.25 | 1.10 | −0.007 |
+| square | −1.80 | 2.60 | −0.014 |
+| pole | −0.35 | 3.90 | −0.016 |
+| sigmoid | 0.65 | 3.00 | −0.011 |
+
+За придатного контролю виконано одну final серію. Далі **paired deltas median**; для кожної latency median ≤max(3 ms,10% median B), кожна пара ≤max(12 ms,25% B пари); main work ≤3 ms/input. Total main work включає всі origin rebases/submit/receiver handler/clipping/renderer/accounting між begin і final, не лише input callback:
+
+| G1−B | Δlast-input→receipt / commit ms | Δfinish→receipt / commit ms | Max Δfinish→commit ms | Δmain ms/input | Gate |
+| --- | --- | --- | --- | --- | --- |
+| line | −5.90 / −5.95 | −6.10 / −6.15 | 4.00 | 0.820 | pass |
+| square | 3.20 / 3.20 | 2.90 / 2.80 | 13.40 | 0.852 | median last-input, tail |
+| pole | −5.50 / −5.55 | −5.65 / −5.70 | 0.20 | 0.874 | pass |
+| sigmoid | 0.60 / 0.50 | 0.20 / 0.20 | 9.80 | 0.794 | pass |
+
+Square median last-input regression 3.2 ms перевищила 3 ms. Одна matched пара, repeat=9 (від нуля), дала last-input receipt/commit Δ13.9/13.9 і finish receipt/commit Δ13.4/13.4 ms при всіх допусках 12 ms. Finish→commit B=21.8, G1=35.2 ms. Розклад цієї пари: finish→evaluate post 1.0/3.4 ms; post→receipt 19.8/30.8; Worker evaluate wall 19.7/30.5; receiver handler 0.3/0.2; final renderer 0.7/0.8 ms. Cooperative cancellation підтверджена trace, finish не чекав natural completion старого job. Відмінність evaluate wall не відокремлює sampling CPU від yield waits; конкретний GC/OS/jitter механізм не встановлений. Це no-go за придатним control у локальному досліді, не загальне твердження про кожен браузер чи пристрій.
+## Покриття та повна видима ціна
+
+Нижче median на 12 trials кожного arm у final серії. Visible fraction — середній X-union / поточний X-span на **input-preview commits**, не duration-weighted painted coverage. Для pole domain/offscreen gaps закономірно зменшують union. Values B/G1:
+
+| Функція | Visible fraction % | Порожні input-preview з 64 | Last-input→final commit ms | Finish→final commit ms | Total main work ms |
+| --- | --- | --- | --- | --- | --- |
+| line | 15.90 / 85.16 | 43 / 4 | 25.95 / 19.00 | 25.45 / 18.15 | 60.50 / 114.40 |
+| square | 15.90 / 71.51 | 43 / 10 | 24.25 / 27.40 | 23.80 / 26.65 | 61.70 / 115.85 |
+| pole | 13.93 / 79.61 | 43 / 5 | 25.50 / 20.30 | 24.75 / 19.45 | 73.25 / 128.00 |
+| sigmoid | 15.90 / 73.22 | 43 / 8 | 21.90 / 22.65 | 21.15 / 21.50 | 69.60 / 119.10 |
+
+| Функція | Submitted jobs B/G1 | Full deliveries B/G1 | Evaluations у full deliveries B/G1 | Payload accounting bytes B/G1 | Max retained accounting bytes B/G1 |
+| --- | --- | --- | --- | --- | --- |
+| line | 64 / 63 | 60 / 62 | 7 973 / 8 247 | 174 476 / 180 598 | 5 118 / 4 504 |
+| square | 64 / 49 | 1 / 48.5 | 129 / 6 327 | 3 220 / 152 265 | 1 850 / 5 086 |
+| pole | 64 / 59 | 51 / 58 | 6 737 / 8 589 | 174 022 / 232 894 | 14 190 / 20 002 |
+| sigmoid | 64 / 46 | 2 / 46 | 258 / 6 847 | 4 857 / 128 256 | 5 704 / 12 108 |
+
+Medians submitted/full deliveries обчислені незалежно, тому різниця medians не завжди дорівнює median незавершених jobs. За request/result ID ledger median jobs **без full delivery**: B/G1 line 4/1, square 63/1, pole 13/1, sigmoid 62/1. Їхні evaluations невідомі й не прирівняні до нуля; наведені evaluations — нижня межа фактичної всієї роботи. G1 не створює додаткової lane, але дозволяє завершувати більше sampling, передавати більше повних payloads і частіше рендерити. Зменшення кількості submitted jobs не означає менший CPU cost. Accounting bytes — JSON UTF-16, не wire size/heap/RSS; structured clone/deserialization, working heap і peak memory окремо не виміряні. Handler span включає validation/freeze/publication/dispatch та adapter overhead; окремої чистої validation метрики немає.
+
+Сусідні qualifying far-origin pairs у повторній final серії: line **10/12 trials** (0–6 pairs), square/pole/sigmoid 12/12 (9–12 / 4–12 / 6–9). Отже початковий required functional proof існує для кожної функції, але довільна фаза alternating zoom/scales не гарантує такий самий сусідній успіх у кожному повторі. Це додаткова межа надійності покриття, не прихований pass для всіх gestures.
+## Можливий наступний scope та перевірки
+
+Production G1 автоматично не починається. Можливий окремий scope **лише після нового рішення користувача**: провести gesture token/finish/cancel з чинного coordinator до session; реалізувати active-completion/latest-pending policy без зміни sampler/transport/watchdog; додати typed completed-origin provenance, compatibility/scales і bounded cleanup; передати один derived snapshot у board/labels/notice з поточними styles/visibility; зберегти accepted/Fit/history/export та atomic final/empty swap. До приймання належать actual source/extent/epoch ABA, queued/settled/new-gesture fences, finish без restart, partial/domain/scales, positive paint та відповідні production integration regressions. Це опис можливого scope для review, не доручення на нього.
+
+До такого рішення поточний no-go має лишатися явним: latency budget для square не пройдено, total extra CPU не встановлений, precision rejection і fast motion дають holes. Цей goal не запускає нову оптимізацію, нову калібрацію або інший кандидат. P1–P6, 180 ms, залежності й sampling/transport budgets незмінні.
+
+Фактично виконано: functional B/G1 4×2 core sequences, 17 lifecycle cases, jump/fast/scales/partial/domain/empty та real production isolation; окремі PNG; один null 96+16 і один final 96+16; independent audits exact matching/latest serial/B union/consecutive origins/delivery IDs/retained count; isolated Vite builds, syntax checks. Негативний final gate відхилив непридатний control до build/runner lock. 704 локальні посилання/якорі шести змінених документів і `git diff --check` пройшли. Числові oracles виконувалися після final, screenshots — окремо; їх не включали у performance latency. Full product gate, E0, crash-дослідження та нові manual-сеанси не запускалися.
+
+Після measured серій уточнено звітне зіставлення stats: superseded ticket може все ж отримати повний Worker result. Старе raw поле `unknownEvaluations` рахувало відсутні **ticket completion stats**, тому могло завищувати кількість jobs без отриманих stats; canonical `audit.mjs` звіряє actual receipt IDs. Evaluations/bytes sums уже враховували всі full deliveries й не змінювалися. Mapper виправлено після final timestamps, перевірено на чотирьох real Worker traces; часові межі/thresholds не змінено й серії не повторювалися.
+
+Фінальний code review також знайшов ownership edge: новий gesture міг початися/завершитися без нового input, а старий active job мав той самий target object. Finish тепер reuse-ить exact job лише за тим самим owner token, інакше force-submit-ить latest через cooperative policy; foreign-owner completion не може стати accepted. Новий probe підтвердив superseded old ticket, новий final ticket і відсутність cold restart; весь актуальний `--checks` пройшов. Цей edge відсутній у виміряних 64-input sequences (один begin, далі нові inputs), їхні контроль/пороги не перекалібровувалися. Окремої performance-оцінки no-input edge після fix немає. Measured versions controller/checks/page/summarizer та source SHA manifest збережені поза Git для provenance; no-go не замінено твердженням про оптимізацію.
+
+Raw: `~/.local/state/courses-tools-preview-completed/` — functional/checks, null/final, компактні summaries/ledger, PNG і source manifest; без Git. Тимчасові builds/runner lock прибрано штатно. Початкові користувацькі записи збережено. Результат готовий до review; E2.9i/E2.9, coverage B й глобальні PERF залишаються відкритими.

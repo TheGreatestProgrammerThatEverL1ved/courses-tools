@@ -1,6 +1,23 @@
 # Дослід bounded reserve після PC1
 
-**Актуальне рішення: H/C inconclusive, зберегти B.** [Калібрування та висновки](CALIBRATION_RESULTS.md); [історичні результати](RESULTS.md). [Передвизначені критерії](CRITERIA.md).
+**Актуальне рішення: H — inconclusive, зберегти B.** [Довгоживуча main lane, єдиний null control і continuous navigation L1](PERSISTENT_RESULTS.md); [методика L1](PERSISTENT_METHOD.md). C лишається inconclusive за [попереднім калібруванням](CALIBRATION_RESULTS.md); нових запусків C немає. [Історичні результати](RESULTS.md) й [початкові критерії](CRITERIA.md) збережені.
+
+## Актуальний режим L1
+
+`persistent-run.mjs` — окремий entrypoint `persistent.html`, production scheduler/compute Worker через observation adapter, одна довгоживуча main lane, B без speculative Worker creation. `persistent-transform.mjs` не вмикає PC1; `persistent-functional.ts` містить automation probes, а не production H. Історичний `run.mjs` нижче збережений для відтворення K1/попереднього досліду.
+
+```sh
+node tools/neural-network-lab/experiments/preview-reserve/persistent-run.mjs --functional > /tmp/L1-functional.json
+node tools/neural-network-lab/experiments/preview-reserve/persistent-run.mjs --null > /tmp/L1-null.json
+node tools/neural-network-lab/experiments/preview-reserve/persistent-summarize.mjs /tmp/L1-null.json > /tmp/L1-null-summary.json
+node tools/neural-network-lab/experiments/preview-reserve/persistent-run.mjs --details > /tmp/L1-details.json
+```
+
+Node 24.x; запускати послідовно без конкурентних performance-процесів. `--navigation` окремо перевіряє три continuous traces з повним preparation accounting, `--exhausted` — лише видимий target поза halo. `--functional` уже містить ці continuous сценарії, 29 B/H functional cases, guards, latest-only burst, production isolation і окремий PNG oracle. `--details` додає domain/depth gap probes та unfinished cancel/restart/dispose. Ці automation не замінюють фізичного приймання.
+
+Один L1 null непридатний (одна з 72 matched пар, receipt/commit tail). `--final --control /tmp/L1-null-summary.json` відхиляє його до build/browser. Фінальної performance-серії не було; повний product gate не запускався. Це не запрошення повторювати null до pass. [Докази, повна ціна й межі висновку](PERSISTENT_RESULTS.md).
+
+## Історичний режим
 
 ```sh
 node tools/neural-network-lab/experiments/preview-reserve/run.mjs > /tmp/preview-reserve-results.json

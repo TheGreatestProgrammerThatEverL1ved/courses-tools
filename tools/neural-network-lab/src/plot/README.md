@@ -76,7 +76,7 @@ PC1 окремо доручено й виконано як дослід нижч
 | Stale/duplicate/recovery | Progress не змінює publication/watchdog/history; wrong IDs і повтор sequence ігноруються, malformed current payload проходить визначений protocol failure; старий callback не прибирає свіжий retry |
 | Fit, Undo/Redo, rollback | Preview не дає Fit capability; viewport Undo/Redo лише перепроєктує сумісні дані й запускає чинний sampling, source/epoch undo invalidates. Один жест — один Undo, preview не додає history/export data; rollback повертає bounds за чинним lifecycle |
 
-**Поточне рішення після refinement PC1:** [повторний no-go, рекомендація зупинити цей варіант](#pc1-refinement-results). [Історичний PC1](#pc1-results) збережено. Прогресивний підхід залишається кандидатом; PC2–PC4 і production caps не погоджені. Gate 243/243 бази — попередній доказ чинної реалізації, не перевірка запропонованого протоколу.
+**Поточне рішення після refinement PC1:** користувач прийняв PC1/refinement як дослідження й зупинив прогресивний варіант; PC2–PC4 не запускаються. [Дослід альтернатив H/C](../../experiments/preview-reserve/RESULTS.md) рекомендує no-go за наперед визначеними порогами final commit, зберегти B; результат очікує review. Попередні пропозиції вище збережені як історичні. Production caps/transport незмінні, E2.9i/E2.9 відкриті.
 
 <a id="pc1-results"></a>
 ### PC1: виміряна користь, контракт і рішення 01.11.2026

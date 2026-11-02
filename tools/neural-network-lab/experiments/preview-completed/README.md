@@ -21,3 +21,18 @@ node tools/neural-network-lab/experiments/preview-completed/audit.mjs /tmp/G1-fi
 Історичний G1 виконав один null і одну дозволену ним final серію, по 96 measured trials: null пройшов; final x² порушив median last-input latency й tail. G1-R виконав один придатний null 96+16 і одну final 96+16: **no-go** через square tail і sigmoid medians. Подальший reference fix перевірено функціонально (≤2 bases), exact post-fix latency не виміряна; measured sources збережені окремо. Повні результати й історичні raw збережені. Це інструкції відтворення, не пропозиція повторювати серії до pass. `--retention` окремо перевіряє settled far-origin bounded references; `--lifecycle` запускає лише ownership/fence probes; `--checks` — 17 lifecycle, 14 finishing/accounting probes, special cases та production isolation. `--functional` додатково містить чотири B/G1 sequences та окремі B/gesture/finish/reference-final PNG. Finishing regression перевіряє справжні SVG paths до finish і через delivery; PNG replay-ить записаний кадр окремо від timing. `NNLAB_CHROMIUM` перевизначає executable; raw PNG, source provenance та runner lock живуть у `~/.local/state/courses-tools-preview-completed-refined/` поза Git, temporary Vite build видаляється у finally.
 
 `audit.mjs` незалежно перевіряє послідовні far-origin pairs, B union, dispatch останнього input, finish priority/static snapshot fence й ledger actual deliveries. Final gate приймає тільки придатний G1-R null із тим самим sourceHash; попередній G1 control не підходить. 96 measured і 16 discarded warm-up identities записуються окремо. Main work = повні controller callback spans + receive handlers; деталізовані spans перекриваються й не сумуються повторно. Функціональні numerical oracles виконуються після final, screenshots — окремим replay probe поза timing. rAF/renderer commit не є підтвердженим paint. Recorder зберігає QA snapshots окремо від двох visual bases; peak heap/RSS не виміряні. Це automation із програмними viewport inputs, без native gesture UI або нового фізичного приймання.
+
+## Test-only UI-пілот
+
+[Методика](ui-pilot/METHOD.md) і [поточні результати](RESULTS.md#g1r-ui-pilot). Пілот повторно використовує справжній App/MathLive/coordinator/session/Worker/renderer, стартує в B і має непостійний перемикач поза gesture/transaction. Звичайна production збірка його не містить. Performance no-go залишається чинним.
+
+```sh
+node tools/neural-network-lab/experiments/preview-completed/ui-pilot/check.mjs
+node tools/neural-network-lab/experiments/preview-completed/ui-pilot/production-check.mjs
+node tools/neural-network-lab/experiments/preview-completed/ui-pilot/serve.mjs
+node tools/neural-network-lab/experiments/preview-completed/ui-pilot/analyze.mjs SESSION.json frozen-build.json
+```
+
+`check.mjs` — automation, не фізичне приймання. `serve.mjs` типово слухає loopback:4175; `NNLAB_PHYSICAL_HOST/PORT/ARTIFACTS` задають явний локальний/LAN запуск і каталог записів. Використовується чинний physical recorder; користувач виконує один вільний B/G1-R сеанс і передає один filename та спостереження. Нові benchmark null/final не запускаються.
+
+Фактично виконано 10 UI-сценаріїв, 17+14 core checks, 3 recorder tests та ordinary build inspection. Один фізичний G1-R запис Phone1 підтвердив покращення щодо попереднього UX і залишкові holes; B/mode changes не записані. [Аналіз, checksum і межі](RESULTS.md#g1r-ui-pilot). Сервер цього сеансу закрито; користувацький JSON не комітиться.

@@ -11,7 +11,7 @@ import config from '../../vite.config.ts';
 import { createToolServer } from '../../../../server.mjs';
 import { recordingPolicy } from './physical-fixture/policy.ts';
 
-export async function servePhysical({ host = '127.0.0.1', port = 4173,
+export async function servePhysical({ host = '127.0.0.1', port = 4173, vitePlugins = [], validateReport = () => true,
   artifacts = process.env.NNLAB_PHYSICAL_ARTIFACTS || join(process.env.XDG_DATA_HOME || join(homedir(), '.local/share'), 'courses-tools/nnlab-e29i-sessions') } = {}) {
   const temporary = await mkdtemp(join(tmpdir(), 'nnlab-physical-'));
   const token = randomBytes(24).toString('hex');
@@ -20,7 +20,7 @@ export async function servePhysical({ host = '127.0.0.1', port = 4173,
   try {
     await mkdir(artifacts, { recursive: true });
     await build({ ...config, configFile: false, root: resolve(import.meta.dirname, 'physical-fixture'), logLevel: 'warn',
-      plugins: [...config.plugins, { name: 'physical-session', transformIndexHtml: () => [
+      plugins: [...config.plugins, ...vitePlugins, { name: 'physical-session', transformIndexHtml: () => [
         { tag: 'meta', attrs: { name: 'physical-build', content: head }, injectTo: 'head' },
         { tag: 'meta', attrs: { name: 'physical-token', content: token }, injectTo: 'head' }] }],
       build: { ...config.build, outDir: join(temporary, 'fixture/dist'), emptyOutDir: true } });
@@ -38,7 +38,7 @@ export async function servePhysical({ host = '127.0.0.1', port = 4173,
         const report = JSON.parse(Buffer.concat(parts).toString());
         if (report.token !== token || report.schema !== 'nnlab-physical-v1'
           || report.build !== head || !Array.isArray(report.events) || report.events.length > recordingPolicy.maxEvents
-          || !Array.isArray(report.states) || report.states.length > recordingPolicy.maxStates) { res.writeHead(400).end(); return; }
+          || !Array.isArray(report.states) || report.states.length > recordingPolicy.maxStates || !validateReport(report)) { res.writeHead(400).end(); return; }
         delete report.token;
         const name = `${Date.now()}-${randomBytes(4).toString('hex')}.json`;
         await writeFile(join(artifacts, name), JSON.stringify(report, null, 2), { flag: 'wx' });

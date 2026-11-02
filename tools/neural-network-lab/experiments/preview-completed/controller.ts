@@ -65,16 +65,17 @@ export class CompletedGesture {
     this.phase='gesture-active';this.origin=this.finishing=this.displayed=undefined;this.accepted=undefined;
     this.event('begin');return this.token;
   }
-  input(viewport) {
+  input(viewport, versions?) {
     assert(!this.disposed&&!this.failure,'input unavailable');
     if(!isViewport(viewport)) {this.fence('invalid viewport');throw Error('invalid viewport');}
     if(this.latest&&(viewport.width!==this.latest.viewport.width||viewport.height!==this.latest.viewport.height)) {
       this.fence('extent');throw Error('extent requires replace');
     }
     const at=now();this.accepted=this.finishing=undefined;
+    this.versions=versions?{...versions}:{...this.versions,viewportRevision:this.versions.viewportRevision+1};
     if(this.phase==='finishing')this.phase='ordinary';
     const target=Object.freeze({serial:++this.serial,viewport,source:this.source,generation:this.generation,
-      versions:{...this.versions,viewportRevision:++this.versions.viewportRevision},compatibility:this.compatibility(viewport)});
+      versions:{...this.versions},compatibility:this.compatibility(viewport)});
     this.latest=this.pending=target;this.maxPending=Math.max(this.maxPending,1);
     this.event('input',{at,serial:target.serial,viewport});
     this.preview('input');

@@ -124,7 +124,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     else {
       const plots:PlotItemDisplay[]=[];
       for(const row of current.rows){const binding=current.network?.bindings.find(b=>b.rowId===row.id)?.binding;const base=previewBase?.geometry.get(row.id)??(binding&&bindingExists(current.network?.model,binding)?staleNetwork?.bases.get(row.id):undefined);if(base)plots.push({...defaults,...row,phase:'waiting',message:'',viewport:current.viewport,preview:projectPreview(base,current.viewport)});}
-      show({...defaults,network:staleNetwork?.frame,phase:'waiting',message:plots.length?'Обчислення графіка… Показано попередню геометрію в поточному виді; нові ділянки ще не побудовано.':'Оновлюється: попередній кадр мережі не є результатом нових параметрів.',viewport:current.viewport,plots});
+      show({...defaults,network:staleNetwork?.frame,phase:'waiting',message:plots.length?'Обчислення графіка… Показано попередню геометрію в поточному виді; нові ділянки ще не побудовано.':current.network?'Оновлюється: попередній кадр мережі не є результатом нових параметрів.':'Обчислення графіка…',viewport:current.viewport,plots});
       if(live())frame=clock.request(submit);
     }
   }

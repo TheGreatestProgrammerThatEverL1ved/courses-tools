@@ -2,6 +2,7 @@
 import '../plot-fixture/main.tsx';
 import { boundedRecorder, observeInput } from './recorder.ts';
 import { recordingPolicy } from './policy.ts';
+import { parameters } from '../../../src/network/model.ts';
 
 const field = (id: string) => document.getElementById(id) as HTMLInputElement;
 const button = (id: string) => document.getElementById(id) as HTMLButtonElement;
@@ -14,7 +15,12 @@ const rectOf = (el: Element | null) => {
 };
 function state() {
   const s = window.__plot.store.getSnapshot();
-  return { at: performance.now(), viewport: s.document.viewport, history: s.history, versions: s.versions,
+  const selected=s.document.items.find(i=>i.id===s.session.selectedItemId),network=s.document.network,parameter=network?parameters(network).find(p=>p.id===s.session.selectedNetworkId):undefined;
+  return { at: performance.now(), work:s.work,selection:s.session,workspace:s.workspace,
+    selectedSource:selected?.kind==='math'?{id:selected.id,source:selected.source.slice(0,2000)}:undefined,
+    network:network?{id:network.id,shape:[network.inputs.length,...network.layers.map(l=>l.neurons.length)],inputs:network.inputs.map(i=>({id:i.id,value:i.value})),sweepInputId:network.sweepInputId,selectedParameter:parameter?{id:parameter.id,value:parameter.value}:undefined,outputs:document.querySelector('[data-network-outputs]')?.textContent}:undefined,
+    file:{dirty:document.querySelector('[data-file-dirty]')?.getAttribute('data-file-dirty'),resources:s.resources.map(r=>({id:r.id,sha256:r.sha256,byteLength:r.byteLength}))},
+    viewport: s.document.viewport, history: s.history, versions: s.versions,
     source: s.document.expressionSource, rect: rectOf(document.querySelector('.plot-board')),
     locked: document.querySelector('.plot-lock')?.getAttribute('aria-pressed'),
     phase: (document.querySelector('.plot-panel') as HTMLElement | null)?.dataset.phase,
@@ -22,6 +28,7 @@ function state() {
     visual: visualViewport && { scale: visualViewport.scale, x: visualViewport.offsetLeft,
       y: visualViewport.offsetTop, width: visualViewport.width, height: visualViewport.height } };
 }
+function demonstration(){const s=window.__plot.store.getSnapshot();return {document:s.document,selection:s.session,workspace:s.workspace,work:s.work,resources:s.resources.map(({blob:_blob,...metadata})=>metadata)};}
 function geometry() {
   const s = window.__plot.stats();
   return { box: s.box, width: s.width, height: s.height, points: s.points,
@@ -47,7 +54,7 @@ function begin(durationMs: number) {
     limits: { durationMs, maxEvents: recordingPolicy.maxEvents, maxStates: recordingPolicy.maxStates },
     environment: { ua: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints,
       screen: { width: screen.width, height: screen.height }, window: [innerWidth, innerHeight] },
-    initial: state(), initialGeometry: geometry(), setups: [] as InputRecord[],
+    initial: state(), initialDemonstration:demonstration(), initialGeometry: geometry(), setups: [] as InputRecord[],
     events: boundedRecorder<InputRecord>(recordingPolicy.maxEvents), states: boundedRecorder<ReturnType<typeof state>>(recordingPolicy.maxStates) };
 }
 function syncButtons() {
@@ -65,7 +72,7 @@ function stop(reason: string) {
   detach(); detach = undefined;
   sealed = { ...session, events: session.events.entries, states: session.states.entries,
     dropped: { events: session.events.dropped, states: session.states.dropped },
-    final: state(), finalGeometry: geometry(), stopped: new Date().toISOString(),
+    final: state(), finalDemonstration:demonstration(), finalGeometry: geometry(), stopped: new Date().toISOString(),
     reason: reason + (incomplete ? '; active-gesture; incomplete' : '') };
   saved = false;
   contacts.clear();
@@ -89,7 +96,7 @@ async function ready() {
     const timeout = window.setTimeout(() => { observer.disconnect(); reject(new Error('Графік ще не готовий. Спробуйте почати після його появи.')); }, 10000);
     function check() {
       const s = state(), g = geometry(), v = s.viewport;
-      if (s.phase !== 'ready' || !s.rect || g.width !== Math.floor(s.rect.width) || g.height !== Math.floor(s.rect.height)) return;
+      if (!['ready','partial','domain'].includes(s.phase??'') || !s.rect || g.width !== Math.floor(s.rect.width) || g.height !== Math.floor(s.rect.height)) return;
       const box = [v.xMin, v.yMax, v.xMax, v.yMin];
       if (!g.box?.every((x: number, i: number) => Math.abs(x - box[i]) <= 1e-10 * Math.max(1, Math.abs(box[i])))) return;
       if (s.source === '(8,-4)' && g.points.length !== 1 || s.source === 'x-12' && !g.curves.length) return;
@@ -105,7 +112,7 @@ button('start').onclick = async () => {
   if (window.__plot.store.getSnapshot().history.transactionActive) { status('Спершу завершіть поточний жест.'); return; }
   const durationMs = Number(field('duration').value);
   if (!recordingPolicy.durationsMs.includes(durationMs)) return;
-  if (!window.__plot.store.getSnapshot().document.expressionSource) preset('point');
+  if (!window.__plot.store.getSnapshot().document.items.some(i=>i.kind==='math'&&(i.binding||i.source.trim()))&&!window.__plot.store.getSnapshot().document.network) preset('point');
   preparing = true; syncButtons();
   status('Готуємо графік до запису…');
   (document.getElementById('preparation') as HTMLDetailsElement).open = false;

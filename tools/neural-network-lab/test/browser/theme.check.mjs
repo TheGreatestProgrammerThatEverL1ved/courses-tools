@@ -270,7 +270,7 @@ test('E1.4: теми на production build', { timeout: 90000 }, async t => {
       const button = await colors(retry);
       check(theme, 'retry текст', button.color, button.background, 4.5);
       check(theme, 'retry контур', button.background, error.background, 3);
-      for (let index = 0; index < 6; index++) await page.keyboard.press('Tab');
+      for (let index = 0; index < 9; index++) await page.keyboard.press('Tab');
       const retryFocus = await visibleFocus(retry);
       check(theme, 'retry фокус', retryFocus.outline, error.background, 3);
       await artifact(page, `theme-${theme}-retry-focus.png`);

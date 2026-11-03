@@ -254,3 +254,9 @@ NNLAB_ARTIFACTS=/tmp/nnlab-e2.5 node --test tools/neural-network-lab/test/browse
 Обидва числа точки мають бути скінченними. Geometry guard перевіряє точну форму пари, відхиляє сторонні поля/типи й застосовує спільні wire/geometry caps; скінченні offscreen координати дозволені без clamp. Одна точка споживає одну evaluation й одну vertex зі спільного frame meter, а її координати поділяють real/document бюджети. Час підготовки й обчислення входить до frame deadline. Production limits не підвищені.
 
 Cancellation перевіряється до/після обробки кожного слота; синхронний runtime має кооперативні gates і scheduler watchdog. Сесії, усі revisions/request IDs, перевірки authoritative source/ID, latest-only publication, structured clone/freeze, cancellation, recovery й dispose використовують наявний шлях E2.5/E2.7b. [Перевірки](../../test/unit/points.test.ts), [browser Worker](../../test/browser/sampling.check.mjs) і [MathLive/renderer stale-response](../../test/browser/plot.check.mjs).
+
+## Ізольований файловий Worker P3
+
+`persistence.worker.ts` — окремий короткоживучий module Worker для import/export: JSON/migration/validation, resource SHA-256/decode та candidate CE/forward. Він не отримує поточні jobs/frames/AST caches і не підміняє interactive/fit sessions. [client.ts](../persistence/client.ts) тримає одну latest-only операцію з requestId, hard terminate на cancel/supersede/dispose/finish/error і watchdog 10 с. Late/duplicate callbacks не застосовуються. File controls не запускають export паралельно з validation.
+
+`prepared` містить повністю перевірені document/selection/workspace/work/resources; controller перевіряє власне покоління й поточний dirty перед `replaceWork`. Новий document epoch відкидає старі interactive/fit результати штатним протоколом. Candidate math errors є допустимими локальними diagnostics; structural/resource errors не змінюють live store. [Формат і guards](../../docs/FILE_FORMAT.md), [докази](../../docs/P3_RESULTS.md).

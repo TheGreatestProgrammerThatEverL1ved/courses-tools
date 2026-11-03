@@ -140,8 +140,9 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
     }
     for (let index = 0; index < 5; index++) await page.keyboard.press('Tab');
     assert.equal(await page.getByRole('combobox', { name: 'Тема', exact: true }).evaluate(element => element === document.activeElement), true);
-    await page.keyboard.press('Tab');
-    assert.equal(await page.getByRole('button',{name:'Додати вираз',exact:true}).evaluate(e=>e===document.activeElement),true);
+    for(const target of [page.getByLabel('Назва роботи',{exact:true}),page.getByRole('button',{name:'Експортувати демонстрацію',exact:true}),page.getByRole('button',{name:'Імпортувати демонстрацію',exact:true}),page.getByRole('button',{name:'Додати вираз',exact:true})]){
+      await page.keyboard.press('Tab');assert.equal(await target.evaluate(e=>e===document.activeElement),true);
+    }
     const count=await page.locator('button,input,select,math-field,summary').count();
     for(let i=0;i<count;i++){await page.keyboard.press('Tab');if(await page.locator('math-field').evaluate(e=>e===document.activeElement))break;}
     assert.equal(await page.locator('math-field').evaluate(element => element === document.activeElement), true);
@@ -317,7 +318,7 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
     const mountedMedia = await page.evaluate(() => window.__workspaceMedia);
     const mountedObservers = await page.evaluate(() => window.__observers);
     for (let cycle = 0; cycle < 3; cycle++) {
-      assert.deepEqual(await page.evaluate(() => [window.__fixture.subscriptions(), window.__observers, window.__workspaceMedia]), [5, mountedObservers, mountedMedia]);
+      assert.deepEqual(await page.evaluate(() => [window.__fixture.subscriptions(), window.__observers, window.__workspaceMedia]), [7, mountedObservers, mountedMedia]);
       const start = await beginDrag(page, separator(page, 'Функції'));
       await page.mouse.move(start.x + 30, start.y); await settle(page);
       const worker = page.workers()[0];

@@ -1,3 +1,4 @@
+import { FileControls } from '../persistence/FileControls.tsx';
 import { useEffect, useState } from 'react';
 import { startReadinessProbe } from '../workers/readiness.ts';
 import type { ProbeStatus } from '../workers/readiness.ts';
@@ -28,6 +29,7 @@ export function App({ store }: { store: DocumentStore }) {
         <PanelNavigation />
         <div className="header-controls"><span className="app-brand">Courses Tools</span><ThemeControl /></div>
       </header>
+      <FileControls store={store} />
       <ReadinessNotice />
       <Workspace store={store} />
     </div>

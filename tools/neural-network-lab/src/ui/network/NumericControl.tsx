@@ -10,7 +10,7 @@ export function NumericControl({store,parameter,label}:{store:DocumentStore;para
   const base=useRef({value:parameter.value,epoch:store.getSnapshot().versions.documentEpoch});
   const gesture=useRef<{token:object;epoch:number;frame?:number;value?:number}|null>(null);
   const suppressed=useRef(false),pointer=useRef<number|null>(null),key=useRef<string|null>(null);
-  const p=parameter;
+  const p=parameter,epoch=store.getSnapshot().versions.documentEpoch;
   function finish(commit:boolean){
     const g=gesture.current;if(!g)return;gesture.current=null;
     if(g.frame!==undefined)cancelAnimationFrame(g.frame);
@@ -25,14 +25,16 @@ export function NumericControl({store,parameter,label}:{store:DocumentStore;para
   },[store,p.id]);
   useEffect(()=>{setLimits({min:String(p.slider.min),max:String(p.slider.max),step:String(p.slider.step)});},[p.slider.min,p.slider.max,p.slider.step]);
   function begin(){
+    if(epoch!==store.getSnapshot().versions.documentEpoch)return false;
     if(gesture.current)return true;if(store.getSnapshot().history.transactionActive)return false;
     store.beginTransaction();gesture.current={token:store.getTransactionToken()!,epoch:store.getSnapshot().versions.documentEpoch};return true;
   }
   function change(value:number){
+    if(epoch!==store.getSnapshot().versions.documentEpoch)return;
     if(suppressed.current||pointer.current!==null&&!gesture.current)return;
-    const g=gesture.current;
+    const g=gesture.current;if(!g)return;
     if(g){g.value=value;if(g.frame===undefined)g.frame=requestAnimationFrame(()=>{g.frame=undefined;if(store.getTransactionToken()!==g.token)return;const next=g.value;g.value=undefined;if(next!==undefined)store.updateTransaction({type:'network-value',id:p.id,value:next});});}
-    else if(!store.getSnapshot().history.transactionActive)store.dispatch({type:'network-value',id:p.id,value});
+
   }
   function commit(){
     if(draft===null)return;

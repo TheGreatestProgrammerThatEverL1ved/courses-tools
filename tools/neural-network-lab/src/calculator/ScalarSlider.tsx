@@ -38,11 +38,11 @@ export function ScalarSlider({item,store,snapshot,result}:{item:MathItem;store:D
   function change(value:number){
     if(suppressed.current||pointer.current!==null&&!gesture.current)return;
     try{
-      const g=gesture.current;
+      const g=gesture.current;if(!g)return;
       if(g){g.pending=value;if(g.frame===undefined)g.frame=requestAnimationFrame(()=>{g.frame=undefined;if(store.getTransactionToken()!==g.token)return;const value=g.pending;g.pending=undefined;
         if(value!==undefined)try{store.updateTransaction({type:'set-item-value',id:item.id,value});}catch(e){setError((e as Error).message);end(false);}
       });}
-      else store.dispatch({type:'set-item-value',id:item.id,value});
+
       setError('');
     }catch(e){setError((e as Error).message);end(false);}
   }

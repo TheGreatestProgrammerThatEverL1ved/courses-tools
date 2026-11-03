@@ -29,7 +29,8 @@ function setup(viewport = V) {
   const win = target(), doc = Object.assign(target(), { defaultView: win, hidden: false });
   const rect = { left: 10, top: 20, width: 800, height: 600 };
   const host = Object.assign(target(), { ownerDocument: doc, getBoundingClientRect: () => rect,
-    matches: (selector: string) => selector === ':hover' && hovering });
+    matches: (selector: string) => selector === ':hover' && hovering,contains:()=>true });
+  Object.assign(doc,{elementFromPoint:()=>host});
   const store = createDocumentStore(withPrimary({ ...createEmptyDocument(), viewport }, { source: 'x' }));
   for (const key of ['beginTransaction', 'updateTransaction', 'commitTransaction', 'cancelTransaction'] as const) {
     const original = store[key];
@@ -379,4 +380,20 @@ test('g.3: layout/lifecycle interruption still rolls back; leave cleanup and ree
     const foreign = h.store.getSnapshot(); old.forEach(cb => cb()); assert.strictEqual(h.store.getSnapshot(), foreign);
     assert.equal(h.forbidden(), 0); h.store.cancelTransaction(); h.dispose();
   }
+});
+
+test('P3 integration: CSS hover loss after renderer replacement keeps physical mouse inside; queued inside wheel after actual outside motion is rejected',()=>{
+ const h=setup();h.hover(false);
+ h.win.dispatchEvent(Object.assign(new Event('pointermove'),{pointerType:'mouse',clientX:210,clientY:170}));
+ assert.equal(h.event().defaultPrevented,true);h.frame();h.tick(180);const current=h.store.getSnapshot();
+ h.win.dispatchEvent(Object.assign(new Event('pointermove'),{pointerType:'mouse',clientX:0,clientY:0}));
+ assert.equal(h.event().defaultPrevented,false);assert.equal(h.store.getSnapshot(),current);h.dispose();assert.equal(h.win.listenerCount('pointermove'),0);
+});
+
+
+test('P3 physical mouseleave updates current coordinates before a synchronously queued old wheel',()=>{
+ const h=setup();h.win.dispatchEvent(Object.assign(new Event('pointermove'),{pointerType:'mouse',clientX:210,clientY:170}));
+ h.event();h.host.dispatchEvent(Object.assign(new Event('mouseleave'),{clientX:0,clientY:170,relatedTarget:h.outside}));
+ const committed=h.store.getSnapshot();assert.equal(committed.history.transactionActive,false);
+ assert.equal(h.event().defaultPrevented,false);assert.equal(h.store.getSnapshot(),committed);h.dispose();assert.equal(h.win.listenerCount('pointerout'),0);
 });

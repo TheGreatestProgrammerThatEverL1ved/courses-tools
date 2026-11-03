@@ -28,6 +28,12 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
   lock: ViewportLock, gestures: ViewportGestureCoordinator, clock = browserClock) {
   const doc = host.ownerDocument, win = doc.defaultView!;
   let burst: Burst | undefined, tail: Tail | undefined, disposed = false;
+  let mousePosition: {x:number;y:number}|undefined;
+  // Replacing an accepted SVG point can clear CSS :hover without a physical
+  // mouse leave. Remember actual mouse motion, then re-hit-test its CURRENT
+  // position; an old queued wheel must still fail after the pointer leaves.
+  const rememberMouse=(event:PointerEvent)=>{if(!disposed&&event.pointerType==='mouse'&&Number.isFinite(event.clientX)&&Number.isFinite(event.clientY))mousePosition={x:event.clientX,y:event.clientY};};
+  const forgetMouse=()=>{mousePosition=undefined;};
   let timer: number | null = null, timerGeneration = 0;
   function clearTimer() {
     if (timer !== null) clock.clearTimeout(timer);
@@ -82,7 +88,8 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
     // A queued wheel can still target this host with old inside coordinates
     // after mouseleave committed its burst. Current hover, not that delivery,
     // determines whether the pointer still belongs to the plane.
-    const outside = !host.matches(':hover') || event.clientX < rect.left || event.clientX > rect.left + rect.width
+    const actualInside=mousePosition?mousePosition.x>=rect.left&&mousePosition.x<=rect.left+rect.width&&mousePosition.y>=rect.top&&mousePosition.y<=rect.top+rect.height&&host.contains(doc.elementFromPoint(mousePosition.x,mousePosition.y)):host.matches(':hover');
+    const outside = !actualInside || event.clientX < rect.left || event.clientX > rect.left + rect.width
       || event.clientY < rect.top || event.clientY > rect.top + rect.height;
     const excluded = event.composedPath().some(node =>
       typeof (node as Element)?.matches === 'function'
@@ -120,11 +127,13 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
           if (owned(b) && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stop(); }
         }
         function hidden() { if (doc.hidden) stop(); }
-        function leave() {
+        function leave(event:MouseEvent) {
+          if(!owned(b))return;
+          mousePosition=Number.isFinite(event.clientX)&&Number.isFinite(event.clientY)?{x:event.clientX,y:event.clientY}:undefined;
           // The next native wheel can target an unrelated element. Finish
           // before its scroll changes the rect; finish still rejects a rect
           // already changed by resize/layout and keeps all ownership guards.
-          if (owned(b)) finish(b);
+          finish(b);
         }
         function detach() {
           if (burst !== b) return;
@@ -157,12 +166,16 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
     } catch (error) { fail(event.ctrlKey, now, error); }
   }
   host.addEventListener('wheel', wheel, { passive: false });
+  win.addEventListener('pointermove',rememberMouse,{capture:true,passive:true});
+  win.addEventListener('pointerout',rememberMouse,{capture:true,passive:true});
+  win.addEventListener('blur',forgetMouse);
   return {
     cancel,
     dispose() {
       if (disposed) return;
       disposed = true; cancel(); tail = undefined; clearTimer();
       host.removeEventListener('wheel', wheel);
+      win.removeEventListener('pointermove',rememberMouse,true);win.removeEventListener('pointerout',rememberMouse,true);win.removeEventListener('blur',forgetMouse);mousePosition=undefined;
     },
   };
 }

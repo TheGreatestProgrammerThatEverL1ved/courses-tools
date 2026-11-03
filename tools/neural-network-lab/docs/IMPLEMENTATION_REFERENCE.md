@@ -284,6 +284,8 @@ g.1, g.2, g.3, h.1, h.2 та i історично виконувалися як 
 | E4.5 | Погоджене O-03: живі формули через модель та дія «Створити незалежну копію». | E4.1; O-03 погоджено 03.11.2026 | `src/network/bindings.ts`, commands | LINK-04, D-02, O-03 | Копія розгортає залежності й фіксовані входи зрізу, не має живих bindings; зміна чи видалення моделі її не змінює. Довільне formula→network не реалізовується. |
 ## E5 — переносна демонстрація
 
+Реалізовано в package/P3 для наявних E1–E4 типів; [формат v1](FILE_FORMAT.md), [перевірки та межі](P3_RESULTS.md). Review користувача та фізичний C1 окремі від автоматизованого завершення.
+
 Читання: §S, STATE-01–04/QUALITY-02; потрібні R5 та схема поточного document. Один файл без акаунта не залежить від O-01. Кожний новий тип E6–E9 отримує serializer/validator/round-trip **у своїй задачі до появи в UI**; загальний schema-файл не означає готових усіх типів.
 
 | ID | Результат і межі складової пакета | Залежності | Основні файли / модулі | Вимоги | Приймання та потрібні перевірки |
@@ -291,9 +293,9 @@ g.1, g.2, g.3, h.1, h.2 та i історично виконувалися як 
 | E5.1 | Версійована схема й serializer наявних типів E1–E4. | E4.4, E4.5, E3.6 | `src/persistence/{schema,serialize}.ts`, fixtures | STATE-01/03, U-09 | Source/order/styles/network/bindings/slice/selection/workspace і фактична випадковість збережені; кешів/задач немає; canonical round-trip. |
 | E5.2 | Validator кандидата: shape, ID/references, capabilities та isolated runtime. | E5.1 | `src/persistence/validate.ts`, persistence Worker | STATE-04, QUALITY-02, A-13 | Corrupt/unknown/nonfinite/missing weight/extra edge/reference відхилені; explicit missing-source й invalid source draft розрізняються; негативні fixtures, поточний стан незмінний. |
 | E5.3 | Ресурсне сховище Blob: bytes/hash/MIME/limits, decode/close, object URL lifecycle. | E5.1 | `src/resources/`, persistence Worker | STATE-01/03/04, PERF-01/02 | PNG fixture з власними bytes; hash/decode errors, pixel budget, release URL; unit/browser і цільовий замір копій/пам'яті R5 без повтору всього E0. |
-| E5.4 | Названий переносний export одним `.nnlab.json`. | E5.2, E5.3 | `src/persistence/export.ts`, export control | STATE-02/03, U-09, D-16 | Browser download включає всі bytes, missing resource дає помилку; без server save/account; перевірка downloaded file. |
-| E5.5 | Атомарний import UI з dirty-dialog, cancel і новим epoch. | E5.4 | `src/persistence/import.ts`, import dialog | STATE-02/04, A-10/13 | Save/replace/cancel, зміна документа під час validation, жодної часткової заміни; clean profile export→import→edit→export, пауза playback. Інший комп'ютер — E11.2. |
-| E5.6 | Політика та механізм послідовних міграцій schema/semantics. | E5.5 | `src/persistence/migrations/`, format docs, fixtures | STATE-03/04, A-13 | v1 читається, unknown future відхиляється; migration на копії з повторною validation. До існування старого релізу — явно синтетичний fixture, без вигаданої сумісності. |
+| E5.4 | Названий переносний export одним `.nnlab.json`. | E5.2, E5.3 | `src/persistence/{serialize,controller,FileControls}.ts(x)` | STATE-02/03, U-09, D-16 | Browser download включає всі bytes, missing resource дає помилку; без server save/account; перевірка downloaded file. |
+| E5.5 | Атомарний import UI з dirty-dialog, cancel і новим epoch. | E5.4 | `src/persistence/{client,controller,FileControls}.ts(x)`, `store.replaceWork` | STATE-02/04, A-10/13 | Save/replace/cancel, зміна документа під час validation, жодної часткової заміни; clean profile export→import→edit→export, пауза playback. Інший комп'ютер — E11.2. |
+| E5.6 | Політика та механізм послідовних міграцій schema/semantics. | E5.5 | `src/persistence/migrate.ts`, [формат v1](FILE_FORMAT.md), fixtures | STATE-03/04, A-13 | v1 читається, unknown future відхиляється; migration на копії з повторною validation. До існування старого релізу — явно синтетичний fixture, без вигаданої сумісності. |
 ## E6 — розширена площина й дані
 
 Читання: §A/§W (семплювання й похибки), §S (новий тип), D-04–09 за рядком; R2 лише для renderer/log/polar. Для E6.11–E6.13 — D-08 і відповідні записи catalog.mjs. Загальна залежність кожного рядка — E5.6 для переносності; інші залежності наведено явно.

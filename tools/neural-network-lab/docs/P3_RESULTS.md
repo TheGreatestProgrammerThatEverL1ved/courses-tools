@@ -1,0 +1,73 @@
+# Результати package/P3
+
+E5.1–E5.6 реалізовано в окремому worktree `courses-tools-p3`, гілка `feat/neural-network-lab-p3`, від reviewed бази **`c3e30d8f635277837d8d873d5ee3ab4e7d3fc8ff`**. Функціональні P3 перевірки пройшли; **останній повний browser gate не green через native Chrome renderer crash**. Це суттєва межа передачі на review, а не прихований pass. [Комплексний C1](C1_ACCEPTANCE.md) підготовлено до запуску після review; фізичний сеанс у цьому goal не запитувався.
+
+Основний worktree `plan/neural-network-lab` на `7240cf46480ad9c0de25441324150c4fd9141df5`, користувацький JSON, reviewer ZIP та reviewed worktree P2 не змінювалися. [Адресний аналіз reviewer P1 архіву](P1_RESULTS.md#reviewer-gate-e3ed1fe) завершено одноразово; невідома причина його timeout-ів лишається невідомою.
+## Реалізований контракт
+
+- [Продуктовий формат v1](FILE_FORMAT.md) переносить наявний E1–E4 document: items/order/folders/notes, sources і математичні чернетки, styles/labels/visibility, slider settings, viewport, network IDs/параметри/активації/inputs/slice, явні live/missing bindings, selection/workspace, назву/documentId і PNG bytes/hash. Прийняті RandomSettings стали canonical document; незавершені UI-поля окремі. Restore зберігає actual weights/biases без нового draw. Frames/jobs/cache/URLs/history/theme у файл не потрапляють.
+- Strict structure/ID/reference/version/capability validation, SHA-256/decode та candidate CE/forward виконуються короткоживучим persistence Worker. Структурна помилка відрізняється від локальної math diagnostic. Послідовний чистий migration engine перевірено синтетичними 1→2→3 fixtures; production має лише першу v1, без вигаданої історичної сумісності.
+- Справжній named browser download/file picker і dirty-dialog export/replace/cancel. Export захоплює одну coherent snapshot і не підтверджує replace; пізніші правки залишаються dirty. Savepoint keyed by store переживає remount UI та містить primitive identity stamps через WeakMap, не утримуючи старі resource bytes.
+- `store.replaceWork` перевіряє весь кандидат до однієї публікації document/resources/workspace/selection/work metadata, збільшує epoch, припиняє transaction і очищує history. Request IDs/generation відкидають late/duplicate/cancel/dispose callbacks. Старі interactive/fit jobs використовують штатний epoch fence.
+- Новий epoch перемонтовує editors/parameter controls з унікальними keys. Native MathLive має новий initial baseline; local numeric drafts очищуються. Epoch guards охоплюють source saves, selection, multi-paste та Ctrl+Enter; range updates вимагають owned pointer/keyboard transaction. Resource URLs/decoded handles мають окремий lifecycle.
+## Середовище й перевірки
+
+Node **24.22.2**, Chrome **156.0.8078.79** (`/opt/google/chrome/chrome`), Linux Mint **22.1 Xia**, kernel **7.0.0-42-generic**, x86_64; AMD Ryzen 9 **3900X**, 12 cores / **24 logical CPUs**, RAM **67 357 429 760 bytes**, `availableParallelism=24`. Штатний runner допускав **23** одночасні test-file processes; для завершальних прогонів явно задано **4**, підтверджено PID/PPID. Це авторський стенд, не погоджений навчальний пристрій O-04.
+
+Команди з кореня worktree, Node24 у PATH:
+
+```sh
+export PATH=/home/olexandr/.nvm/versions/node/v24.22.2/bin:$PATH
+npm ci
+npm test
+npm run build
+npm run test:browser -w @courses-tools/neural-network-lab
+npm run test:manual -w @courses-tools/neural-network-lab
+cd tools/neural-network-lab
+node --test --test-concurrency=4 test/browser/*.check.mjs
+```
+
+| Перевірка | Фактичний результат / межа |
+| --- | --- |
+| `npm ci` | Pinned залежності встановлено; нових dependencies немає |
+| `npm test` | **4 server + 487 unit/integration**, pass; останні UI fences перевірено browser gate, останній leave ownership guard — додатково wheel subset **22/22** |
+| P3 unit/client | 9/9: independent v1 fixture, canonical roundtrip, invalid drafts/missing bindings, schema/network/slider negatives, resource errors/cancel/close, synthetic migrations, latest-only/late/dispose/watchdog, dirty/remount, atomic epoch/history/gesture. Посилений atomic assertion перевіряє рівно одну coherent publication всіх імпортованих полів; persistence subset 7/7 |
+| `npm run build` після фінальних source guards | Pass: три typecheck-конфігурації й production build. Чинні JSXGraph direct-eval/chunk-size warnings збережено |
+| P3 browser | **7 leaf + parent = 8/8** у фінальному gate: mixed download→clean context→import→independent structure/numbers/styles/IDs→edit→second roundtrip; dirty/cancel/unknown JSON; PNG; accepted random settings/actual parameters; held validation/edit/cancel/stale/gesture; production bundle; same-ID native undo/drafts/old editor actions |
+| Незалежні числові UI oracles | Teaching output при x=2: 0.9866142981514305, після x=4: 0.006692545022057739; calculator point (2,4), після edit/export/import — (3,9). IDs/styles/network/workspace/selection звірено з підготовленою snapshot |
+| Visual QA | Переглянуто light desktop і dark 390×844 після roundtrip; немає horizontal page overflow чи дубля пульта після epoch. Контраст/focus/keyboard/browser regressions лишаються у повному наборі |
+| C1 recorder | `test:manual` **3/3**, 12.413 с після фінальних guards; bounded retention/server/save recovery/timer |
+
+Чистий browser context на тому самому ПК — **не інший фізичний комп'ютер**, E11.2 цим не закрито. Незмінені числові докази reviewed P2 використовуються в їхньому обсязі; весь E0/R5 повторно не запускався. Assertions, timeouts, sampling/wire/source budgets і production preview B не послаблено.
+## Повні browser gates та виправлення
+
+| Прогін | Паралельність | Результат | Первинні симптоми й межі |
+| --- | --- | --- | --- |
+| №1 | штатна | 258 pass / 9 fail / 0 cancelled; 267 results, 115.318 с | 2 subscription fixtures, 2 tab-order fixtures, 1 delayed-worker callback count; 4 parent summaries. Fixtures узгоджено з новими file owners/controls, teardown/focus assertions збережено |
+| №2 | штатна | 259 pass / 9 fail / 0 cancelled; 268 results, 115.723 с | 4 keyboard-fixture startup waits без доведеної причини; P3 assertion читав non-enumerable legacy view після structured clone; touch/wheel guard помилково покладався лише на CSS hover. Три parent summaries |
+| №3 | штатна; паралельно окремі build/recorder | 243 pass / 25 fail / 1 cancelled; 269 results, 177.489 с | 90-секундний parent g і target-closed каскад; pong/readiness timeout, sampling budget-exhausted, watchdog, pending/focus/geometry assertions. Єдина причина всіх відмов не встановлена. P3 8/8 |
+| №4 | 4, без інших checks | 267 pass / 2 fail / 0 cancelled; 203.157 с | Одна первинна native-undo baseline regression та parent |
+| №5 | 4, після undo fix | **269/269**, 203.352 с | Повний green до останнього посилення old-editor multi-paste/Ctrl+Enter epoch fences; fit/math/navigation/resource код між №5 та №6 не змінювався |
+| №6, останній | 4, після фінальних editor fences | **267 pass / 2 fail / 0 cancelled**, 269 results, 199.042 с | `Target crashed` у g duplicate/cancel/retry/dispose/remount, `curve-fit-session.check.mjs:187`; друга відмова — parent. Усі P3 та решта сценаріїв pass. Цей gate **failed**, не замінений №5 |
+
+Виправлені конкретні інтеграційні дефекти:
+
+- Стабільні слоти dirty/status файлової панелі запобігають зсуву площини під час gesture. Physical mouse coordinates + current hit-test враховують втрату CSS hover після заміни SVG; pointerout/mouseleave оновлюють координати до синхронно queued wheel. Окремий unit-контрприклад і реальні outside/touch сценарії пройшли; 180 ms і B незмінні.
+- Same-ID import знайшов дубль keys сусідніх NetworkControls/ParameterInspector, який залишав старий пульт із draft `1e-`; keys унікальні, regression вимагає рівно один пульт і нові drafts/history.
+- `resetUndo()` у pinned MathLive 0.110.0 очищав stack без initial baseline: перший paste ставав нескасовуваним. Зайвий виклик прибрано; новий editor отримує baseline штатним `value` setter. Перевірено відсутність old undo/redo, undo першого paste та old input/multi-paste/Ctrl+Enter на межі epoch→React commit.
+
+Дві діагностичні fixture-помилки не називаються продуктовими дефектами: click по unfocused MathLive не створив edit; mouse click «Замінити» під час held range capture взагалі не збільшував epoch. Останній сценарій тепер використовує реальну keyboard confirmation, вимагає epoch increment і перевіряє old pointer tail, збережений input=2 та порожню history. Первинне 6.3 не було доказом stale запису в уже імпортований документ. Вузькі pass не видаються за успішний повний gate.
+
+Для №6 systemd зафіксував **Chrome renderer SIGSEGV**, PID **179387**, 03.11.2026 **17:08:21 UTC**; native stack має `chrome+0x350a6e8`, точна причина не встановлена. Build ID **1499b1a70ea5cd542ef34bd30fd1fd9a40173c3a**. Це окремий native failure; однаковий Build ID з історичним browser не доводить однакової причини. Новий mathematical/data-loss/lifecycle дефект P3 цим не доведено, але стабільний full gate для фінального стану не заявляється. Повторів до pass після цього crash немає.
+
+Логи невдалих повних gates, №5 green, checksum manifest і native evidence збережено **поза Git** у `/home/olexandr/.local/share/courses-tools/nnlab-p3-failures-20261103/`. Підкаталог `native-crash-179387` містить coredump info, compressed core **22 333 432 bytes**, SHA-256 **abd49effaaca56311422f30ada8e3e526e583adf828019d5c44ec41d695ab797**, compressed Chrome ELF та worktree patch від reviewed бази. Source snapshots перших чотирьох прогонів не захоплювалися; вони не оголошуються самодостатніми checkout. Raw logs/core/ZIP у коміти не входять.
+## Ресурсний замір і lifecycle
+
+Власний fixture — PNG 2×2, **75 bytes**. Реальний Worker також виконав один bounded decode→export→import для deterministic noisy PNG 768×768: **2 030 257 raw bytes**, **2 712 625 bytes** переносного файла, **1197.7 ms**, SHA-256 **4e9f61d0e4be76d04579a0d12eea0aeeaa783250ae0b47a12448b8c8017c880f**. Створено/закрито **3/3 ImageBitmap**; imported hash/bytes точні. URL lease став недоступним після epoch; harness cleanup підтвердив browser disconnected, обидва servers closed, errors=[].
+
+Логічний шлях включає base64 record/structured clone, decoded Uint8Array/Blob, JSON/export Blob та imported Blob; це **не zero-copy** і не точний облік усіх native allocations. Sum RSS Chrome descendants цього P3 test з 50 ms sampling: before **1 733 623 808**, observed max **1 903 345 664**, after **1 794 875 392 bytes**. Shared pages враховані у кожному процесі; це не гарантований peak, не окремий Worker/main/decoder heap і не доказ відсутності всіх memory leaks. Explicit handles/URLs/Workers мають окремі cleanup assertions. Near-limit/20-cycle/навчальний пристрій належать E11.7/O-04, не закриті цим заміром.
+## C1 і передача
+
+`NNLAB_PHYSICAL_PORT=0 npm run manual -w @courses-tools/neural-network-lab` реально зібрав і запустив harness. Останній smoke використав власний тимчасовий каталог reports і адресу `http://127.0.0.1:37307`: підготовлена **до Start** мережа не замінилася службовою точкою; start→input edit→stop→download містив comprehensive-v1, initial/final demonstration, final input=2 та не містив token. Це automation, **не physical evidence**. Власний сервер штатно зупинено, порт звільнено; користувацький каталог записів не змінювався. [C1_ACCEPTANCE](C1_ACCEPTANCE.md) дає одну вільну сцену/один report на середовище: mouse/trackpad разом, touchscreen окремо, без повтору успішних старих записів.
+
+Production B, E2.9i/E2.9, G1/G2 no-go, PERF/O-04 та інші непокриті вимоги зберігають статус. Cloud, локальна бібліотека, image placement E8.1, training/backpropagation, P4+ не реалізовані. Native crash/full-gate limitation відкрита й не записується як дрібний deferred refinement. Перед commit перевірено staged diff, **725** локальних Markdown links/anchors без помилок і `git diff --check`; SHA та push status наведено у фінальній передачі без самопосилального commit. Після push — review користувача, без автоматичного P4, merge чи deployment.

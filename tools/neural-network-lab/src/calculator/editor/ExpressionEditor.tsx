@@ -45,6 +45,7 @@ export function ExpressionEditor({ store, source, itemId='editor-expression', in
     };
     field.inlineShortcutTimeout = 0;
     field.value = source;
+    const epoch=store.getSnapshot().versions.documentEpoch;
     let mounted = true;
     keyboardDismissed.current = false;
     const keyboard = window.mathVirtualKeyboard;
@@ -128,7 +129,7 @@ export function ExpressionEditor({ store, source, itemId='editor-expression', in
       }, 75);
     };
     const save = () => {
-      if (!mounted) return false;
+      if (!mounted||store.getSnapshot().versions.documentEpoch!==epoch) return false;
       try { store.setItemSource(itemId,field.value); return true; }
       catch (error) {
         setMessage((error as Error).message);
@@ -137,7 +138,7 @@ export function ExpressionEditor({ store, source, itemId='editor-expression', in
         return false;
       }
     };
-    const onSelect=()=>store.selectItem(itemId);
+    const onSelect=()=>{if(mounted&&store.getSnapshot().versions.documentEpoch===epoch)store.selectItem(itemId);};
     field.addEventListener('focus',onSelect);
     const onInput = () => {
       if(save())setMessage('');
@@ -145,6 +146,7 @@ export function ExpressionEditor({ store, source, itemId='editor-expression', in
     const onUndoState = () => queueMicrotask(save);
     const onPaste = (event: ClipboardEvent) => {
       event.preventDefault();
+      if(!mounted||store.getSnapshot().versions.documentEpoch!==epoch)return;
       const prepared = prepareDocumentPaste(event.clipboardData?.getData('text/plain') ?? '');
       if (!prepared.ok) { setMessage(prepared.message); return; }
       if(prepared.sources.length>1){if(!pasteMany){setMessage('Список не підключений. Вставлення скасовано.');return;}try{pasteMany(prepared.sources);setMessage('');}catch(error){setMessage((error as Error).message);}return;}
@@ -152,6 +154,7 @@ export function ExpressionEditor({ store, source, itemId='editor-expression', in
       if(save())setMessage('');
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if(!mounted||store.getSnapshot().versions.documentEpoch!==epoch){event.preventDefault();return;}
       if(event.ctrlKey&&event.key==='Enter'&&addRow){event.preventDefault();event.stopImmediatePropagation();save();addRow();return;}
       if (event.key === 'Tab') {
         event.preventDefault(); event.stopImmediatePropagation();

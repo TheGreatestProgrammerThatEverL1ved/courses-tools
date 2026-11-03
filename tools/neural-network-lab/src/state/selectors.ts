@@ -1,3 +1,4 @@
+import { mathItems } from './items.ts';
 import type { EntityId } from './document.ts';
 import type { StoreSnapshot } from './store.ts';
 
@@ -12,3 +13,5 @@ export const selectCanUndo = (snapshot: StoreSnapshot) =>
   !snapshot.history.transactionActive && snapshot.history.undoDepth > 0;
 export const selectCanRedo = (snapshot: StoreSnapshot) =>
   !snapshot.history.transactionActive && snapshot.history.redoDepth > 0;
+
+export const selectMathItem=(snapshot:StoreSnapshot)=>mathItems(snapshot.document).find(i=>i.id===snapshot.session.selectedItemId);

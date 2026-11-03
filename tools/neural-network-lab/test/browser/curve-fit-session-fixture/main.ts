@@ -28,8 +28,7 @@ const api = {
     const delivery = { hold };
     trace('g-create', { source, viewport, hold });
     session?.dispose(); observer?.disconnect(); plane.style.width = '800px';
-    store = createDocumentStore({ ...createEmptyDocument(), expressionSource: source, viewport,
-      entities: [createNumericEntity({ kind: 'parameter', label: 'a', value: 1 }), createNumericEntity({ kind: 'input', label: 'b', value: 2 })] });
+    store = createDocumentStore({ ...createEmptyDocument(), viewport, entities: [createNumericEntity({ kind: 'parameter', label: 'a', value: 1 }), createNumericEntity({ kind: 'input', label: 'b', value: 2 })], items: (createEmptyDocument()).items.map((item, index) => index===0 ? {...item, source: source} : item) });
     scheduler = createComputationScheduler();
     session = createPlotSession(store, scheduler, d => {
       displays.push(d); trace('g-display', { phase: d.phase, message: d.message, viewport: d.viewport });

@@ -1,3 +1,4 @@
+import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDocumentStore, createEmptyDocument, createNumericEntity } from '../../src/state/index.ts';
@@ -18,7 +19,7 @@ test('E2.8b: стиль копіюється/freeze; небезпечні й н�
     const before = store.getSnapshot();
     assert.throws(() => store.dispatch({ type: 'set-curve-style', style: style as CurveStyle }));
     assert.strictEqual(store.getSnapshot(), before);
-    assert.throws(() => store.replaceDocument({ ...before.document, curveStyle: style as CurveStyle }));
+    assert.throws(() => store.replaceDocument(withPrimary({ ...before.document }, { curveStyle: style as CurveStyle })));
     assert.strictEqual(store.getSnapshot(), before);
   }
   assert.equal(notifications, 0);

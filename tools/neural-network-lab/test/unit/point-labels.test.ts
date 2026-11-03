@@ -1,3 +1,4 @@
+import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDocumentStore, createEmptyDocument, createNumericEntity } from '../../src/state/index.ts';
@@ -13,7 +14,7 @@ test('E2.8e: atomic label validation/create/replace, literal Unicode, copy/freez
     { text: 'x', visible: true, html: true }, { text: 'x'.repeat(POINT_LABEL_MAX_LENGTH + 1), visible: false }];
   for (const label of invalid) {
     const before = store.getSnapshot();
-    const document = { ...before.document, pointLabel: label as PointLabel };
+    const document = withPrimary({ ...before.document }, { pointLabel: label as PointLabel });
     assert.throws(() => store.dispatch({ type: 'set-point-label', label: label as PointLabel }));
     assert.throws(() => store.replaceDocument(document)); assert.throws(() => createDocumentStore(document));
     assert.strictEqual(store.getSnapshot(), before);
@@ -42,11 +43,11 @@ test('E2.8e: atomic label validation/create/replace, literal Unicode, copy/freez
 
 test('E2.8e: shared history, source/styles/visibility independence, drafts та numeric transactions', () => {
   const entity = createNumericEntity({ kind: 'parameter', label: 'w', value: 2 });
-  const store = createDocumentStore({ ...createEmptyDocument(), entities: [entity], expressionSource: '(2,4)' });
+  const store = createDocumentStore(withPrimary({ ...createEmptyDocument(), entities: [entity] }, { source: '(2,4)' }));
   store.select(entity.id); store.setNumericDraft(entity.id, '3.');
   const before = store.getSnapshot(), label = { text: 'A', visible: true };
   store.dispatch({ type: 'set-point-label', label });
-  assert.deepEqual(store.getSnapshot().document, { ...before.document, pointLabel: label });
+  assert.deepEqual(store.getSnapshot().document, withPrimary({ ...before.document }, { pointLabel: label }));
   assert.strictEqual(store.getSnapshot().versions, before.versions);
   assert.deepEqual(store.getSnapshot().session, before.session);
   store.dispatch({ type: 'set-expression-visible', visible: false });
@@ -69,9 +70,9 @@ test('E2.8e: shared history, source/styles/visibility independence, drafts та 
   assert.deepEqual(store.getSnapshot().document.pointLabel, label);
   assert.equal(store.getSnapshot().document.expressionSource, '(4,6)');
   store.beginTransaction(); const snapshot = store.getSnapshot();
-  assert.throws(() => store.replaceDocument({ ...snapshot.document, pointLabel: { text: 'X', visible: null as unknown as boolean } }));
+  assert.throws(() => store.replaceDocument(withPrimary({ ...snapshot.document }, { pointLabel: { text: 'X', visible: null as unknown as boolean } })));
   assert.strictEqual(store.getSnapshot(), snapshot);
-  store.replaceDocument({ ...createEmptyDocument(), pointLabel: { text: 'Новий', visible: false } });
+  store.replaceDocument(withPrimary({ ...createEmptyDocument() }, { pointLabel: { text: 'Новий', visible: false } }));
   assert.equal(store.getSnapshot().versions.documentEpoch, 1);
   assert.equal(store.getSnapshot().history.undoDepth, 0); assert.equal(store.getSnapshot().history.transactionActive, false);
 });

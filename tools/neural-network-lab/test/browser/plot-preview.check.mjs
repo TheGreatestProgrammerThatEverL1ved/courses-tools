@@ -51,11 +51,7 @@ test('E2.7c preview: held real Worker, painted viewport frames and accepted swap
     await page.getByRole('combobox', { name:'Тема',exact:true }).selectOption(theme);
     await page.evaluate(({ kind, narrow }) => {
       const s = window.__plot.store;
-      s.replaceDocument({ ...s.getSnapshot().document, expressionSource: kind === 'point' ? '(2,4)' : 'x',
-        viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 },
-        pointLabel: { text: 'Preview P', visible: true }, curveLabel: { text: 'Preview C', visible: true },
-        pointStyle: { ...s.getSnapshot().document.pointStyle, color: '#d81b60' },
-        curveStyle: { ...s.getSnapshot().document.curveStyle, color: '#d81b60', width: 4 } });
+      s.replaceDocument({ ...s.getSnapshot().document, viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, items: (s.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: kind === 'point' ? '(2,4)' : 'x', pointLabel: { text: 'Preview P', visible: true }, curveLabel: { text: 'Preview C', visible: true }, pointStyle: { ...s.getSnapshot().document.items.find(i => i.kind === 'math').pointStyle, color: '#d81b60' }, curveStyle: { ...s.getSnapshot().document.items.find(i => i.kind === 'math').curveStyle, color: '#d81b60', width: 4 }} : item) });
     }, { kind, narrow });
     await currentPlot(page, kind, 'preview baseline');
     await page.locator('.plot-board').scrollIntoViewIfNeeded();
@@ -164,8 +160,7 @@ test('E2.7c preview: held real Worker, painted viewport frames and accepted swap
     const page = await open(t, undefined, true);
     await page.evaluate(() => {
       const store = window.__plot.store;
-      store.replaceDocument({ ...store.getSnapshot().document, expressionSource: '(2,4)',
-        viewport: { xMin:-10,xMax:10,yMin:-10,yMax:10 }, pointLabel: { text:'Fence P',visible:true } });
+      store.replaceDocument({ ...store.getSnapshot().document, viewport: { xMin:-10,xMax:10,yMin:-10,yMax:10 }, items: (store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: '(2,4)', pointLabel: { text:'Fence P',visible:true }} : item) });
     });
     await currentPlot(page, 'point', 'hard fence origin');
     await page.evaluate(() => {
@@ -212,8 +207,7 @@ test('E2.7c hint input: visibility keeps live pan; notice wheel and touch retain
     const page=await open(t,undefined,true); await page.setViewportSize({width:390,height:844});
     await page.evaluate(()=>{
       const store=window.__plot.store;
-      store.replaceDocument({...store.getSnapshot().document,expressionSource:'(2,4)',
-        viewport:{xMin:-10,xMax:10,yMin:-10,yMax:10},pointLabel:{text:'Native P',visible:true}});
+      store.replaceDocument({ ...store.getSnapshot().document, viewport:{xMin:-10,xMax:10,yMin:-10,yMax:10}, items: (store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: '(2,4)', pointLabel: {text:'Native P',visible:true}} : item) });
     });
     await currentPlot(page,'point','hint native baseline');
     await page.locator('.plot-wheel-hint').scrollIntoViewIfNeeded();

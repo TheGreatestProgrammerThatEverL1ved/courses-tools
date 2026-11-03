@@ -79,9 +79,7 @@ function preset(kind: string) {
   const store = window.__plot.store, s = store.getSnapshot();
   if (s.history.transactionActive || contacts.size) { status('Завершіть поточний жест перед зміною прикладу.'); return; }
   const before = state();
-  store.replaceDocument({ ...s.document, expressionSource: kind === 'point' ? '(8,-4)' : 'x-12',
-    viewport: { xMin: 2, xMax: 14, yMin: -12, yMax: 4 },
-    pointLabel: { text: 'Фізична точка', visible: true }, curveLabel: { text: 'Фізична крива', visible: true } });
+  store.replaceDocument({ ...s.document, viewport: { xMin: 2, xMax: 14, yMin: -12, yMax: 4 }, items: (s.document).items.map((item, index) => index===0 ? {...item, source: kind === 'point' ? '(8,-4)' : 'x-12', pointLabel: { text: 'Фізична точка', visible: true }, curveLabel: { text: 'Фізична крива', visible: true }} : item) });
   if (detach) session!.setups.push({ kind, at: performance.now(), before, after: state() });
   status('Приклад змінено; дочекайтеся графіка й продовжуйте той самий сеанс.');
 }

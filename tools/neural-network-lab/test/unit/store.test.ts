@@ -1,3 +1,4 @@
+import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -41,7 +42,7 @@ test('source одного виразу переживає числові undo/re
   const before = store.getSnapshot();
   assert.throws(() => store.setExpressionSource(42 as unknown as string));
   assert.equal(store.getSnapshot(), before);
-  store.replaceDocument({ ...before.document, expressionSource: '\\frac{1}{2}' });
+  store.replaceDocument(withPrimary({ ...before.document }, { source: '\\frac{1}{2}' }));
   assert.equal(store.getSnapshot().document.expressionSource, '\\frac{1}{2}');
   store.beginTransaction();
   store.setExpressionSource('x_1');
@@ -55,7 +56,7 @@ test('source одного виразу переживає числові undo/re
 
 test('snapshots незмінні; зовнішні посилання не змінюють документ, команди чи session', () => {
   const { document, weight } = fixture();
-  const source = { ...document, entities: document.entities.map(entity => ({ ...entity })), viewport: { ...document.viewport }, expressionSource: '' };
+  const source = { ...withPrimary(document, { source: '' }), entities: document.entities.map(entity => ({ ...entity })), viewport: { ...document.viewport } };
   const store = createDocumentStore(source);
   const initial = store.getSnapshot();
   const expected = structuredClone(initial);
@@ -401,7 +402,7 @@ test('заміна документа атомарна, створює нови�
   assert.equal(events.length, 1);
   assert.deepEqual(revisions(store), [1, 0, 0, 0]);
   assert.deepEqual(store.getSnapshot().history, { undoDepth: 0, redoDepth: 0, transactionActive: false });
-  assert.deepEqual(store.getSnapshot().session, { selectedEntityId: null, numericDraft: null });
+  assert.deepEqual(store.getSnapshot().session, { selectedEntityId: null, selectedItemId: 'editor-expression', numericDraft: null });
   assert.equal(store.undo(), false);
   assert.equal(store.redo(), false);
   replacement.entities[0].value = -999;

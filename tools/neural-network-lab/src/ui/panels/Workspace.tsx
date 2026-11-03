@@ -4,7 +4,8 @@ import type { DocumentStore } from '../../state/index.ts';
 import { projectLayout } from './layout.ts';
 import { Splitter } from './Splitter.tsx';
 import { Inspector } from '../Inspector.tsx';
-import { ExpressionEditor } from '../../calculator/editor/ExpressionEditor.tsx';
+import { CalculatorList } from '../../calculator/CalculatorList.tsx';
+import type { PlotDisplay } from '../../plot/session.ts';
 import { ActivationHelp } from '../../calculator/ActivationHelp.tsx';
 import { PlotPanel } from '../../plot/PlotPanel.tsx';
 import { PointStyleControls } from '../../calculator/PointStyleControls.tsx';
@@ -22,7 +23,8 @@ function Panel({ id, title, children, panelRef }: {
 
 export function Workspace({ store }: { store: DocumentStore }) {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  const { workspace: layout, document } = snapshot;
+  const { workspace: layout } = snapshot;
+  const [calculation,setCalculation]=useState<PlotDisplay>();
   const element = useRef<HTMLElement>(null);
   const networkPanel = useRef<HTMLElement>(null);
   const [inspectorOpener, setInspectorOpener] = useState<HTMLElement | null>(null);
@@ -53,9 +55,9 @@ export function Workspace({ store }: { store: DocumentStore }) {
       Перетягніть межу або скористайтеся стрілками. Крок 10 пікселів, із Shift — 40.
       Home та End — граничні розміри. Escape скасовує перетягування.
     </p>
-    <Panel id="functions" title="Функції"><ExpressionEditor store={store} source={document.expressionSource} /><ExpressionVisibilityControls store={store} snapshot={snapshot} /><CurveStyleControls store={store} snapshot={snapshot} /><PointStyleControls store={store} snapshot={snapshot} /><ActivationHelp /></Panel>
+    <Panel id="functions" title="Функції"><CalculatorList store={store} snapshot={snapshot} calculation={calculation} /><ExpressionVisibilityControls store={store} snapshot={snapshot} /><CurveStyleControls store={store} snapshot={snapshot} /><PointStyleControls store={store} snapshot={snapshot} /><ActivationHelp /></Panel>
     <Splitter {...splitter} split="functions" />
-    <Panel id="graphs" title="Графіки"><PlotPanel store={store} transactionActive={snapshot.history.transactionActive} /></Panel>
+    <Panel id="graphs" title="Графіки"><PlotPanel store={store} transactionActive={snapshot.history.transactionActive} onCalculation={setCalculation} /></Panel>
     <Splitter {...splitter} split="graphs" />
     <div className="right-panels">
       <Panel id="network" title="Нейромережа" panelRef={networkPanel}>

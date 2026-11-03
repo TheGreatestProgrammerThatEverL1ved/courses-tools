@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MathfieldElement } from 'mathlive';
 import type { DocumentStore } from '../../state/index.ts';
-import { prepareSingleExpressionPaste } from './clipboard.ts';
+import { prepareDocumentPaste } from './clipboard.ts';
 import { ACTIVATION_NAMES } from '../../math/activations.ts';
 
 MathfieldElement.fontsDirectory = '/fonts';
@@ -19,7 +19,7 @@ function nextFocus(field: HTMLElement, backwards: boolean): HTMLElement | null {
   return target ?? null;
 }
 
-export function ExpressionEditor({ store, source }: { store: DocumentStore; source: string }) {
+export function ExpressionEditor({ store, source, itemId='editor-expression', index=0, pasteMany, addRow }: { store: DocumentStore; source: string; itemId?:string; index?:number; pasteMany?:(sources:readonly string[])=>void; addRow?:()=>void }) {
   const host = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<MathfieldElement | null>(null);
   const keypad = useRef<HTMLButtonElement>(null);
@@ -31,10 +31,11 @@ export function ExpressionEditor({ store, source }: { store: DocumentStore; sour
     if (field && field.value !== source) field.setValue(source);
   }, [source]);
 
+  useEffect(()=>{fieldRef.current?.setAttribute('aria-label',index===0?'Вираз':`Вираз ${index+1}`);},[index]);
   useEffect(() => {
     const field = new MathfieldElement();
     fieldRef.current = field;
-    field.setAttribute('aria-label', 'Вираз');
+    field.setAttribute('aria-label',index===0?'Вираз':`Вираз ${index+1}`);
     field.className = 'expression-field';
     field.mathVirtualKeyboardPolicy = 'auto';
     host.current!.append(field);
@@ -43,7 +44,7 @@ export function ExpressionEditor({ store, source }: { store: DocumentStore; sour
       ...Object.fromEntries(ACTIVATION_NAMES.map(name => [name, `\\operatorname{${name}}`])),
     };
     field.inlineShortcutTimeout = 0;
-    field.value = store.getSnapshot().document.expressionSource;
+    field.value = source;
     let mounted = true;
     keyboardDismissed.current = false;
     const keyboard = window.mathVirtualKeyboard;
@@ -56,8 +57,8 @@ export function ExpressionEditor({ store, source }: { store: DocumentStore; sour
     };
     const onKeyboardToggle = (event: Event) => {
       const showing = (event as CustomEvent<{ visible: boolean }>).detail.visible;
-      if (showing && keyboardDismissed.current) event.preventDefault();
-      if (!showing) keyboardDismissed.current = true;
+      if (showing && keyboardDismissed.current && (document.activeElement===field||!(document.activeElement instanceof MathfieldElement))) event.preventDefault();
+      if (!showing && document.activeElement === field) keyboardDismissed.current = true;
     };
     const onPointerDown = (event: PointerEvent) => {
       const path = event.composedPath();
@@ -100,7 +101,8 @@ export function ExpressionEditor({ store, source }: { store: DocumentStore; sour
       // A plot tap can prevent the browser's default focus change. Observe its
       // completed click after the external control/React handler has run.
       if (!touchFocus || allowTouchFocus) return;
-      keyboard.hide();
+      // Another row owns the shared keyboard after a cross-row tap.
+      if (!(document.activeElement instanceof MathfieldElement) || document.activeElement === field) keyboard.hide();
       queueMicrotask(revokeTouchFocus);
     };
     const onKeyboardNavigation = (event: KeyboardEvent) => {
@@ -125,21 +127,32 @@ export function ExpressionEditor({ store, source }: { store: DocumentStore; sour
         if (target?.isConnected) target.focus();
       }, 75);
     };
-    const save = () => { if (mounted) store.setExpressionSource(field.value); };
+    const save = () => {
+      if (!mounted) return false;
+      try { store.setItemSource(itemId,field.value); return true; }
+      catch (error) {
+        setMessage((error as Error).message);
+        const item=store.getSnapshot().document.items.find(item=>item.id===itemId);
+        if(item?.kind==='math')field.setValue(item.source);
+        return false;
+      }
+    };
+    const onSelect=()=>store.selectItem(itemId);
+    field.addEventListener('focus',onSelect);
     const onInput = () => {
-      save();
-      setMessage('');
+      if(save())setMessage('');
     };
     const onUndoState = () => queueMicrotask(save);
     const onPaste = (event: ClipboardEvent) => {
       event.preventDefault();
-      const prepared = prepareSingleExpressionPaste(event.clipboardData?.getData('text/plain') ?? '');
+      const prepared = prepareDocumentPaste(event.clipboardData?.getData('text/plain') ?? '');
       if (!prepared.ok) { setMessage(prepared.message); return; }
-      field.insert(prepared.latex, { format: 'latex', selectionMode: 'after' });
-      save();
-      setMessage('');
+      if(prepared.sources.length>1){if(!pasteMany){setMessage('Список не підключений. Вставлення скасовано.');return;}try{pasteMany(prepared.sources);setMessage('');}catch(error){setMessage((error as Error).message);}return;}
+      field.insert(prepared.sources[0], { format: 'latex', selectionMode: 'after' });
+      if(save())setMessage('');
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if(event.ctrlKey&&event.key==='Enter'&&addRow){event.preventDefault();event.stopImmediatePropagation();save();addRow();return;}
       if (event.key === 'Tab') {
         event.preventDefault(); event.stopImmediatePropagation();
         const target = nextFocus(field, event.shiftKey);
@@ -149,8 +162,7 @@ export function ExpressionEditor({ store, source }: { store: DocumentStore; sour
         window.mathVirtualKeyboard.hide(); exitAfterMathLiveFocus(null);
       } else if (event.key === 'Enter') {
         event.preventDefault(); event.stopImmediatePropagation();
-        save();
-        setMessage('');
+        if(save())setMessage('');
       }
     };
     field.addEventListener('input', onInput);
@@ -171,20 +183,21 @@ export function ExpressionEditor({ store, source }: { store: DocumentStore; sour
       field.removeEventListener('undo-state-change', onUndoState);
       field.removeEventListener('paste', onPaste);
       field.removeEventListener('keydown', onKeyDown, { capture: true });
-      if (window.mathVirtualKeyboard.visible) window.mathVirtualKeyboard.hide();
+      field.removeEventListener('focus',onSelect);
+      if (window.mathVirtualKeyboard.visible && (!(document.activeElement instanceof MathfieldElement) || document.activeElement===field)) window.mathVirtualKeyboard.hide();
       field.remove(); fieldRef.current = null;
     };
-  }, [store]);
+  }, [store,itemId]);
 
   return <div className="expression-editor">
-    <div className="expression-line"><span className="expression-number" aria-hidden="true">1</span><div ref={host} /></div>
+    <div className="expression-line"><span className="expression-number" aria-hidden="true">{index+1}</span><div ref={host} /></div>
     <button ref={keypad} className="keypad-toggle" type="button" aria-label="Математична клавіатура" title="Математична клавіатура" onClick={() => {
       const opening = !window.mathVirtualKeyboard.visible;
       keyboardDismissed.current = !opening;
       fieldRef.current?.focus();
       if (opening) window.mathVirtualKeyboard.show(); else window.mathVirtualKeyboard.hide();
     }}>Клавіатура</button>
-    <p className="expression-help">Один вираз. Enter: ввід; Esc: вихід; Tab: далі.</p>
+    <p className="expression-help">Enter: ввід; Ctrl+Enter: новий рядок; Esc: вихід; Tab: далі.</p>
     {message && <p className="expression-message" role="alert">{message}</p>}
   </div>;
 }

@@ -5,7 +5,7 @@ import { copyPointStyle, defaultPointStyle, pointAttributes, samePointStyle } fr
 import type { PointStyle } from './styles.ts';
 import type { CurveStyle } from './styles.ts';
 
-export interface NumericObject { setAttribute(attributes: Record<string, unknown>): unknown }
+export interface NumericObject { readonly rendNode?: Element; setAttribute(attributes: Record<string, unknown>): unknown }
 
 export interface NumericBoard<T = unknown> {
   create(kind: 'curve' | 'point', parents: [number[], number[]] | [number, number], attributes: Record<string, unknown>): T;
@@ -26,7 +26,7 @@ export function numericSegments(segments: readonly (readonly Point[])[]): [numbe
   });
 }
 
-export function createNumericRenderer<T extends NumericObject>(board: NumericBoard<T>, free: () => void) {
+export function createNumericRenderer<T extends NumericObject>(board: NumericBoard<T>, free: () => void, itemId?:string) {
   let objects: T[] = [], disposed = false;
   let currentGeometry: readonly (readonly Point[])[] | NumericPoint | undefined, currentViewport: PlotViewport | undefined;
   let currentStyle = defaultCurveStyle, currentPointStyle = defaultPointStyle;
@@ -75,6 +75,7 @@ export function createNumericRenderer<T extends NumericObject>(board: NumericBoa
           name: '', face: 'o', sizeUnit: 'screen', cssClass: 'numeric-plot-point', ...pointAttributes(validatedPointStyle), visible,
           highlight: false, fixed: true, withLabel: false, showInfobox: false,
         }));
+        if(itemId)for(const object of objects)object.rendNode?.setAttribute('data-item-id',itemId);
         currentGeometry = geometry; currentViewport = viewport; currentStyle = validatedStyle; currentPointStyle = validatedPointStyle;
         currentVisible = visible;
       } finally { board.unsuspendUpdate(); }

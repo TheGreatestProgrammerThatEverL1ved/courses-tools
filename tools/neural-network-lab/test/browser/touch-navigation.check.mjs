@@ -15,8 +15,7 @@ const history = (page, redo = false) => page.locator('.expression-visibility-con
 async function load(page, kind = 'point', viewport = V) {
   await page.evaluate(({ kind, viewport }) => {
     const s = window.__plot.store;
-    s.replaceDocument({ ...s.getSnapshot().document, expressionSource: kind === 'point' ? '(8,-4)' : 'x-12', viewport,
-      pointLabel: { text: 'Touch P', visible: true }, curveLabel: { text: 'Touch C', visible: true } });
+    s.replaceDocument({ ...s.getSnapshot().document, viewport, items: (s.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: kind === 'point' ? '(8,-4)' : 'x-12', pointLabel: { text: 'Touch P', visible: true }, curveLabel: { text: 'Touch C', visible: true }} : item) });
   }, { kind, viewport });
   await currentPlot(page, kind, 'touch initial');
 }
@@ -195,7 +194,7 @@ test('E2.9h.1/h.2: Chromium CDP touch pan/pinch/capture, cancellation and native
     await touch('touchStart', [point(p)]); await touch('touchMove', [point(p, 25, -15)]);
     await page.evaluate(() => window.__plot.store.setExpressionSource('(8,-3)'));
     await touch('touchCancel'); const cancelled = (await plotSnapshot(page)).snapshot;
-    closeBounds(cancelled.document.viewport, V); assert.equal(cancelled.document.expressionSource, '(8,-3)');
+    closeBounds(cancelled.document.viewport, V); assert.equal(cancelled.document.items.find(i => i.kind === 'math').source, '(8,-3)');
     assert.deepEqual(cancelled.history, { ...before.history, redoDepth: 1 });
     assert.ok(await page.evaluate(() => window.__touch.events.some(e => e.type === 'pointercancel' && e.trusted)));
     await currentPlot(page, 'point', 'touch cancel current source');
@@ -478,7 +477,7 @@ test('E2.9h.1/h.2: Chromium CDP touch pan/pinch/capture, cancellation and native
       }
       await page.waitForFunction(() => !window.__plot.store.getSnapshot().history.transactionActive);
       const cancelled = (await plotSnapshot(page)).snapshot;
-      closeBounds(cancelled.document.viewport, V); assert.equal(cancelled.document.expressionSource, '(8,-3)');
+      closeBounds(cancelled.document.viewport, V); assert.equal(cancelled.document.items.find(i => i.kind === 'math').source, '(8,-3)');
       assert.equal(cancelled.history.undoDepth, 0);
       if (reason === 'lock') await page.evaluate(() => document.querySelector('.plot-lock').click());
       if (reason !== 'cancel') { await touch('touchMove', active.map(q => ({ ...q, y: q.y + 10 }))); await touch('touchEnd'); }

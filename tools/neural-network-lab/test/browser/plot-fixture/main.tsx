@@ -48,7 +48,7 @@ const api = {
         delta: axis.defaultTicks.ticksDelta, ticks: axis.defaultTicks.ticks.length,
       })) : [],
       points: board ? Object.values(board.objects).filter((o: any) => o.elType === 'point' && o.visProp.cssclass === 'numeric-plot-point').map((p: any) => ({
-        id: p.id, coordinates: [p.X(), p.Y()], screen: p.coords.scrCoords.slice(1),
+        id: p.id, itemId: p.rendNode.dataset.itemId, coordinates: [p.X(), p.Y()], screen: p.coords.scrCoords.slice(1),
         cx: Number(p.rendNode.getAttribute('cx')), cy: Number(p.rendNode.getAttribute('cy')),
         stroke: getComputedStyle(p.rendNode).stroke, fill: getComputedStyle(p.rendNode).fill,
         opacity: Number(getComputedStyle(p.rendNode).strokeOpacity), fillOpacity: Number(getComputedStyle(p.rendNode).fillOpacity),
@@ -57,7 +57,7 @@ const api = {
         visible: getComputedStyle(p.rendNode).visibility, radius: Number(p.rendNode.getAttribute('rx')),
       })) : [],
       curves: board ? Object.values(board.objects).filter((o: any) => o.elType === 'curve').map((c: any) => ({
-        id: c.id,
+        id: c.id, itemId: c.rendNode.dataset.itemId,
         x: c.dataX, y: c.dataY, d: c.rendNode.getAttribute('d'),
         screen: c.points.slice(0, c.numberPoints).map((p: any) => p.scrCoords.slice(1)),
         stroke: getComputedStyle(c.rendNode).stroke,

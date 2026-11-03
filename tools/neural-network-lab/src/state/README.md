@@ -3,9 +3,11 @@
 Публічний API — [index.ts](index.ts); ядро не залежить від React. [Тести](../../test/unit/store.test.ts) перевіряють спільну роботу команд, history, selectors і метаданих Worker через цей вхід.
 ## Підтримані дані
 
-`LabDocument` містить впорядковані числові записи `NumericEntity` (`parameter` або `input`), прямокутний `viewport`, один `expressionSource: string` E2.2, окреме `expressionVisible: boolean` E2.8d та незалежні `curveStyle` E2.8b / `pointStyle` E2.8c і незалежні `pointLabel` E2.8e / `curveLabel` E2.8f. Запис має `id`, відображуваний `label`, скінченне `value` і `visible`. Це фундамент параметрів і поточної точки, source та статичного стилю одного редакторного виразу, без моделі мережі, обчислених формул, фіксованих входів зрізу чи схеми файла. `label` не є математичним символом.
+`LabDocument` містить єдиний авторитетний `items` зі stable IDs, числові записи `NumericEntity` (`parameter`/`input`) та прямокутний `viewport`. Mathematical item зберігає source, незалежні стилі/підписи/видимість і необов'язкові статичні bounds слайдера; папка й нотатка — буквальний текст. `parentId` посилається лише на папку, без циклів. Копіювання на межі store ізолює mutable вхідні дані. Моделі мережі та схеми файла тут ще немає. `NumericEntity.label` не є математичним символом.
 
-`createNumericEntity({ kind, label, value })` створює UUID один раз; порядок, значення, назва й history його не генерують заново. `createEmptyDocument()` задає порожній список, порожній source та область `[-10, 10] × [-10, 10]` зі спільного frozen `defaultViewport`. Це також ціль кнопки [«Початковий вид» E2.9b](../plot/README.md#початковий-вид-e29b), яка використовує чинну `set-viewport`/history/no-op без окремої команди. Store копіює вхідні дані й повертає глибоко незмінні snapshots (`readonly` і `Object.freeze`), не заморожуючи об'єкти caller.
+Старі single-row construction patches нормалізуються один раз у `copyDocument()`. `expressionSource`/`expressionVisible`/styles/labels на snapshot — non-enumerable read views першого math item, без незалежного збереження. JSON/structuredClone містять лише `items`, `entities`, `viewport`; нові споживачі читають items за ID. `setItemSource(id,source)` зберігає native MathLive undo; `setExpressionSource()` — сумісний alias першого math item. `selectItem()`/`selectMathItem()` працюють з окремим `session.selectedItemId`.
+
+`createNumericEntity({ kind, label, value })` створює UUID один раз; порядок, значення, назва й history його не генерують заново. `createEmptyDocument()` задає один порожній mathematical item `editor-expression`, порожній список числових сутностей та область `[-10, 10] × [-10, 10]` зі спільного frozen `defaultViewport`. Це також ціль кнопки [«Початковий вид» E2.9b](../plot/README.md#початковий-вид-e29b), яка використовує чинну `set-viewport`/history/no-op без окремої команди. Store копіює вхідні дані й повертає глибоко незмінні snapshots (`readonly` і `Object.freeze`), не заморожуючи об'єкти caller.
 
 `StoreSnapshot` відділяє авторитетний `document`, службові `versions`, `session` (selection і одна активна числова чернетка), `workspace` (бажані пропорції панелей) та стан history. Обчислених значень, кривих, кешів і задач Worker у документі немає; scheduler реалізовано окремо від store в E2.5–E2.7c. Selection зараз є станом сесії; відновлення вибору в переносному документі належить E5 разом із рештою STATE-01.
 ## API
@@ -45,6 +47,12 @@ store.updateTransaction({ type: 'set-values', values: [{ id: weight.id, value: 4
 store.commitTransaction();
 store.undo(); // w = 2, той самий weight.id
 ```
+## Команди списку та source-history
+
+`add-items`, `delete-item`, `duplicate-item`, `reorder-items`, `update-item`, `set-slider`, `set-item-value` та `batch` створюють/перевіряють повний кандидат до однієї публікації. Папки копіюються/видаляються разом із піддеревом. `batch` — один history step, навіть для заміни source порожнього item плюс вставлення кількох інших.
+
+History зберігає IDs source, які саме ця команда змінює (paste/slider). Undo/Redo таких команд відновлюють ці source; common IDs сторонніх MathLive-редакторів зберігають актуальні чернетки. Видалений item при Undo відновлює власний source й ID. `beginTransaction([id])` групує scalar gesture; `beginTransaction()` для viewport зберігає всі актуальні source при cancel. Opaque `getTransactionToken()` відділяє callbacks різних власників. Source-ввід у scalar item скасовує його активний gesture до нового source; чужі рядки не відкочуються.
+
 ## Ревізії
 
 Правила [§W](../../docs/IMPLEMENTATION_REFERENCE.md#workers) реалізовані для наявних типів:
@@ -52,7 +60,7 @@ store.undo(); // w = 2, той самий weight.id
 | Версія | Коли змінюється |
 | --- | --- |
 | `documentEpoch` | Починається з 0; кожна успішна заміна додає 1, навіть для однакових даних. |
-| `mathRevision` | Додавання/видалення параметра або зміна його значення. |
+| `mathRevision` | Зміна непорожніх `[item.id, source]`, додавання/видалення параметра або зміна його значення; reorder/presentation не впливають. |
 | `inputRevision` | Додавання/видалення запису поточного входу або зміна його значення. Це не команда зміни архітектури мережі. |
 | `viewportRevision` | Зміна області семплювання `viewport`. |
 

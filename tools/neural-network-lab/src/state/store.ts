@@ -1,7 +1,9 @@
+import { mathItems, requireItem, requireMathItem, preserveItemSources } from './items.ts';
+import type { ItemId } from './items.ts';
 import { applyCommand } from './commands.ts';
 import type { DocumentCommand } from './commands.ts';
 import { compareDocuments, copyDocument, createEmptyDocument, requireEntity } from './document.ts';
-import type { EntityId, LabDocument } from './document.ts';
+import type { EntityId, LabDocument, LabDocumentInput } from './document.ts';
 import { emptyHistory, recordChange, stepHistory } from './history.ts';
 import type { History } from './history.ts';
 import type { DocumentVersions } from '../workers/protocol.ts';
@@ -11,6 +13,7 @@ import type { WorkspaceLayout } from './workspace.ts';
 export type NumericDraft = Readonly<{ entityId: EntityId; text: string }>;
 export type EditorSession = Readonly<{
   selectedEntityId: EntityId | null;
+  selectedItemId: ItemId | null;
   numericDraft: NumericDraft | null;
 }>;
 export type StoreSnapshot = Readonly<{
@@ -21,9 +24,9 @@ export type StoreSnapshot = Readonly<{
   history: Readonly<{ undoDepth: number; redoDepth: number; transactionActive: boolean }>;
 }>;
 
-type Transaction = Readonly<{ document: LabDocument; session: EditorSession }>;
+type Transaction = Readonly<{ document: LabDocument; session: EditorSession; sourceIds: readonly ItemId[]; token:object }>;
 type Listener = (snapshot: StoreSnapshot) => void;
-const emptySession = (): EditorSession => Object.freeze({ selectedEntityId: null, numericDraft: null });
+const emptySession = (document: LabDocument): EditorSession => Object.freeze({ selectedEntityId: null, selectedItemId:document.items[0]?.id??null,numericDraft: null });
 
 function increment(value: number): number {
   if (!Number.isSafeInteger(value + 1)) throw new Error('Вичерпано лічильник версій.');
@@ -50,7 +53,7 @@ function reconcileSession(session: EditorSession, before: LabDocument, after: La
     const next = after.entities.find(entity => entity.id === numericDraft!.entityId);
     if (!next || !old || !Object.is(old.value, next.value)) numericDraft = null;
   }
-  return Object.freeze({ selectedEntityId, numericDraft });
+  return Object.freeze({ selectedEntityId, numericDraft,selectedItemId:after.items.some(i=>i.id===session.selectedItemId)?session.selectedItemId:after.items[0]?.id??null });
 }
 
 // Приймає завершений десятковий literal, включно з експонентою; не формулу.
@@ -62,15 +65,16 @@ function parseNumericDraft(text: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-export function createDocumentStore(initialDocument: LabDocument = createEmptyDocument()) {
+export function createDocumentStore(initialDocument: LabDocumentInput = createEmptyDocument()) {
   let history = emptyHistory();
   let transaction: Transaction | null = null;
   let notifying = false;
   const listeners = new Set<Listener>();
+  const initial=copyDocument(initialDocument);
   let snapshot: StoreSnapshot = Object.freeze({
-    document: copyDocument(initialDocument),
+    document: initial,
     versions: Object.freeze({ documentEpoch: 0, mathRevision: 0, inputRevision: 0, viewportRevision: 0 }),
-    session: emptySession(),
+    session: emptySession(initial),
     workspace: defaultWorkspaceLayout,
     history: Object.freeze({ undoDepth: 0, redoDepth: 0, transactionActive: false }),
   });
@@ -119,7 +123,7 @@ export function createDocumentStore(initialDocument: LabDocument = createEmptyDo
     const document = applyCommand(snapshot.document, command);
     if (!compareDocuments(snapshot.document, document).changed) return false;
     publish(document, reconcileSession(snapshot.session, snapshot.document, document),
-      grouped ? history : recordChange(history, snapshot.document), transaction);
+      grouped ? history : recordChange(history,snapshot.document,mathItems(snapshot.document).filter(old=>mathItems(document).some(i=>i.id===old.id&&i.source!==old.source)).map(i=>i.id)), transaction);
     return true;
   }
 
@@ -127,27 +131,37 @@ export function createDocumentStore(initialDocument: LabDocument = createEmptyDo
     assertNoTransaction();
     const step = stepHistory(history, snapshot.document, direction);
     if (!step) return false;
-    // Числові та стильові команди мають спільну history; MathLive володіє undo формули.
-    const document = step.document.expressionSource === snapshot.document.expressionSource
-      ? step.document
-      : copyDocument({ ...step.document, expressionSource: snapshot.document.expressionSource });
+    const items=preserveItemSources(step.document.items,snapshot.document.items,step.restoreSources);
+    const document=items===step.document.items?step.document:copyDocument({...step.document,items});
     const session = reconcileSession(snapshot.session, snapshot.document, document);
     publish(document, Object.freeze({ ...session, numericDraft: null }), step.history, null);
     return true;
   }
+
+  function setItemSource(id:ItemId,source:string):boolean {
+      assertWritable();const old=requireMathItem(snapshot.document,id);if(old.source===source)return false;
+      if(transaction?.sourceIds.includes(id)){const prior=transaction,items=preserveItemSources(prior.document.items,snapshot.document.items,prior.sourceIds);publish(items===prior.document.items?prior.document:copyDocument({...prior.document,items}),prior.session,history,null);}
+      if(typeof source!=='string')throw Error('Source виразу має бути текстом.');
+      const document=applyCommand(snapshot.document,{type:'update-item',id,patch:{source}});
+      if(!compareDocuments(snapshot.document,document).changed)return false;
+      publish(document,snapshot.session,history,transaction);return true;
+    }
 
   return {
     getSnapshot: (): StoreSnapshot => snapshot,
     // Read-only guard for lifecycle cleanup invoked reentrantly by observers.
     // It grants no permission to write from a subscription.
     isNotifying: () => notifying,
-    setExpressionSource(source: string): boolean {
-      assertWritable();
-      if (typeof source !== 'string') throw new Error('Source виразу має бути текстом.');
-      if (source === snapshot.document.expressionSource) return false;
-      const document = copyDocument({ ...snapshot.document, expressionSource: source });
-      publish(document, snapshot.session, history, transaction);
-      return true;
+    getTransactionToken:()=>transaction?.token??null,
+    setItemSource,
+    setExpressionSource(source:string):boolean {
+      const id=mathItems(snapshot.document)[0]?.id;if(!id)throw Error('Математичний рядок відсутній.');
+      return setItemSource(id,source);
+    },
+    selectItem(id:ItemId|null):boolean {
+      assertWritable();if(id!==null)requireItem(snapshot.document,id);
+      if(id===snapshot.session.selectedItemId)return false;
+      publish(snapshot.document,Object.freeze({...snapshot.session,selectedItemId:id}),history,transaction);return true;
     },
     // Налаштування UI не займають document history й не переривають чернетку/транзакцію.
     setWorkspaceLayout(layout: WorkspaceLayout): boolean {
@@ -166,34 +180,32 @@ export function createDocumentStore(initialDocument: LabDocument = createEmptyDo
     },
     dispatch: (command: DocumentCommand): boolean => execute(command, false),
     updateTransaction: (command: DocumentCommand): boolean => execute(command, true),
-    beginTransaction(): void {
+    beginTransaction(sourceIds:readonly ItemId[]=[]): void {
       assertNoTransaction();
       publish(snapshot.document, snapshot.session, history,
-        { document: snapshot.document, session: snapshot.session });
+        { document: snapshot.document, session: snapshot.session,sourceIds:[...sourceIds],token:Object.freeze({}) });
     },
     commitTransaction(): boolean {
       assertWritable();
       if (!transaction) throw new Error('Немає активної транзакції.');
-      const before = transaction.document.expressionSource === snapshot.document.expressionSource
-        ? transaction.document
-        : copyDocument({ ...transaction.document, expressionSource: snapshot.document.expressionSource });
+      const items=preserveItemSources(transaction.document.items,snapshot.document.items,transaction.sourceIds);
+      const before=items===transaction.document.items?transaction.document:copyDocument({...transaction.document,items});
       const changed = compareDocuments(before, snapshot.document).changed;
       publish(snapshot.document, snapshot.session,
-        changed ? recordChange(history, before) : history, null);
+        changed ? recordChange(history, before,transaction.sourceIds) : history, null);
       return changed;
     },
     cancelTransaction(): void {
       assertWritable();
       if (!transaction) throw new Error('Немає активної транзакції.');
       // Cancel відновлює також selection/чернетку початку жесту, але не старі версії.
-      const document = transaction.document.expressionSource === snapshot.document.expressionSource
-        ? transaction.document
-        : copyDocument({ ...transaction.document, expressionSource: snapshot.document.expressionSource });
+      const items=preserveItemSources(transaction.document.items,snapshot.document.items,transaction.sourceIds);
+      const document=items===transaction.document.items?transaction.document:copyDocument({...transaction.document,items});
       publish(document, transaction.session, history, null);
     },
     undo: (): boolean => navigate('undo'),
     redo: (): boolean => navigate('redo'),
-    replaceDocument(document: LabDocument): void {
+    replaceDocument(document: LabDocumentInput): void {
       assertWritable();
       const candidate = copyDocument(document);
       const versions = Object.freeze({
@@ -201,7 +213,7 @@ export function createDocumentStore(initialDocument: LabDocument = createEmptyDo
         mathRevision: 0, inputRevision: 0, viewportRevision: 0,
       });
       // Успішна заміна завершує також відкритий жест. Валідація вище — до commit.
-      publish(candidate, emptySession(), emptyHistory(), null, versions);
+      publish(candidate, emptySession(candidate), emptyHistory(), null, versions);
     },
     select(id: EntityId | null): boolean {
       assertWritable();

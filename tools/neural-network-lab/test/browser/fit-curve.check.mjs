@@ -23,9 +23,7 @@ const extent = page => page.locator('.plot-board').evaluate(el => { const r = el
 
 
 async function create(page, source = '2x+1', viewport = { xMin: -2, xMax: 2, yMin: 100, yMax: 200 }) {
-  await page.evaluate(({ source, viewport }) => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-    expressionSource: source, expressionVisible: true, viewport, curveLabel: { text: 'Поточна крива', visible: true },
-    pointLabel: { text: 'Поточна точка', visible: true } }), { source, viewport });
+  await page.evaluate(({ source, viewport }) => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: source, visible: true, curveLabel: { text: 'Поточна крива', visible: true }, pointLabel: { text: 'Поточна точка', visible: true }} : item) }), { source, viewport });
   await diagnosed(page, `create ${source}: finish before fit`, () => finish(page));
   await diagnosed(page, `create ${source}: availability before fit`, () => page.waitForFunction(() => document.querySelector('.plot-curve-fit button')?.getAttribute('aria-disabled') === 'false'));
 }
@@ -345,7 +343,7 @@ test('h: продуктовий curve-fit control → session → справжн
     await page.evaluate(() => window.__fitWire.duplicate()); await frame(page);
     assert.deepEqual(await plotSnapshot(page), before); assert.equal((await fits(page)).length, count + 1);
     assert.ok(await redo(page).isEnabled()); await redo(page).click();
-    assert.equal((await plotSnapshot(page)).snapshot.document.pointLabel.text, 'redo');
+    assert.equal((await plotSnapshot(page)).snapshot.document.items.find(i => i.kind === 'math').pointLabel.text, 'redo');
   });
 
   await t.test('pending leaves editor/pan/zoom/Home active; each cancels, stale/duplicate delivery cannot change newer target', async t => {

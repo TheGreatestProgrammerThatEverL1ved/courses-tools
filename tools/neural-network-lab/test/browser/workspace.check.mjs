@@ -34,10 +34,13 @@ async function noClipping(page) {
   const overflow = await page.locator('.panel-heading, .panel-content').evaluateAll(elements => elements
     .filter(e => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight)
     .map(e => ({ panel: e.closest('.panel').id, width: e.clientWidth, scrollWidth: e.scrollWidth, height: e.clientHeight, scrollHeight: e.scrollHeight })));
+  const scroller=page.locator('#functions-panel .panel-content');
+  const accessible=await scroller.evaluate(el=>{const before=el.scrollTop;el.scrollTop=el.scrollHeight;const reachable=el.scrollHeight<=el.clientHeight||el.scrollTop>0;el.scrollTop=before;return reachable;});
+  assert.equal(accessible,true,'Довгий список доступний через внутрішній scroll');
   assert.deepEqual(await page.evaluate(() => ({
     horizontal: document.documentElement.scrollWidth > innerWidth,
     clipped: [...document.querySelectorAll('.panel-heading, .panel-content')].some(element =>
-      element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight),
+      element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight && !['auto','scroll'].includes(getComputedStyle(element).overflowY)),
   })), { horizontal: false, clipped: false }, JSON.stringify({ viewport: page.viewportSize(), overflow }));
 }
 
@@ -138,10 +141,15 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
     for (let index = 0; index < 5; index++) await page.keyboard.press('Tab');
     assert.equal(await page.getByRole('combobox', { name: 'Тема', exact: true }).evaluate(element => element === document.activeElement), true);
     await page.keyboard.press('Tab');
+    assert.equal(await page.getByRole('button',{name:'Додати вираз',exact:true}).evaluate(e=>e===document.activeElement),true);
+    const count=await page.locator('button,input,select,math-field,summary').count();
+    for(let i=0;i<count;i++){await page.keyboard.press('Tab');if(await page.locator('math-field').evaluate(e=>e===document.activeElement))break;}
     assert.equal(await page.locator('math-field').evaluate(element => element === document.activeElement), true);
     await page.keyboard.press('Tab');
     await page.waitForFunction(() => document.activeElement?.tagName !== 'MATH-FIELD');
     assert.equal(await page.getByRole('button', { name: 'Математична клавіатура' }).evaluate(element => element === document.activeElement), true);
+    await page.keyboard.press('Tab');
+    assert.equal(await page.getByLabel('Папка item',{exact:true}).evaluate(e=>e===document.activeElement),true);
     await page.keyboard.press('Tab');
     assert.equal(await page.getByRole('checkbox', { name: 'Показувати графік', exact: true }).evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
     await page.keyboard.press('Tab');
@@ -309,7 +317,7 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
     const mountedMedia = await page.evaluate(() => window.__workspaceMedia);
     const mountedObservers = await page.evaluate(() => window.__observers);
     for (let cycle = 0; cycle < 3; cycle++) {
-      assert.deepEqual(await page.evaluate(() => [window.__fixture.subscriptions(), window.__observers, window.__workspaceMedia]), [3, mountedObservers, mountedMedia]);
+      assert.deepEqual(await page.evaluate(() => [window.__fixture.subscriptions(), window.__observers, window.__workspaceMedia]), [5, mountedObservers, mountedMedia]);
       const start = await beginDrag(page, separator(page, 'Функції'));
       await page.mouse.move(start.x + 30, start.y); await settle(page);
       const worker = page.workers()[0];

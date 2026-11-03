@@ -22,8 +22,7 @@ async function labels(page, kind) {
 async function document(page, source, viewport = defaults) {
   await page.evaluate(({ source, viewport }) => {
     const s = window.__plot.store;
-    s.replaceDocument({ ...s.getSnapshot().document, expressionSource: source, viewport,
-      pointLabel: { text: 'Жест P', visible: true }, curveLabel: { text: 'Жест C', visible: true } });
+    s.replaceDocument({ ...s.getSnapshot().document, viewport, items: (s.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: source, pointLabel: { text: 'Жест P', visible: true }, curveLabel: { text: 'Жест C', visible: true }} : item) });
   }, { source, viewport });
 }
 

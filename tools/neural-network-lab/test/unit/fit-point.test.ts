@@ -1,3 +1,4 @@
+import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fitPointViewport } from '../../src/plot/viewport.ts';
@@ -88,10 +89,8 @@ class Worker extends EventTarget {
   get evaluations() { return this.requests.filter((m): m is ComputeRequest => m.type === 'evaluate'); }
 }
 function setup(t: { after(fn: () => void): void }) {
-  const store = createDocumentStore({ ...createEmptyDocument(), expressionSource: '(100,200)',
-    entities: [createNumericEntity({ kind: 'parameter', label: 'w', value: 3 }),
-      createNumericEntity({ kind: 'input', label: 'x', value: 2 })],
-    pointLabel: { text: 'P', visible: true } });
+  const store = createDocumentStore(withPrimary({ ...createEmptyDocument(), entities: [createNumericEntity({ kind: 'parameter', label: 'w', value: 3 }),
+      createNumericEntity({ kind: 'input', label: 'x', value: 2 })] }, { source: '(100,200)', pointLabel: { text: 'P', visible: true } }));
   const workers: Worker[] = [], displays: PlotDisplay[] = [], frames = new Map<number, () => void>(); let id = 0;
   const scheduler = createComputationScheduler({ createWorker: () => { const w = new Worker(); workers.push(w); return w; }, maxAutomaticRestarts: 0 });
   const session = createPlotSession(store, scheduler, value => displays.push(value), {
@@ -127,8 +126,8 @@ test('E2.9d.1: accepted offscreen point → одна history/revision, пото�
   assert.deepEqual(after.session, before.session); assert.equal(events, 1); assert.equal(frames.size, 1);
   assert.equal(session.fitPoint(extent), false);
   store.setExpressionSource('(101,201)'); store.undo();
-  assert.deepEqual(store.getSnapshot().document, { ...before.document, expressionSource: '(101,201)' });
-  store.redo(); assert.deepEqual(store.getSnapshot().document, { ...after.document, expressionSource: '(101,201)' });
+  assert.deepEqual(store.getSnapshot().document, withPrimary({ ...before.document }, { source: '(101,201)' }));
+  store.redo(); assert.deepEqual(store.getSnapshot().document, withPrimary({ ...after.document }, { source: '(101,201)' }));
 });
 
 test('E2.9d.1: центрована точка з redo — no-op snapshot/revisions/публікації/Worker/rAF', async t => {
@@ -146,7 +145,7 @@ test('E2.9d.1: центрована точка з redo — no-op snapshot/revisi
 test('E2.9d.1 refinement: дробовий fit атомарний, undo/redo точні, повторний no-op не витрачає Worker і redo', async t => {
   const { store, session, result, workers, frames, scheduler } = setup(t);
   const original = bounds([-0.1, 0.2, -0.1, 0.2]);
-  store.replaceDocument({ ...store.getSnapshot().document, viewport: original, expressionSource: '(1,2)' });
+  store.replaceDocument(withPrimary({ ...store.getSnapshot().document, viewport: original }, { source: '(1,2)' }));
   await result(); const before = store.getSnapshot();
   assert.equal(session.fitPoint(extent), true);
   const fitted = store.getSnapshot();

@@ -36,21 +36,18 @@ export function fitDiagnosticsPlugin({ readiness = false } = {}) {
       ${trace}?.before('command-restart');
 `);
     } else if (id.endsWith('/src/plot/session.ts')) {
-      if (readiness && !source.includes(`    if (disposed || viewportLock.getSnapshot() || snapshot.history.transactionActive || !snapshot.document.expressionVisible
-      || !acceptedCurve || acceptedCurve.key !== current.key || !isViewport(current.viewport)
-      || extent.width !== width || extent.height !== height
-      || computation.phase !== 'current' || computation.publication !== acceptedCurve.publication) return undefined;`))
+      if (readiness && !source.includes("||!current.selected?.visible||!accepted||accepted.key!==current.key||!isViewport(current.viewport)"))
         throw new Error('Fit readiness diagnostic guard changed');
       source = replace(source, '  return {\n    viewportLock,', `
   ${trace}?.register(() => {
     const snapshot = store.getSnapshot(), computation = scheduler.getSnapshot();
 ${readiness ? `    const current = target(), fit = curveFit.getTestDiagnostics(), actual = fitOptions?.readExtent();
     const checks = { fitOptionsPresent: !!fitOptions, sessionLive: !disposed, commandLive: !fit.disposed, noPendingFit: !fit.pending,
-      navigationUnlocked: !viewportLock.getSnapshot(), noTransaction: !snapshot.history.transactionActive, visible: snapshot.document.expressionVisible,
-      acceptedCurve: !!acceptedCurve, acceptedKey: acceptedCurve?.key === current.key,
+      navigationUnlocked: !viewportLock.getSnapshot(), noTransaction: !snapshot.history.transactionActive, visible: target().selected?.visible,
+      accepted: !!accepted, selectedCurve: !!currentCurve(), acceptedKey: accepted?.key === current.key,
       viewportValid: isViewport(current.viewport), extentMatches: actual?.width === width && actual?.height === height,
       publicationCurrent: computation.phase === 'current',
-      acceptedPublication: computation.phase === 'current' && !!acceptedCurve && computation.publication === acceptedCurve.publication };
+      acceptedPublication: computation.phase === 'current' && !!accepted && computation.publication === accepted.publication };
     const describe = (p: any) => p && ({ sessionId: p.sessionId, metadata: p.metadata, result: p.result,
       geometry: p.geometry && { viewport: p.geometry.viewport, curves: p.geometry.curves.slice(0, 8).map((c: any) => ({
         id: c.id, source: c.source, result: !c.result.ok || 'kind' in c.result.value ? c.result : {
@@ -61,38 +58,35 @@ ${readiness ? `    const current = target(), fit = curveFit.getTestDiagnostics()
 ` : ''}
     return { disposed, locked: viewportLock.getSnapshot(), target: target(), wanted, framePending: frame !== undefined,
       extent: { width, height }, actualExtent: fitOptions?.readExtent(),
-      history: snapshot.history, visible: snapshot.document.expressionVisible,
+      history: snapshot.history, visible: target().selected?.visible,
       display: lastDisplay && { phase: lastDisplay.phase, viewport: lastDisplay.viewport${readiness ? ', message: lastDisplay.message' : ''} },
-      accepted: acceptedCurve && { key: acceptedCurve.key, publication: ${trace}.summary(acceptedCurve.publication),
-        samePublication: computation.phase === 'current' && computation.publication === acceptedCurve.publication },
+      accepted: accepted && { key: accepted.key, publication: ${trace}.summary(accepted.publication),
+        samePublication: computation.phase === 'current' && computation.publication === accepted.publication },
       interactive: ${trace}.summary(computation), fit: curveFit.getTestDiagnostics()${readiness ? `,
       readiness: { canFit: curveFit.canFit(), checks, blockedBy: Object.keys(checks).filter(k => !(checks as any)[k]),
         acceptedTarget: acceptedTarget && { key: acceptedTarget.key, versions: acceptedTarget.versions,
           snapshot: acceptedTarget.snapshot, publication: describe(acceptedTarget.publication) },
-        acceptedPublication: describe(acceptedCurve?.publication),
+        acceptedPublication: describe(accepted?.publication),
         interactive: { phase: computation.phase, ...('failure' in computation ? { failure: computation.failure } : {}),
           ...('recovery' in computation ? { recovery: computation.recovery } : {}),
           publication: 'publication' in computation ? describe(computation.publication) : undefined,
           previous: 'previous' in computation ? describe(computation.previous) : undefined } }` : ''} };
   });
 `);
-      source = replace(source, '    acceptedCurve = { key, publication };', `
+      source = replace(source, 'accepted={key,publication};', `
     ${trace}?.before('accepted-publication-set', { key, publication: ${trace}.summary(publication),
-      previous: ${trace}.summary(acceptedCurve?.publication) });
+      previous: ${trace}.summary(accepted?.publication) });
 `);
-      source = replace(source, '    acceptedCurve = undefined;\n    if (frame !== undefined)', `
-    ${trace}?.before('accepted-publication-clear', { reason: 'refresh', current, previous: ${trace}.summary(acceptedCurve?.publication) });
+      source = replace(source, 'accepted=undefined;if(frame!==undefined)', `
+    ${trace}?.before('accepted-publication-clear', { reason: 'refresh', current, previous: ${trace}.summary(accepted?.publication) });
 `);
-      source = replace(source, '      revoke();\n      scheduler.restart();', `
-      ${trace}?.before('accepted-publication-clear', { reason: 'retry', previous: ${trace}.summary(acceptedCurve?.publication) });
+      source = replace(source, 'if(fenceAcceptance)++acceptanceGeneration;', `
+    ${trace}?.before('accepted-publication-clear', { reason: 'revoke', fenceAcceptance, previous: ${trace}.summary(accepted?.publication) });
 `);
-      source = replace(source, '    if (fenceAcceptance) ++acceptanceGeneration;', `
-    ${trace}?.before('accepted-publication-clear', { reason: 'revoke', fenceAcceptance, previous: ${trace}.summary(acceptedCurve?.publication) });
+      source = replace(source, 'const generation=++refreshGeneration;curveFit.restart()', `
+    ${trace}?.before('session-retry');
 `);
-      source = replace(source, '      const generation = ++refreshGeneration;', `
-      ${trace}?.before('session-retry');
-`);
-      const resize = '    resize(w: number, h: number) {';
+      const resize = 'resize(w:number,h:number){';
       if (source.split(resize).length !== 2) throw new Error('Fit diagnostic resize anchor changed');
       source = source.replace(resize, `${resize}
       ${trace}?.before('session-resize', { previous: { width, height }, measured: { width: w, height: h },

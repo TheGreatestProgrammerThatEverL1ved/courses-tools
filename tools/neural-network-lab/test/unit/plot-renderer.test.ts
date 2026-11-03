@@ -1,3 +1,4 @@
+import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createNumericRenderer, numericSegments } from '../../src/plot/adapter.ts';
@@ -95,7 +96,7 @@ test('E2.7c: source/revisions/extent fences, latest-only, empty, error/recovery 
   workers[1].dispatchEvent(new Event('error')); await turn(); assert.equal(current().phase, 'error');
   session.retry(); flush(); workers[2].ready();
   await answer(workers[2], workers[2].evaluations[0]); assert.equal(current().phase, 'ready');
-  store.replaceDocument({ ...createEmptyDocument(), expressionSource: 'x^2', viewport }); flush();
+  store.replaceDocument(withPrimary({ ...createEmptyDocument(), viewport }, { source: 'x^2' })); flush();
   const epoch = workers[2].evaluations.at(-1)!; assert.equal(epoch.documentEpoch, 1);
   session.dispose(); session.dispose(); assert.ok(workers[2].terminated);
   const finalCount = displays.length; store.setExpressionSource('x'); session.resize(800, 600); flush();
@@ -260,10 +261,10 @@ test('E2.8e: label-only publications preserve accepted references/traffic; pendi
   session.resize(900, 600); assert.equal(current().point, undefined); label('Resize');
   flush(); await answer(workers[0].evaluations.at(-1)!);
   assert.equal(current().viewport?.width, 900); assert.equal(current().pointLabel.text, 'Resize');
-  store.replaceDocument({ ...store.getSnapshot().document, pointLabel: { text: 'New epoch', visible: true } });
+  store.replaceDocument(withPrimary({ ...store.getSnapshot().document }, { pointLabel: { text: 'New epoch', visible: true } }));
   assert.equal(current().point, undefined); await answer(stale); assert.equal(current().point, undefined);
   flush(); await answer(workers[0].evaluations.at(-1)!); assert.equal(current().pointLabel.text, 'New epoch');
-  assert.deepEqual(Object.keys(workers[0].evaluations.at(-1)!.snapshot.plot!).sort(), ['curves', 'viewport']);
+  assert.deepEqual(Object.keys(workers[0].evaluations.at(-1)!.snapshot.plot!).sort(), ['automatic', 'curves', 'viewport']);
   session.dispose(); const displayCount = displays.length;
   label('Disposed'); session.resize(800, 600); flush();
   assert.equal(displays.length, displayCount); assert.equal(frames.size, 0); assert.ok(workers[0].terminated);
@@ -321,10 +322,10 @@ test('E2.8f: label-only publications preserve accepted references/traffic; pendi
   session.resize(900, 600); assert.equal(current().curve, undefined); label('Resize');
   flush(); await answer(workers[0].evaluations.at(-1)!);
   assert.equal(current().viewport?.width, 900); assert.equal(current().curveLabel.text, 'Resize');
-  store.replaceDocument({ ...store.getSnapshot().document, curveLabel: { text: 'New epoch', visible: true } });
+  store.replaceDocument(withPrimary({ ...store.getSnapshot().document }, { curveLabel: { text: 'New epoch', visible: true } }));
   assert.equal(current().curve, undefined); await answer(stale); assert.equal(current().curve, undefined);
   flush(); await answer(workers[0].evaluations.at(-1)!); assert.equal(current().curveLabel.text, 'New epoch');
-  assert.deepEqual(Object.keys(workers[0].evaluations.at(-1)!.snapshot.plot!).sort(), ['curves', 'viewport']);
+  assert.deepEqual(Object.keys(workers[0].evaluations.at(-1)!.snapshot.plot!).sort(), ['automatic', 'curves', 'viewport']);
   session.dispose(); const displayCount = displays.length;
   label('Disposed'); session.resize(800, 600); flush();
   assert.equal(displays.length, displayCount); assert.equal(frames.size, 0); assert.ok(workers[0].terminated);

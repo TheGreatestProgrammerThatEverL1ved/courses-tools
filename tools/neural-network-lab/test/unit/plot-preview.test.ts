@@ -1,3 +1,4 @@
+import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createPlotSession } from '../../src/plot/session.ts';
@@ -20,8 +21,7 @@ class Worker extends EventTarget {
 }
 const evaluate = createSnapshotEvaluator();
 function setup(t: { after(fn: () => void): void }, source: string, recover = false) {
-  const store = createDocumentStore({ ...createEmptyDocument(), expressionSource: source, viewport: V,
-    entities: [createNumericEntity({ kind: 'parameter', label: 'a', value: 1 }), createNumericEntity({ kind: 'input', label: 'b', value: 2 })] });
+  const store = createDocumentStore(withPrimary({ ...createEmptyDocument(), viewport: V, entities: [createNumericEntity({ kind: 'parameter', label: 'a', value: 1 }), createNumericEntity({ kind: 'input', label: 'b', value: 2 })] }, { source: source }));
   const workers: Worker[] = [], displays: PlotDisplay[] = [], frames = new Map<number, () => void>(); let sequence = 0;
   const scheduler = createComputationScheduler({ createWorker: () => { const w = new Worker(); workers.push(w); return w; }, maxAutomaticRestarts: recover ? 1 : 0 });
   const session = createPlotSession(store, scheduler, d => displays.push(d), {

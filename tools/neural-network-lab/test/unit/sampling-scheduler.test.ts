@@ -18,7 +18,8 @@ class WorkerStub extends EventTarget {
 }
 async function response(request: ComputeRequest) {
   const { snapshot, type: _type, ...metadata } = request;
-  return { type: 'result', ...metadata, ...await createSnapshotEvaluator()(snapshot, () => false) };
+  const value=await createSnapshotEvaluator()(snapshot, () => false);
+  assert.ok(value);return { type: 'result', ...metadata, ...value };
 }
 
 test('E2.7b scheduler: matching geometry + scalar publication immutable та атомарна; stale session/revisions відхилені', async t => {
@@ -78,4 +79,23 @@ test('E2.7b scheduler: лише один cooperative cancel; ack звільня�
   const done = await next.at(-1)!.completion;
   assert.equal(done.status, 'error');
   if (done.status === 'error') assert.equal(done.failure.code, 'malformed-response');
+});
+
+test('package/P1 scheduler: automatic document geometry cannot omit/duplicate/reidentify slots or invent cap diagnostics', async()=>{
+ const automatic:ComputeSnapshot={rows:[{id:'f',source:'f(x)=x^2'},{id:'p',source:'(2,4)'}],plot:{...snapshot.plot!,automatic:true,curves:[]}};
+ for(const mutate of [
+  (r:any)=>{r.geometry.curves.pop();},
+  (r:any)=>{r.geometry.curves[1]=r.geometry.curves[0];},
+  (r:any)=>{r.geometry.curves[0].id='deleted';},
+  (r:any)=>{delete r.geometry.automatic;},
+  (r:any)=>{r.geometry.diagnostic={code:'operation-budget',message:'forged'};},
+ ]){
+  const w=new WorkerStub(),s=createComputationScheduler({createWorker:()=>w,maxAutomaticRestarts:0});
+  try{const ticket=s.submit(automatic,versions);w.ready();const r=await response(w.requests[0]);mutate(r);w.reply(r);assert.equal((await ticket.completion).status,'error');}finally{s.dispose();}
+ }
+ const overflow:ComputeSnapshot={...automatic,rows:Array.from({length:9},(_,i)=>({id:'r'+i,source:`(${i},${i})`}))};
+ for(const alter of [false,true]){
+  const w=new WorkerStub(),s=createComputationScheduler({createWorker:()=>w,maxAutomaticRestarts:0});
+  try{const ticket=s.submit(overflow,versions);w.ready();const r=await response(w.requests[0]);if(alter)Reflect.deleteProperty(r.geometry!,'diagnostic');w.reply(r);assert.equal((await ticket.completion).status,alter?'error':'current');}finally{s.dispose();}
+ }
 });

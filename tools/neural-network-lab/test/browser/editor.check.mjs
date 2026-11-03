@@ -10,8 +10,8 @@ import { build, createServer } from 'vite';
 import config from '../../vite.config.ts';
 import { createToolServer } from '../../../../server.mjs';
 
-const source = page => page.evaluate(() => window.__fixture.snapshot().document.expressionSource);
-const field = page => page.locator('math-field');
+const source = page => page.evaluate(() => window.__fixture.snapshot().document.items.find(i => i.kind === 'math').source);
+const field = page => page.locator('math-field').first();
 const computeEngine = new ComputeEngine();
 async function paste(page, value) {
   await page.evaluate(value => navigator.clipboard.writeText(value), value);
@@ -229,8 +229,8 @@ test('E2.2: продуктовий MathLive-редактор одного вир
   await t.test('fixture: source, paste gate, undo/redo, фокус, resize/theme та remount', async t => {
     const page = await open(t);
     await field(page).focus(); await page.keyboard.type('f(');
-    await page.waitForFunction(() => window.__fixture.snapshot().document.expressionSource.length > 0);
-    assert.ok((await source(page)).length > 0, JSON.stringify(await page.evaluate(() => ({ field: document.querySelector('math-field').value, source: window.__fixture.snapshot().document.expressionSource, active: document.activeElement?.tagName }))));
+    await page.waitForFunction(() => window.__fixture.snapshot().document.items.find(i => i.kind === 'math').source.length > 0);
+    assert.ok((await source(page)).length > 0, JSON.stringify(await page.evaluate(() => ({ field: document.querySelector('math-field').value, source: window.__fixture.snapshot().document.items.find(i => i.kind === 'math').source, active: document.activeElement?.tagName }))));
     const draft = await source(page);
     const selection = await field(page).evaluate(element => element.selection);
     await page.getByRole('separator', { name: 'Функції', exact: true }).press('ArrowRight');
@@ -245,7 +245,10 @@ test('E2.2: продуктовий MathLive-редактор одного вир
     await paste(page, 'x+1\ny-1');
     assert.equal(await source(page), prior);
     assert.deepEqual(await field(page).evaluate(element => ({ selection: element.selection, undo: element.canUndo(), redo: element.canRedo() })), beforeRejected);
-    await page.getByRole('alert').filter({ hasText: 'кілька виразів' }).waitFor();
+    assert.equal(await page.locator('math-field').count(),3);
+    await page.getByRole('button',{name:'Скасувати зміну списку',exact:true}).click();
+    assert.equal(await page.locator('math-field').count(),1);
+    assert.equal(await source(page),prior);
     for (const invalid of ['\\frac{1}{}', '$x+1']) {
       await paste(page, invalid);
       assert.equal(await source(page), prior);
@@ -298,13 +301,13 @@ test('E2.2: продуктовий MathLive-редактор одного вир
     await field(page).waitFor();
     assert.equal(await source(page), saved);
     assert.equal(await field(page).evaluate(element => element.value), saved);
-    await page.evaluate(() => window.__fixture.store.replaceDocument({ ...window.__fixture.snapshot().document, expressionSource: 'x^2' }));
+    await page.evaluate(() => window.__fixture.store.replaceDocument({ ...window.__fixture.snapshot().document, items: (window.__fixture.snapshot().document).items.map((item, index) => index===0 ? {...item, source: 'x^2'} : item) }));
     assert.equal(await field(page).evaluate(element => element.value), 'x^2');
     await field(page).focus(); await page.keyboard.press('Control+A');
     await paste(page, '$\\frac{1}{2}$');
     const normalized = await source(page);
     const semantic = await field(page).evaluate(element => element.getValue('ascii-math'));
-    await page.evaluate(value => window.__fixture.store.replaceDocument({ ...window.__fixture.snapshot().document, expressionSource: value }), normalized);
+    await page.evaluate(value => window.__fixture.store.replaceDocument({ ...window.__fixture.snapshot().document, items: (window.__fixture.snapshot().document).items.map((item, index) => index===0 ? {...item, source: value} : item) }), normalized);
     assert.equal(await field(page).evaluate(element => element.getValue('ascii-math')), semantic);
     await field(page).focus(); await page.keyboard.press('Control+A');
     await paste(page, '\\(\\frac{1}{2}\\)');
@@ -322,7 +325,7 @@ test('E2.2: продуктовий MathLive-редактор одного вир
       const expected = ['InvisibleOperator', name, ['Delimiter', 'x']];
       assert.deepEqual(computeEngine.parse(pasted, { canonical: false }).json, expected);
       assert.deepEqual(computeEngine.parse(typed, { canonical: false }).json, expected);
-      await page.evaluate(value => window.__fixture.store.replaceDocument({ ...window.__fixture.snapshot().document, expressionSource: value }), typed);
+      await page.evaluate(value => window.__fixture.store.replaceDocument({ ...window.__fixture.snapshot().document, items: (window.__fixture.snapshot().document).items.map((item, index) => index===0 ? {...item, source: value} : item) }), typed);
       assert.equal(await field(page).evaluate(element => element.value), typed);
       await field(page).focus(); await page.keyboard.press('Control+A');
       await paste(page, typed);
@@ -351,7 +354,7 @@ test('E2.2: продуктовий MathLive-редактор одного вир
       await paste(page, input);
       const saved = await source(page);
       assert.match(saved, expected, input);
-      await page.evaluate(value => window.__fixture.store.replaceDocument({ ...window.__fixture.snapshot().document, expressionSource: value }), saved);
+      await page.evaluate(value => window.__fixture.store.replaceDocument({ ...window.__fixture.snapshot().document, items: (window.__fixture.snapshot().document).items.map((item, index) => index===0 ? {...item, source: value} : item) }), saved);
       assert.equal(await field(page).evaluate(element => element.value), saved);
     }
     await page.getByRole('button', { name: 'Математична клавіатура' }).click();

@@ -30,7 +30,7 @@ export type CalculatorValue = { readonly kind: 'scalar'; readonly value: number 
   | NumericPoint
   | { readonly kind: 'function'; readonly symbol: string; readonly parameters: readonly string[] };
 export interface EvaluatedRow extends CalculatorRow {
-  readonly kind: 'expression' | 'variable' | 'function' | 'point' | 'invalid';
+  readonly kind: 'expression' | 'variable' | 'function' | 'curve' | 'point' | 'invalid';
   readonly symbol?: string;
   readonly parameters: readonly string[];
   readonly dependencies: readonly string[];
@@ -190,13 +190,14 @@ export function createCalculatorRuntime() {
           const head = unwrap(parser.parseRow(row.input.source.slice(0, equal), new Set(), remainingBudget(deadline))).rawAst;
           if (row.explicit) {
             if (head !== 'y') reject('unsupported-node', 'Потрібна явна крива y=E(x) або E(x).');
+          } else if(head==='y'){row.kind='curve';
           } else if (typeof head === 'string') {
             row.symbol = definitionSymbol(head); row.kind = 'variable';
           } else if (Array.isArray(head)) {
             row.symbol = definitionSymbol(head[0]); row.kind = 'function';
           } else reject('invalid-definition', 'Ліва частина має бути символом або заголовком функції.');
           row.body = row.input.source.slice(equal + 1);
-          if (!row.explicit) {
+          if (!row.explicit&&row.kind!=='curve') {
             const previous = definitions.get(row.symbol!);
             if (previous) {
               previous.rows.push(row);
@@ -241,7 +242,7 @@ export function createCalculatorRuntime() {
         if (row.diagnostic) continue;
         const parsed = rowWork(row, deadline => {
           const locals = new Set(row.parameters);
-          if (row.explicit) locals.add('x');
+          if (row.explicit||row.kind==='curve') locals.add('x');
           const scalars = new Set([...constants, ...locals]);
           for (const definition of definitions.values()) if (definition.kind === 'variable') scalars.add(definition.symbol);
           const raw = unwrap(parser.parseRow(row.body, scalars, remainingBudget(deadline))).rawAst;
@@ -271,6 +272,7 @@ export function createCalculatorRuntime() {
             if (!Array.isArray(node)) {
               const leaf = validateRealAst(node, limits, deadline);
               if (typeof leaf === 'string') {
+                if(!row.explicit&&leaf==='x'&&(row.kind==='expression'||row.kind==='curve')){row.kind='curve';locals.add('x');}
                 const definition = reference(leaf, false);
                 if (definition?.kind === 'function') reject('function-requires-call', 'Функцію потрібно викликати з аргументами.', { symbol: leaf });
               }
@@ -411,6 +413,8 @@ export function createCalculatorRuntime() {
               const result = byId.get(rowId)!.result!;
               return { rowId, code: result.ok ? 'dependency-error' : result.diagnostic.code };
             }) } };
+        } else if (!row.explicit&&row.kind==='curve') {
+          row.result={ok:true,value:{kind:'function',symbol:'y',parameters:['x']}};
         } else if (row.kind === 'function') {
           row.result = { ok: true, value: { kind: 'function', symbol: row.symbol!, parameters: row.parameters } };
         } else if (row.kind === 'point') {
@@ -477,12 +481,50 @@ export function createCalculatorRuntime() {
     });
   }
 
+  function prepareDocumentPlot(input:CalculatorRow,definitions:readonly CalculatorRow[],budget:DocumentBudget,mode:'curve'|'plot'):CalculatorResult<PreparedPlot>{
+    const checked = attempt(() => {
+      if (!Array.isArray(definitions)) reject('invalid-input', 'Потрібний набір визначень.');
+      if (definitions.length > DOCUMENT_LIMITS.maxRows) reject('document-budget', 'Перевищено кількість рядків.');
+      const read = (value: unknown): CalculatorRow => {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) reject('invalid-input', 'Некоректний рядок.');
+        const id = Object.getOwnPropertyDescriptor(value, 'id'), source = Object.getOwnPropertyDescriptor(value, 'source');
+        if (!id || !source || !('value' in id) || !('value' in source)
+          || typeof id.value !== 'string' || !id.value || id.value.length > 128 || typeof source.value !== 'string')
+          reject('invalid-input', 'Рядок потребує власних id і source без accessors.');
+        return { id: id.value, source: source.value };
+      };
+      const row = read(input), rows: CalculatorRow[] = [];
+      for (let i = 0; i < definitions.length; i++) {
+        const element = Object.getOwnPropertyDescriptor(definitions, String(i));
+        if (!element || !('value' in element)) reject('invalid-input', 'Рядки не можуть містити accessors або пропуски.');
+        rows.push(read(element.value));
+      }
+      return { row, rows };
+    });
+    if (!checked.ok) return checked;
+    input = checked.value.row; definitions = checked.value.rows;
+    const own = definitions.find(row => row.id === input.id && row.source === input.source);
+    if(own){
+      const evaluated=evaluate(definitions,budget);
+      if(!evaluated.ok)return evaluated;
+      const row=evaluated.value.rows.find(row=>row.id===input.id);
+      if(row&&!row.result.ok)return row.result;
+      if(row?.kind==='function'){
+        if(row.parameters.length!==1)return {ok:false,diagnostic:{code:'invalid-arity',message:'Площина будує функцію лише одного аргументу.'}};
+        let sequence=0;while(definitions.some(r=>r.id==='@plot#'+sequence))sequence++;
+        const prepared=prepare({id:'@plot#'+sequence,source:row.symbol+'(x)'},definitions,budget,mode);
+        return prepared.ok?{ok:true,value:{...prepared.value,id:input.id,source:input.source}}:prepared;
+      }
+    }
+    return prepare(input,own?definitions.filter(row=>row.id!==input.id):definitions,budget,mode);
+  }
+
   function preparePlot(input: CalculatorRow, definitions: readonly CalculatorRow[] = [], budget: DocumentBudget = {}): CalculatorResult<PreparedPlot> {
-    return prepare(input, definitions, budget, 'plot');
+    return prepareDocumentPlot(input,definitions,budget,'plot');
   }
 
   function prepareExplicitCurve(input: CalculatorRow, definitions: readonly CalculatorRow[] = [], budget: DocumentBudget = {}): CalculatorResult<PreparedExplicitCurve> {
-    const result = prepare(input, definitions, budget, 'curve');
+    const result = prepareDocumentPlot(input,definitions,budget,'curve');
     if (!result.ok) return result;
     return result.value.kind === 'explicit-curve' ? { ok: true, value: result.value }
       : { ok: false, diagnostic: { code: 'invalid-type', message: 'Потрібна явна крива.' } };

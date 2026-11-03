@@ -1,3 +1,4 @@
+import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDocumentStore, createEmptyDocument, createNumericEntity } from '../../src/state/index.ts';
@@ -9,7 +10,7 @@ test('E2.8d: boolean validation атомарна для command/initial/replace,
   store.subscribe(() => notifications++);
   assert.equal(store.getSnapshot().document.expressionVisible, true);
   for (const visible of [undefined, null, 0, 1, 'true', 'false', {}, [], () => false]) {
-    const before = store.getSnapshot(), document = { ...before.document, expressionVisible: visible as boolean };
+    const before = store.getSnapshot(), document = withPrimary({ ...before.document }, { visible: visible as boolean });
     assert.throws(() => store.dispatch({ type: 'set-expression-visible', visible: visible as boolean }));
     assert.throws(() => store.replaceDocument(document));
     assert.throws(() => createDocumentStore(document));
@@ -30,13 +31,13 @@ test('E2.8d: visibility history зберігає source, незалежні ст
   const entity = createNumericEntity({ kind: 'parameter', label: 'w', value: 2 });
   const curveStyle = { ...defaultCurveStyle, width: 7, opacity: 0 };
   const pointStyle = { ...defaultPointStyle, size: 10, opacity: 0.4, marker: 'open' as const };
-  const store = createDocumentStore({ ...createEmptyDocument(), entities: [entity], curveStyle, pointStyle });
+  const store = createDocumentStore(withPrimary({ ...createEmptyDocument(), entities: [entity] }, { curveStyle: curveStyle, pointStyle: pointStyle }));
   store.select(entity.id); store.setNumericDraft(entity.id, '3.'); store.setExpressionSource('x^2');
   const before = store.getSnapshot();
   store.dispatch({ type: 'set-expression-visible', visible: false });
   let now = store.getSnapshot();
   assert.strictEqual(now.versions, before.versions); assert.deepEqual(now.session, before.session);
-  assert.deepEqual(now.document, { ...before.document, expressionVisible: false });
+  assert.deepEqual(now.document, withPrimary({ ...before.document }, { visible: false }));
   assert.equal(now.history.undoDepth, 1);
   for (const source of ['(2,4)', '1+', '1/x']) store.setExpressionSource(source);
   const versions = store.getSnapshot().versions;

@@ -1,3 +1,4 @@
+import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mountKeyboardPan } from '../../src/plot/keyboard-pan.ts';
@@ -11,9 +12,7 @@ function harness(v = viewport) {
   const host = Object.assign(new EventTarget(), { ownerDocument: doc, getBoundingClientRect: () => rect });
   doc.activeElement = host;
   const entity = createNumericEntity({ kind: 'parameter', label: 'w', value: 7 });
-  const store = createDocumentStore({ ...createEmptyDocument(), viewport: v, expressionSource: 'x+1', entities: [entity],
-    curveStyle: { color: '#123456', width: 3, opacity: 0.5, line: 'dashed' },
-    pointLabel: { text: 'P', visible: true }, curveLabel: { text: 'C', visible: true } });
+  const store = createDocumentStore(withPrimary({ ...createEmptyDocument(), viewport: v, entities: [entity] }, { source: 'x+1', curveStyle: { color: '#123456', width: 3, opacity: 0.5, line: 'dashed' }, pointLabel: { text: 'P', visible: true }, curveLabel: { text: 'C', visible: true } }));
   store.select(entity.id); store.setNumericDraft(entity.id, '-');
   const messages: string[] = [], commands: unknown[] = [];
   const dispatch = store.dispatch;

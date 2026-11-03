@@ -1,10 +1,12 @@
-import { copyCurveLabel, defaultCurveLabel, sameCurveLabel } from '../plot/curve-label.ts';
+import { copyItems, createMathItem, mathItems, PRIMARY_ITEM_ID } from './items.ts';
+import type { CalculatorItem } from './items.ts';
+import { defaultCurveLabel } from '../plot/curve-label.ts';
 import type { CurveLabel } from '../plot/curve-label.ts';
-import { copyCurveStyle, defaultCurveStyle, sameCurveStyle } from '../plot/styles.ts';
-import { copyPointStyle, defaultPointStyle, samePointStyle } from '../plot/styles.ts';
+import { defaultCurveStyle } from '../plot/styles.ts';
+import { defaultPointStyle } from '../plot/styles.ts';
 import type { PointStyle } from '../plot/styles.ts';
 import type { CurveStyle } from '../plot/styles.ts';
-import { copyPointLabel, defaultPointLabel, samePointLabel } from '../plot/point-label.ts';
+import { defaultPointLabel } from '../plot/point-label.ts';
 import type { PointLabel } from '../plot/point-label.ts';
 
 declare const entityIdBrand: unique symbol;
@@ -23,6 +25,7 @@ export type Viewport = Readonly<{ xMin: number; xMax: number; yMin: number; yMax
 export const defaultViewport: Viewport = Object.freeze({ xMin: -10, xMax: 10, yMin: -10, yMax: 10 });
 export type LabDocument = Readonly<{
   entities: readonly NumericEntity[];
+  items: readonly CalculatorItem[];
   viewport: Viewport;
   expressionSource: string;
   expressionVisible: boolean;
@@ -31,6 +34,8 @@ export type LabDocument = Readonly<{
   pointLabel: PointLabel;
   curveLabel: CurveLabel;
 }>;
+
+export type LabDocumentInput = LabDocument | Omit<LabDocument,'items'> | Pick<LabDocument,'items'|'entities'|'viewport'>;
 
 export function createNumericEntity(
   data: Pick<NumericEntity, 'kind' | 'label' | 'value'>,
@@ -41,7 +46,7 @@ export function createNumericEntity(
 }
 
 export function createEmptyDocument(): LabDocument {
-  return copyDocument({ entities: [], viewport: defaultViewport, expressionSource: '', expressionVisible: true, curveStyle: defaultCurveStyle, pointStyle: defaultPointStyle, pointLabel: defaultPointLabel, curveLabel: defaultCurveLabel });
+  return copyDocument({ entities: [], viewport: defaultViewport, items:[createMathItem('',PRIMARY_ITEM_ID)] });
 }
 
 function validateEntity(entity: NumericEntity): void {
@@ -55,13 +60,18 @@ function validateEntity(entity: NumericEntity): void {
 
 // Копія на межі store: caller не отримує змоги змінити snapshot своїми посиланнями.
 // Це перевірка внутрішнього типізованого API, не валідатор зовнішнього файла E5.
-export function copyDocument(document: LabDocument): LabDocument {
-  if (typeof document.expressionSource !== 'string') throw new Error('Source виразу має бути текстом.');
-  if (typeof document.expressionVisible !== 'boolean') throw new Error('Видимість графіка має бути boolean.');
-  const curveStyle = copyCurveStyle(document.curveStyle);
-  const pointStyle = copyPointStyle(document.pointStyle);
-  const pointLabel = copyPointLabel(document.pointLabel);
-  const curveLabel = copyCurveLabel(document.curveLabel);
+export function copyDocument(document: LabDocumentInput): LabDocument {
+  // Normalize the former single-row construction API once. Stored documents
+  // contain only items; legacy properties below are nonenumerable read views.
+  const projected=['expressionSource','expressionVisible','curveStyle','pointStyle','pointLabel','curveLabel'] as const;
+  let items:readonly CalculatorItem[]=('items' in document?document.items:undefined)??[createMathItem('',PRIMARY_ITEM_ID)];
+  const patch:Record<string,unknown>={};
+  for(const key of projected){const d=Object.getOwnPropertyDescriptor(document,key);if(d&&'value' in d)patch[key==='expressionSource'?'source':key==='expressionVisible'?'visible':key]=d.value;}
+  if(Object.keys(patch).length){const first=items.find(i=>i.kind==='math');
+    if(first)items=items.map(i=>i===first?{...i,...patch} as CalculatorItem:i);
+    else items=[...items,{...createMathItem('',PRIMARY_ITEM_ID),...patch} as CalculatorItem];
+  }
+  items=copyItems(items);
   const ids = new Set<EntityId>();
   const entities = document.entities.map(entity => {
     validateEntity(entity);
@@ -75,12 +85,13 @@ export function copyDocument(document: LabDocument): LabDocument {
   if (![xMin, xMax, yMin, yMax].every(Number.isFinite) || xMin >= xMax || yMin >= yMax) {
     throw new Error('Область графіка потребує скінченних упорядкованих меж.');
   }
-  return Object.freeze({
-    entities: Object.freeze(entities), viewport: Object.freeze({ xMin, xMax, yMin, yMax }),
-    expressionSource: document.expressionSource,
-    expressionVisible: document.expressionVisible,
-    curveStyle, pointStyle, pointLabel, curveLabel,
-  });
+  const result={entities:Object.freeze(entities),viewport:Object.freeze({xMin,xMax,yMin,yMax}),items};
+  const first=()=>mathItems(result)[0];
+  const views={expressionSource:()=>first()?.source??'',expressionVisible:()=>first()?.visible??true,
+    curveStyle:()=>first()?.curveStyle??defaultCurveStyle,pointStyle:()=>first()?.pointStyle??defaultPointStyle,
+    pointLabel:()=>first()?.pointLabel??defaultPointLabel,curveLabel:()=>first()?.curveLabel??defaultCurveLabel};
+  Object.defineProperties(result,Object.fromEntries(Object.entries(views).map(([key,get])=>[key,{get,enumerable:false}])));
+  return Object.freeze(result) as LabDocument;
 }
 
 export function requireEntity(document: LabDocument, id: EntityId): NumericEntity {
@@ -103,15 +114,11 @@ export function compareDocuments(before: LabDocument, after: LabDocument) {
   };
   const viewport = (['xMin', 'xMax', 'yMin', 'yMax'] as const)
     .some(key => !Object.is(before.viewport[key], after.viewport[key]));
-  const changed = before.expressionVisible !== after.expressionVisible
-    || !samePointLabel(before.pointLabel, after.pointLabel)
-    || !sameCurveLabel(before.curveLabel, after.curveLabel)
-    || !samePointStyle(before.pointStyle, after.pointStyle) || viewport || !sameCurveStyle(before.curveStyle, after.curveStyle)
-    || before.expressionSource !== after.expressionSource || before.entities.length !== after.entities.length
-    || after.entities.some((entity, index) => {
-      const old = before.entities[index];
-      return old?.id !== entity.id || old.kind !== entity.kind || old.label !== entity.label
-        || !Object.is(old.value, entity.value) || old.visible !== entity.visible;
+  const changed = viewport || JSON.stringify(before.items)!==JSON.stringify(after.items)
+    || before.entities.length!==after.entities.length||after.entities.some((entity,index)=>{
+      const old=before.entities[index];return old?.id!==entity.id||old.kind!==entity.kind||old.label!==entity.label||!Object.is(old.value,entity.value)||old.visible!==entity.visible;
     });
-  return { changed, math: before.expressionSource !== after.expressionSource || numericChanged('parameter'), input: numericChanged('input'), viewport };
+  const projection=(d:LabDocument)=>mathItems(d).filter(i=>i.source.trim()).map(i=>[i.id,i.source]).sort((a,b)=>a[0].localeCompare(b[0]));
+  return { changed, math:JSON.stringify(projection(before))!==JSON.stringify(projection(after))||numericChanged('parameter'),input:numericChanged('input'),viewport };
+
 }

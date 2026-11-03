@@ -29,10 +29,12 @@ export function isReadinessResponse(value: unknown, token: string): value is Rea
 
 export const COMPUTE_PROTOCOL_VERSION = 1;
 export const WIRE_LIMITS = Object.freeze({ maxNodes: 400_000, maxStringUnits: 2_000_000, maxDepth: 160, maxBytes: 8_000_000 });
-export interface PlotSnapshot { readonly curves: readonly CalculatorRow[]; readonly viewport: PlotViewport; readonly budget?: SamplingBudget }
+export interface PlotSnapshot { readonly curves: readonly CalculatorRow[]; readonly viewport: PlotViewport; readonly budget?: SamplingBudget; readonly automatic?: true }
 export interface PlotGeometry {
   readonly viewport: PlotViewport;
   readonly limits: SamplingLimits;
+  readonly automatic?: true;
+  readonly diagnostic?: CalculatorDiagnostic;
   // Existing plot input slots can hold a sampled curve or an atomic point.
   readonly curves: readonly (CalculatorRow & { readonly result: CalculatorResult<SampledCurve | NumericPoint> })[];
 }
@@ -138,8 +140,9 @@ export function isComputeSnapshot(value: unknown): value is ComputeSnapshot {
       && counter(limit) && limit > 0 && limit <= limits[key])) return false;
   }
   if (value.plot !== undefined) {
-    if (!record(value.plot) || !keys(value.plot, ['curves', 'viewport'], ['budget']) || !isViewport(value.plot.viewport)
-      || !Array.isArray(value.plot.curves) || value.plot.curves.length < 1 || value.plot.curves.length > PLOT_LIMITS.maxCurves) return false;
+    if (!record(value.plot) || !keys(value.plot, ['curves', 'viewport'], ['budget','automatic']) || !isViewport(value.plot.viewport)
+      || !Array.isArray(value.plot.curves) || (value.plot.automatic===true?value.plot.curves.length!==0:value.plot.curves.length<1) || value.plot.curves.length > PLOT_LIMITS.maxCurves) return false;
+    if(value.plot.automatic!==undefined&&value.plot.automatic!==true)return false;
     const ids = new Set<string>();
     for (const curve of value.plot.curves) {
       if (!record(curve) || !keys(curve, ['id', 'source']) || !token(curve.id) || !text(curve.source) || ids.has(curve.id)) return false;
@@ -204,7 +207,7 @@ function calculatorDocument(value: unknown): boolean {
   return record(value) && keys(value, ['rows', 'symbols']) && Array.isArray(value.rows)
     && value.rows.length <= DOCUMENT_LIMITS.maxRows && value.rows.every(row =>
       record(row) && keys(row, ['id', 'source', 'kind', 'parameters', 'dependencies', 'result'], ['symbol', 'ast'])
-      && token(row.id) && text(row.source) && ['expression', 'variable', 'function', 'point', 'invalid'].includes(row.kind as string)
+      && token(row.id) && text(row.source) && ['expression', 'variable', 'function', 'curve', 'point', 'invalid'].includes(row.kind as string)
       && strings(row.parameters) && strings(row.dependencies) && result(row.result, calculatorValue)
       && (row.symbol === undefined || token(row.symbol)) && (row.ast === undefined || ast(row.ast)))
     && Array.isArray(value.symbols) && value.symbols.length <= DOCUMENT_LIMITS.maxRows && value.symbols.every(symbol =>
@@ -219,9 +222,10 @@ function numericPoint(value: unknown): value is NumericPoint {
 }
 
 export function isPlotGeometry(value: unknown): value is PlotGeometry {
-  if (!isWireData(value) || !record(value) || !keys(value, ['viewport', 'limits', 'curves']) || !isViewport(value.viewport)
+  if (!isWireData(value) || !record(value) || !keys(value, ['viewport', 'limits', 'curves'], ['automatic','diagnostic']) || !isViewport(value.viewport)
     || !record(value.limits) || Object.keys(value.limits).length !== Object.keys(SAMPLING_LIMITS).length
-    || !Array.isArray(value.curves) || value.curves.length < 1 || value.curves.length > PLOT_LIMITS.maxCurves) return false;
+    || !Array.isArray(value.curves) || (value.curves.length<1&&value.automatic!==true) || value.curves.length > PLOT_LIMITS.maxCurves) return false;
+  if(value.automatic!==undefined&&value.automatic!==true||value.diagnostic!==undefined&&(value.automatic!==true||!diagnostic(value.diagnostic)))return false;
   let limits: SamplingLimits;
   try { limits = samplingLimits(value.limits); } catch { return false; }
   const viewport = value.viewport;

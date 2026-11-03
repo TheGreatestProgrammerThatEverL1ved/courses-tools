@@ -20,8 +20,7 @@ async function nativeWheel(page, dx, dy) {
 async function load(page, kind = 'point', viewport = V) {
   await page.evaluate(({ kind, viewport }) => {
     const s = window.__plot.store;
-    s.replaceDocument({ ...s.getSnapshot().document, expressionSource: kind === 'point' ? '(8,-4)' : 'x-12', viewport,
-      pointLabel: { text: 'Wheel P', visible: true }, curveLabel: { text: 'Wheel C', visible: true } });
+    s.replaceDocument({ ...s.getSnapshot().document, viewport, items: (s.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: kind === 'point' ? '(8,-4)' : 'x-12', pointLabel: { text: 'Wheel P', visible: true }, curveLabel: { text: 'Wheel C', visible: true }} : item) });
   }, { kind, viewport });
   await currentPlot(page, kind, 'wheel initial');
 }
@@ -70,7 +69,7 @@ test('E2.9g.3: wheel input, native default and viewport ownership', { timeout: 1
     });
     try { await body(page); evidence.scenarios.push({ name, snapshot: (await plotSnapshot(page)).snapshot,
       events: await page.evaluate(() => window.__wheel) }); }
-    catch (error) { await preserveFitFailure(page, name, error); }
+    catch (error) { evidence.failures??=[];evidence.failures.push({name,events:await page.evaluate(()=>window.__wheel)});await preserveFitFailure(page, name, error); }
   });
 
   await scenario('native wheel burst/frozen anchor/hover focus, Ctrl, one Undo/Redo, current point/curve and both labels', async page => {
@@ -78,10 +77,15 @@ test('E2.9g.3: wheel input, native default and viewport ownership', { timeout: 1
       await load(page, kind); await page.locator('math-field').focus();
       const active = await page.evaluateHandle(() => document.activeElement);
       const { r, x, y } = await position(page);
-      await nativeWheel(page, 0, -300); await page.mouse.move(x + 12, y + 9); await nativeWheel(page, 0, -300);
+      const count=await page.evaluate(()=>window.__wheel.length);
+      // Deliver the native burst without observation round trips between input
+      // events; a delayed second gesture is not a frozen-anchor fixture.
+      await page.mouse.wheel(0,-300); await page.mouse.move(x+12,y+9); await page.mouse.wheel(0,-300);
+      await page.waitForFunction(n=>window.__wheel.length>=n+2,count);
       await idle(page); await currentPlot(page, kind, 'wheel burst');
       assert.equal(await page.evaluate(el => document.activeElement === el, active), true); await active.dispose();
       const events = await page.evaluate(() => window.__wheel.slice(-2));
+      assert.ok(events[1].at-events[0].at<180,JSON.stringify(events));
       assert.ok(events.every(e => e.trusted && e.prevented && e.mode === 0));
       const after = (await plotSnapshot(page)).snapshot;
       closeBounds(after.document.viewport, expected(V, r, events[0].x, events[0].y, .5));
@@ -132,6 +136,9 @@ test('E2.9g.3: wheel input, native default and viewport ownership', { timeout: 1
     await page.setViewportSize({ width: 390, height: 844 });
     const start = { xMin: -10, xMax: 10, yMin: -10, yMax: 10 };
     for (const [kind, atEdge] of [['point', false], ['curve', false], ['point', true]]) {
+      // The long calculator list precedes the narrow plot. Keep the true
+      // scrolling regression narrow; the page-edge control uses desktop layout.
+      await page.setViewportSize(atEdge?{width:1366,height:768}:{width:390,height:844});
       await page.evaluate(() => window.scrollTo(0, 0)); await frame(page);
       await load(page, kind, start);
       if (kind === 'point') {
@@ -201,7 +208,7 @@ test('E2.9g.3: wheel input, native default and viewport ownership', { timeout: 1
     await page.evaluate(() => window.__plot.store.setExpressionSource('(8,-3)'));
     assert.equal(await synthetic(page, { cancelable: false }), false); await frame(page);
     let s = (await plotSnapshot(page)).snapshot; closeBounds(s.document.viewport, V);
-    assert.equal(s.document.expressionSource, '(8,-3)'); assert.equal(s.history.redoDepth, 1);
+    assert.equal(s.document.items.find(i => i.kind === 'math').source, '(8,-3)'); assert.equal(s.history.redoDepth, 1);
     // A new modifier class starts immediately; invalid input rolls back its preview.
     await synthetic(page, { ctrlKey: true }); await frame(page);
     assert.equal(await synthetic(page, { ctrlKey: true, deltaMode: 99 }), true);

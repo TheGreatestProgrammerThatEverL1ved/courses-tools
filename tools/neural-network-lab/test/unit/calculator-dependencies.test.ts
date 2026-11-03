@@ -174,7 +174,7 @@ test('E2.4: Greek aliases, simple indices, source/ID та cloneable immutable sn
 });
 
 test('E2.4: reserved/unsupported syntax, accessors, shape та ізоляція документа', () => {
-  for (const source of ['x=2', 'y=2', 'π=2', 'e=2', 'i=2', 'f(π)=2', 'f(x+x)=2', 'ab=2']) {
+  for (const source of ['x=2', 'π=2', 'e=2', 'i=2', 'f(π)=2', 'f(x+x)=2', 'ab=2']) {
     diagnostic(document(rows(source, '7')), 'row-0', 'invalid-definition');
   }
   for (const source of ['eval("2+3")', '<script>2</script>', '\\href{x}{2}', '\\sin(2)', 'a=1=2']) {

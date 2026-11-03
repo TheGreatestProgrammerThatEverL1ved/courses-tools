@@ -1,3 +1,4 @@
+import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mountTouchNavigation } from '../../src/plot/touch-navigation.ts';
@@ -40,7 +41,7 @@ function harness(viewport = V) {
     setPointerCapture(id: number) { captures.add(id); captureAction(); },
     releasePointerCapture(id: number) { captures.delete(id); releaseAction(); },
   });
-  const store = createDocumentStore({ ...createEmptyDocument(), viewport, expressionSource: 'x' });
+  const store = createDocumentStore(withPrimary({ ...createEmptyDocument(), viewport }, { source: 'x' }));
   for (const key of ['beginTransaction', 'updateTransaction', 'commitTransaction', 'cancelTransaction'] as const) {
     const original = store[key];
     (store as any)[key] = (...args: any[]) => { if (store.isNotifying()) forbidden++; return (original as any)(...args); };

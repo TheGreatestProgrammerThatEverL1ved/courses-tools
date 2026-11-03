@@ -50,9 +50,7 @@ test('E2.9c.2: keyboard pan, accepted geometry та lifecycle', { timeout: 18000
   await t.test('E2.9c.2: four directions/Shift, real autorepeat and one undo/redo per keydown, point/curve and both labels', async t => {
     const page = await open(t);
     for (const kind of ['point', 'curve']) {
-      await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-        expressionSource: kind === 'point' ? '(3,0)' : 'x+1', viewport: { xMin: -4, xMax: 12, yMin: -6, yMax: 10 },
-        pointLabel: { text: 'Keys P', visible: true }, curveLabel: { text: 'Keys C', visible: true } }), kind);
+      await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport: { xMin: -4, xMax: 12, yMin: -6, yMax: 10 }, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: kind === 'point' ? '(3,0)' : 'x+1', pointLabel: { text: 'Keys P', visible: true }, curveLabel: { text: 'Keys C', visible: true }} : item) }), kind);
       await currentPlot(page, kind, `${t.name}: ${kind} initial/resize`); await planeFocus(page);
       const states = [(await plotSnapshot(page)).snapshot.document.viewport];
       const cases = [['ArrowLeft', -10, 0], ['ArrowRight', 10, 0], ['ArrowUp', 0, -10], ['ArrowDown', 0, 10],
@@ -141,13 +139,11 @@ test('E2.9c.2: keyboard pan, accepted geometry та lifecycle', { timeout: 18000
     await page.waitForFunction(() => window.__plot.store.getSnapshot().document.viewport.xMin !== -10);
     await unchanged(() => page.keyboard.press('ArrowRight'));
     await page.keyboard.press('Escape'); await page.mouse.up();
-    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-      expressionSource: '', viewport: { xMin: -10, xMax: 10, yMin: 1.6e308, yMax: Number.MAX_VALUE } }));
+    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport: { xMin: -10, xMax: 10, yMin: 1.6e308, yMax: Number.MAX_VALUE }, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: ''} : item) }));
     await planeFocus(page);
     await unchanged(() => page.keyboard.press('Shift+ArrowDown'));
     await page.locator('.plot-pan-error').waitFor(); assert.match(await page.locator('.plot-pan-error').textContent(), /Не вдалося зсунути графік/);
-    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-      expressionSource: '(2,4)', viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 } }));
+    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: '(2,4)'} : item) }));
     await currentPlot(page, 'point', t.name); await page.keyboard.press('ArrowLeft'); await currentPlot(page, 'point', t.name);
     assert.equal(await page.locator('.plot-pan-error').count(), 0);
   });
@@ -155,9 +151,7 @@ test('E2.9c.2: keyboard pan, accepted geometry та lifecycle', { timeout: 18000
   await t.test('E2.9c.2: pending/burst repeat uses latest bounds, stale duplicate response cannot restore geometry or either label', async t => {
     const page = await open(t, origin, true);
     for (const kind of ['point', 'curve']) {
-      await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-        expressionSource: kind === 'point' ? '(2,4)' : 'x', viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 },
-        pointLabel: { text: 'Latest keys P', visible: true }, curveLabel: { text: 'Latest keys C', visible: true } }), kind);
+      await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: kind === 'point' ? '(2,4)' : 'x', pointLabel: { text: 'Latest keys P', visible: true }, curveLabel: { text: 'Latest keys C', visible: true }} : item) }), kind);
       await currentPlot(page, kind, `${t.name}: ${kind} initial/resize`); await planeFocus(page);
       await page.evaluate(() => { window.__hold = true; window.__plot.store.setExpressionSource('x+1'); });
       await page.waitForFunction(() => window.__delayed.length > 0);
@@ -195,9 +189,7 @@ test('E2.9c.2: keyboard pan, accepted geometry та lifecycle', { timeout: 18000
     for (const theme of ['light', 'dark']) {
       await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
       for (const kind of ['point', 'curve']) {
-        await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-          expressionSource: kind === 'point' ? '(2,4)' : 'x', viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 },
-          pointLabel: { text: 'Keyboard P', visible: true }, curveLabel: { text: 'Keyboard C', visible: true } }), kind);
+        await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: kind === 'point' ? '(2,4)' : 'x', pointLabel: { text: 'Keyboard P', visible: true }, curveLabel: { text: 'Keyboard C', visible: true }} : item) }), kind);
         for (const [layout, width, height] of [['desktop', 1366, 768], ['narrow', 390, 844], ['return', 1366, 768]]) {
           await page.setViewportSize({ width, height }); await currentPlot(page, kind, `${t.name}: ${kind} initial/resize`); await planeFocus(page);
           const before = await plotSnapshot(page), v = (await publication(page)).geometry.viewport;

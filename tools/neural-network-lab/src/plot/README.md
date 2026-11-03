@@ -447,7 +447,7 @@ Mouse down та застосування pan-frame перевіряють той
 
 Wheel/pinch/touch, налаштування осей та persistence не додані. Повні D-04/A-02 і глобальні PERF не оголошуються завершеними.
 
-[Контракт решти wheel/touch/pinch E2.9f](../../docs/VIEWPORT_NAVIGATION_CONTRACT.md) прийнято незалежним review за повідомленням користувача; P1–P6 погоджено в дорученнях g.1/g.3/h.1; однопальцевий touch h.1 описано нижче, pinch h.2 відкритий. Чисту арифметику g.1, прийнятий lifecycle g.2 і wheel input g.3 описано нижче. [Окремі implementation-ID](../../IMPLEMENTATION_PLAN.md#viewport-navigation-steps).
+[Контракт решти wheel/touch/pinch E2.9f](../../docs/VIEWPORT_NAVIGATION_CONTRACT.md) прийнято незалежним review за повідомленням користувача; P1–P6 погоджено в дорученнях g.1/g.3/h.1; однопальцевий touch h.1 описано нижче, pinch h.2 відкритий. Чисту арифметику g.1, прийнятий lifecycle g.2 і wheel input g.3 описано нижче. [Окремі implementation-ID](../../docs/IMPLEMENTATION_REFERENCE.md#viewport-navigation-steps).
 
 ## Числова трансформація viewport E2.9g.1
 

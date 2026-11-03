@@ -47,7 +47,7 @@ store.undo(); // w = 2, той самий weight.id
 ```
 ## Ревізії
 
-Правила [§W](../../IMPLEMENTATION_PLAN.md#workers) реалізовані для наявних типів:
+Правила [§W](../../docs/IMPLEMENTATION_REFERENCE.md#workers) реалізовані для наявних типів:
 
 | Версія | Коли змінюється |
 | --- | --- |

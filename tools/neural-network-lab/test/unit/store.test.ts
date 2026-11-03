@@ -402,7 +402,7 @@ test('заміна документа атомарна, створює нови�
   assert.equal(events.length, 1);
   assert.deepEqual(revisions(store), [1, 0, 0, 0]);
   assert.deepEqual(store.getSnapshot().history, { undoDepth: 0, redoDepth: 0, transactionActive: false });
-  assert.deepEqual(store.getSnapshot().session, { selectedEntityId: null, selectedItemId: 'editor-expression', numericDraft: null });
+  assert.deepEqual(store.getSnapshot().session, { selectedEntityId: null, selectedNetworkId: null, selectedItemId: 'editor-expression', numericDraft: null });
   assert.equal(store.undo(), false);
   assert.equal(store.redo(), false);
   replacement.entities[0].value = -999;

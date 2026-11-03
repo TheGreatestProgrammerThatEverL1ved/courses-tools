@@ -83,6 +83,7 @@ export function PlotPanel({ store, transactionActive, onCalculation }: { store: 
     rendererRef.current?.renderScene(state.plots??[],state.viewport);
   }, [state, visual]);
   return <div className="plot-panel" data-phase={state.phase} data-visible={state.visible}
+    data-network-updating={state.phase==='waiting'&&!!state.network}
     data-geometry={state.plots?.some(p=>p.preview)?'preview':state.plots?.some(p=>p.point||p.curve)?'accepted':'empty'}
     data-preview-origin={state.preview?.origin.requestId} aria-busy={state.phase === 'waiting'}>
     <div className="plot-surface">
@@ -93,7 +94,7 @@ export function PlotPanel({ store, transactionActive, onCalculation }: { store: 
     </div>
     <div className="plot-notice">
       <p id={instructionsId} className="visually-hidden">{locked ? 'Навігацію графіка заблоковано. ' : 'Стрілки рухають графік на 10 пікселів, Shift зі стрілкою — на 40. '}Tab або Shift+Tab — вихід із площини. Коліщатко / Ctrl+коліщатко — масштаб графіка. Для масштабу сторінки перемістіть курсор за площину. Один палець рухає графік; два — рухають і масштабують. Третій скасовує жест. Для прокрутки сторінки заблокуйте вид або почніть поза площиною. Escape — скасувати жест.</p>
-      <p className="plot-fit-target">Ціль fit: {selectedItem?.kind === 'math' ? `рядок ${snapshot.document.items.slice(0, selectedIndex + 1).filter(item => item.kind === 'math').length}: ${selectedItem.source ? selectedItem.source.slice(0,40)+(selectedItem.source.length>40?'…':'') : 'порожній'}` : 'оберіть математичний рядок'}</p>
+      <p className="plot-fit-target">Ціль fit: {selectedItem?.kind === 'math' ? `рядок ${snapshot.document.items.slice(0, selectedIndex + 1).filter(item => item.kind === 'math').length}: ${selectedItem.binding ? 'пов’язана формула мережі; для fit створіть незалежну копію' : selectedItem.source ? selectedItem.source.slice(0,40)+(selectedItem.source.length>40?'…':'') : 'порожній'}` : 'оберіть математичний рядок'}</p>
       <div className="plot-navigation">
         <button type="button" className="plot-lock" aria-label="Блокування виду" aria-pressed={locked}
           title={locked ? 'Розблокувати навігацію графіка' : 'Заблокувати навігацію графіка'}

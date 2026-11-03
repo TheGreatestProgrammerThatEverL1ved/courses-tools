@@ -163,3 +163,27 @@ html:has(.inspector[open]) { overflow: hidden; }
 .item-actions button:hover { background: var(--color-hover); }
 .item-actions button:disabled { opacity: 0.5; cursor: default; }
 .item-toolbar button { font-size: 12px; padding: 5px 8px; }
+
+.network-controls, .parameter-inspector, .network-number { display: grid; gap: .55rem; min-width: 0; }
+.network-controls fieldset, .parameter-inspector fieldset { min-width: 0; display: grid; gap: .5rem; border: 1px solid var(--color-border); border-radius: .5rem; margin: .4rem 0; }
+.network-controls label, .network-number label { display: grid; gap: .25rem; min-width: 0; }
+.network-controls input, .network-number input, .network-controls select { min-width: 0; width: 100%; box-sizing: border-box; }
+.network-controls input[type=checkbox] { width: auto; justify-self: start; }
+.network-number { border-block-end: 1px solid var(--color-border); padding-block: .5rem; }
+.network-number details label { display: inline-grid; width: 30%; margin-inline-end: 2%; }
+.network-svg-scroll { max-width: 100%; overflow: auto; }
+.network-svg-scroll svg { color: var(--color-text); }
+.network-svg-scroll text { fill: currentColor; font-size: 12px; paint-order: stroke; stroke: var(--color-surface); stroke-width: 3px; stroke-linejoin: round; }
+.network-edge { stroke: var(--color-text-muted); stroke-width: 1.5px; }
+.network-edge-hit { stroke: transparent; stroke-width: 14px; cursor: pointer; }
+.network-node { fill: var(--color-surface); stroke: var(--color-text-muted); stroke-width: 2px; }
+.network-svg-scroll [role=button] { cursor: pointer; }
+.network-svg-scroll [role=button]:focus-visible { outline: 3px solid var(--color-focus); }
+.network-svg-scroll .selected { stroke: var(--color-focus); stroke-width: 3px; }
+.network-node-value { font-size: 10px !important; }
+.network-outputs { display: flex; flex-wrap: wrap; gap: .75rem; }
+.network-diagram[aria-busy=true] .network-svg-scroll, .network-diagram[aria-busy=true] .network-outputs { opacity: .55; }
+.parameter-inspector p, .linked-expression { overflow-wrap: anywhere; }
+.linked-expression output { display: block; margin-block: .5rem; }
+.network-diagram > p { font-size: .85rem; margin-block: .4rem; }
+.plot-panel[data-network-updating=true] .plot-renderer { opacity: .55; }

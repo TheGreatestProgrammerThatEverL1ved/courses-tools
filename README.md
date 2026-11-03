@@ -13,6 +13,8 @@
 | Значення `COURSE_TOOL` | Інструмент | Статус |
 | --- | --- | --- |
 | `neural-network-lab` | [Редактор нейромереж і графічний калькулятор](tools/neural-network-lab/README.md) | Багаторядковий калькулятор package/P1; [робочий UI, перевірки й межі](tools/neural-network-lab/README.md#package-p1). Редактор мережі — P2 |
+Package/P2 додає [редактор мережі, параметри, схему та linked-графіки](tools/neural-network-lab/README.md#package-p2) від бази P1 `e3ed1fe`. Числові та інтеграційні перевірки й обмеження reviewer-доказів зібрано в [P2_RESULTS.md](tools/neural-network-lab/docs/P2_RESULTS.md). Файлове збереження P3 і фізичний C1 ще не виконані.
+
 ## Структура
 
 | Шлях | Призначення |

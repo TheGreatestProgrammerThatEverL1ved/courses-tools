@@ -1,3 +1,4 @@
+import { hasNetworkEntity } from '../network/model.ts';
 import { mathItems, requireItem, requireMathItem, preserveItemSources } from './items.ts';
 import type { ItemId } from './items.ts';
 import { applyCommand } from './commands.ts';
@@ -13,6 +14,7 @@ import type { WorkspaceLayout } from './workspace.ts';
 export type NumericDraft = Readonly<{ entityId: EntityId; text: string }>;
 export type EditorSession = Readonly<{
   selectedEntityId: EntityId | null;
+  selectedNetworkId: string | null;
   selectedItemId: ItemId | null;
   numericDraft: NumericDraft | null;
 }>;
@@ -26,7 +28,7 @@ export type StoreSnapshot = Readonly<{
 
 type Transaction = Readonly<{ document: LabDocument; session: EditorSession; sourceIds: readonly ItemId[]; token:object }>;
 type Listener = (snapshot: StoreSnapshot) => void;
-const emptySession = (document: LabDocument): EditorSession => Object.freeze({ selectedEntityId: null, selectedItemId:document.items[0]?.id??null,numericDraft: null });
+const emptySession = (document: LabDocument): EditorSession => Object.freeze({ selectedEntityId: null, selectedNetworkId:null, selectedItemId:document.items[0]?.id??null,numericDraft: null });
 
 function increment(value: number): number {
   if (!Number.isSafeInteger(value + 1)) throw new Error('Вичерпано лічильник версій.');
@@ -53,7 +55,7 @@ function reconcileSession(session: EditorSession, before: LabDocument, after: La
     const next = after.entities.find(entity => entity.id === numericDraft!.entityId);
     if (!next || !old || !Object.is(old.value, next.value)) numericDraft = null;
   }
-  return Object.freeze({ selectedEntityId, numericDraft,selectedItemId:after.items.some(i=>i.id===session.selectedItemId)?session.selectedItemId:after.items[0]?.id??null });
+  return Object.freeze({ selectedEntityId, selectedNetworkId:after.network&&session.selectedNetworkId&&hasNetworkEntity(after.network,session.selectedNetworkId)?session.selectedNetworkId:null, numericDraft,selectedItemId:after.items.some(i=>i.id===session.selectedItemId)?session.selectedItemId:after.items[0]?.id??null });
 }
 
 // Приймає завершений десятковий literal, включно з експонентою; не формулу.
@@ -160,8 +162,17 @@ export function createDocumentStore(initialDocument: LabDocumentInput = createEm
     },
     selectItem(id:ItemId|null):boolean {
       assertWritable();if(id!==null)requireItem(snapshot.document,id);
-      if(id===snapshot.session.selectedItemId)return false;
-      publish(snapshot.document,Object.freeze({...snapshot.session,selectedItemId:id}),history,transaction);return true;
+      const item=snapshot.document.items.find(i=>i.id===id),binding=item?.kind==='math'?item.binding:undefined;
+      const networkId=binding&&snapshot.document.network?.id===binding.networkId&&hasNetworkEntity(snapshot.document.network,binding.neuronId)?binding.neuronId:binding?null:snapshot.session.selectedNetworkId;
+      if(id===snapshot.session.selectedItemId&&networkId===snapshot.session.selectedNetworkId)return false;
+      publish(snapshot.document,Object.freeze({...snapshot.session,selectedItemId:id,selectedNetworkId:networkId}),history,transaction);return true;
+    },
+    selectNetwork(id:string|null):boolean {
+      assertWritable();if(id!==null&&(!snapshot.document.network||!hasNetworkEntity(snapshot.document.network,id)))throw Error('Об’єкт мережі відсутній.');
+      if(id===snapshot.session.selectedNetworkId)return false;
+      const owner=snapshot.document.network?.layers.flatMap(l=>l.neurons).find(n=>n.id===id||n.bias.id===id||n.weights.some(w=>w.id===id))?.id??id;
+      const item=snapshot.document.items.find(i=>i.kind==='math'&&i.binding?.networkId===snapshot.document.network?.id&&i.binding?.neuronId===owner);
+      publish(snapshot.document,Object.freeze({...snapshot.session,selectedNetworkId:id,...(item?{selectedItemId:item.id}:{})}),history,transaction);return true;
     },
     // Налаштування UI не займають document history й не переривають чернетку/транзакцію.
     setWorkspaceLayout(layout: WorkspaceLayout): boolean {

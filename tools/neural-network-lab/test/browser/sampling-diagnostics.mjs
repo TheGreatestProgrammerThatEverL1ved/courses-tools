@@ -23,8 +23,8 @@ export function samplingDiagnosticsPlugin(onGraph = () => {}) {
     } else if (id.endsWith('/src/workers/evaluate.ts')) {
       out = replace(out, '    const budget = (remaining: number)',
         "    if (meter) samplingTiming.meter(meter);\n    samplingTiming.mark('document-start');\n    const budget = (remaining: number)");
-      out = replace(out, '    if (!snapshot.plot) return { result };',
-        "    samplingTiming.mark('document-end');\n    if (!snapshot.plot) return { result };");
+      out = replace(out, '    if (!snapshot.plot) return { result, ...(network?{network}:{}) };',
+        "    samplingTiming.mark('document-end');\n    if (!snapshot.plot) return { result, ...(network?{network}:{}) };");
       out = replace(out, '      if (remaining < 1) {',
         "      if (remaining < 1) {\n        samplingTiming.refusal('before-preparation', meter!);");
       out = replace(out, '      const prepared = calculator.preparePlot(row, snapshot.rows, budget(remaining));',

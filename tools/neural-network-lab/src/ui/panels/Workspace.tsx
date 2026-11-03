@@ -1,3 +1,6 @@
+import { NetworkControls } from '../network/NetworkControls.tsx';
+import { NetworkDiagram } from '../network/NetworkDiagram.tsx';
+import { ParameterInspector } from '../network/ParameterInspector.tsx';
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 import type { DocumentStore } from '../../state/index.ts';
@@ -61,16 +64,16 @@ export function Workspace({ store }: { store: DocumentStore }) {
     <Splitter {...splitter} split="graphs" />
     <div className="right-panels">
       <Panel id="network" title="Нейромережа" panelRef={networkPanel}>
-        <p className="empty-state">Нейромережу ще не створено.</p>
+        <NetworkDiagram store={store} snapshot={snapshot} calculation={calculation} />
         <button className="inspector-opener" type="button" aria-haspopup="dialog"
           onClick={event => setInspectorOpener(event.currentTarget)}>Відкрити інспектор</button>
       </Panel>
       <Splitter {...splitter} split="network" />
-      <Panel id="controls" title="Пульт"><p className="empty-state">Параметри мережі з’являться тут.</p></Panel>
+      <Panel id="controls" title="Пульт"><NetworkControls store={store} snapshot={snapshot} /><ParameterInspector store={store} snapshot={snapshot} calculation={calculation} /></Panel>
     </div>
     {inspectorOpener && <Inspector title="Інспектор" returnFocus={inspectorOpener} fallbackFocus={networkPanel}
       onClose={() => setInspectorOpener(null)}>
-      <p className="empty-state">Нейромережу ще не створено. Поки немає об’єктів для перегляду.</p>
+      <ParameterInspector store={store} snapshot={snapshot} calculation={calculation} />
     </Inspector>}
   </main>;
 }

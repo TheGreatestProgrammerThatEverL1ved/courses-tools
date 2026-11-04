@@ -147,8 +147,7 @@ test('E2.9e: shared viewport lock, execution guards, allowed edits/history and l
   });
 
   await scenario('held real fit result is cancelled immediately; stale curve callback/duplicate cannot revive; fresh fit succeeds', async page => {
-    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-      expressionSource: '2x+1', viewport: { xMin: -2, xMax: 2, yMin: 100, yMax: 200 } }));
+    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport: { xMin: -2, xMax: 2, yMin: 100, yMax: 200 }, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: '2x+1'} : item) }));
     await finish(page); await page.waitForFunction(() => document.querySelector('.plot-curve-fit button').getAttribute('aria-disabled') === 'false');
     const before = await plotSnapshot(page);
     await page.evaluate(() => {
@@ -202,7 +201,7 @@ test('E2.9e: shared viewport lock, execution guards, allowed edits/history and l
     }
     await page.evaluate(() => {
       const s = window.__plot.store;
-      s.dispatch({ type: 'set-point-style', style: { ...s.getSnapshot().document.pointStyle, size: 7 } });
+      s.dispatch({ type: 'set-point-style', style: { ...s.getSnapshot().document.items.find(i => i.kind === 'math').pointStyle, size: 7 } });
       s.dispatch({ type: 'set-expression-visible', visible: false });
     });
     assert.equal(await page.locator('.plot-point-label').count(), 0); await undo(page).click(); await currentPlot(page, 'point', 'show after undo');
@@ -211,7 +210,7 @@ test('E2.9e: shared viewport lock, execution guards, allowed edits/history and l
     await page.evaluate(() => {
       const s = window.__plot.store;
       s.dispatch({ type: 'set-curve-label', label: { text: 'Крива під lock', visible: true } });
-      s.dispatch({ type: 'set-curve-style', style: { ...s.getSnapshot().document.curveStyle, width: 4 } });
+      s.dispatch({ type: 'set-curve-style', style: { ...s.getSnapshot().document.items.find(i => i.kind === 'math').curveStyle, width: 4 } });
     });
     await currentPlot(page, 'curve', 'curve edited while locked'); await curveLabelGeometry(page, 'Крива під lock');
     const curve = (await plotSnapshot(page)).snapshot;

@@ -23,7 +23,7 @@ function pointStyle(stats, style, color) {
 }
 async function settledPointStyle(page, color) {
   await page.waitForFunction(color => {
-    const p = window.__plot.stats().points[0], s = window.__plot.store.getSnapshot().document.pointStyle;
+    const p = window.__plot.stats().points[0], s = window.__plot.store.getSnapshot().document.items.find(i => i.kind === 'math').pointStyle;
     return p?.stroke === color && p.fill === color && p.size === s.size && p.radius === s.size + 1
       && p.opacity === s.opacity && p.fillOpacity === (s.marker === 'open' ? 0 : s.opacity);
   }, color);
@@ -49,7 +49,7 @@ async function themeColor(page) {
   });
 }
 async function settledCurveStyle(page, color) {
-  const style = await page.evaluate(() => window.__plot.store.getSnapshot().document.curveStyle);
+  const style = await page.evaluate(() => window.__plot.store.getSnapshot().document.items.find(i => i.kind === 'math').curveStyle);
   // JSXGraph transitions stroke/opacity. Wait for their final computed values,
   // rather than asserting on an intermediate animation frame.
   await page.waitForFunction(({ style, color }) => window.__plot.stats().curves.length > 0
@@ -133,7 +133,7 @@ test('E2.7c: продуктовий renderer, числові координат�
       const pub = await publication(page), stats = await page.evaluate(() => window.__plot.stats());
       assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'ready');
       assert.equal(pub.geometry.curves[0].source, await page.locator('math-field').evaluate(f => f.value));
-      assert.equal((await page.evaluate(() => window.__plot.store.getSnapshot().document)).expressionSource, pub.geometry.curves[0].source);
+      assert.equal((await page.evaluate(() => window.__plot.store.getSnapshot().document)).items[0].source, pub.geometry.curves[0].source);
       assert.equal(await page.locator('math-field').count(), 1); renderedPoint(stats, pub.geometry, expected);
       evidence.scenarios.push({ name: source, geometry: pub.geometry, marker: stats.points[0] });
     }
@@ -167,7 +167,7 @@ test('E2.7c: продуктовий renderer, числові координат�
       await page.setViewportSize({ width, height });
       await page.waitForFunction(plotLayoutReady, target);
       const before = await page.evaluate(() => ({
-        source: window.__plot.store.getSnapshot().document.expressionSource,
+        source: window.__plot.store.getSnapshot().document.items.find(i => i.kind === 'math').source,
         requests: window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length,
         created: window.__plot.stats().created,
       }));
@@ -185,7 +185,7 @@ test('E2.7c: продуктовий renderer, числові координат�
         assert.equal(stats.points[0].fill, await page.evaluate(() => { const e = document.createElement('span'); e.style.color = 'var(--color-focus)'; document.body.append(e); const color = getComputedStyle(e).color; e.remove(); return color; }));
         assert.equal(stats.created, before.created);
         assert.equal(await page.evaluate(() => window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length), before.requests);
-        assert.equal(await page.evaluate(() => window.__plot.store.getSnapshot().document.expressionSource), before.source);
+        assert.equal(await page.evaluate(() => window.__plot.store.getSnapshot().document.items.find(i => i.kind === 'math').source), before.source);
         assert.equal(await page.locator('math-field').evaluate(f => f.value), before.source);
         assert.deepEqual(pub, resized);
         assert.equal(await page.evaluate(plotLayoutReady, target), true);
@@ -230,7 +230,7 @@ test('E2.7c: продуктовий renderer, числові координат�
         assert.ok(await toggle.evaluate(el => parseFloat(getComputedStyle(el).outlineWidth)) >= 2);
         const now = await plotSnapshot(page), items = source === '1/x' ? now.stats.curves : now.stats.points;
         assert.deepEqual(items, original.map(item => ({ ...item, visible: visible ? 'visible' : 'hidden' })));
-        assert.deepEqual(now.snapshot.document, { ...baseline.snapshot.document, expressionVisible: visible });
+        assert.deepEqual(now.snapshot.document, { ...baseline.snapshot.document, items: (baseline.snapshot.document).items.map((item, index) => index===0 ? {...item, visible: visible} : item) });
         assert.deepEqual(now.snapshot.versions, baseline.snapshot.versions); assert.equal(now.stats.created, baseline.stats.created);
         assert.deepEqual(await publication(page), pub);
         assert.deepEqual(await page.evaluate(() => window.__workerTraffic.map(w => w.requests)), traffic);
@@ -283,7 +283,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     assert.ok(now.stats.curves.every(c => c.visible === 'hidden'));
     const requests = now.requests;
     await toggle.check(); now = await plotSnapshot(page); assert.equal(now.requests, requests);
-    curveStyle(now.stats, now.snapshot.document.curveStyle, 'rgb(51, 102, 153)');
+    curveStyle(now.stats, now.snapshot.document.items.find(i => i.kind === 'math').curveStyle, 'rgb(51, 102, 153)');
     assert.ok(now.stats.curves.every(c => c.visible === 'visible'));
     await toggle.uncheck(); await input(page, '(2,)'); await finish(page);
     const error = await page.locator('.plot-notice').innerText(), errorRequests = (await plotSnapshot(page)).requests;
@@ -293,7 +293,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     assert.equal(now.requests, errorRequests); assert.equal(await page.locator('.plot-notice').innerText(), error.replace('Графік приховано. ', ''));
     await toggle.uncheck(); await input(page, '(4,6)'); await finish(page);
     now = await plotSnapshot(page); assert.deepEqual(now.stats.points[0].coordinates, [4, 6]); assert.equal(now.stats.points[0].visible, 'hidden');
-    pointStyle(now.stats, now.snapshot.document.pointStyle, 'rgb(199, 68, 64)');
+    pointStyle(now.stats, now.snapshot.document.items.find(i => i.kind === 'math').pointStyle, 'rgb(199, 68, 64)');
     const hiddenRequests = now.requests; await toggle.check(); now = await plotSnapshot(page);
     renderedPoint(now.stats, (await publication(page)).geometry, [4, 6]); assert.equal(now.requests, hiddenRequests);
     evidence.scenarios.push({ name: 'visibility-hidden-transitions', snapshot: now.snapshot, stats: now.stats, requests: now.requests });
@@ -311,7 +311,7 @@ test('E2.7c: продуктовий renderer, числові координат�
           // Require the current accepted geometry before inspecting hidden items.
           await page.waitForFunction(plotLayoutReady, { width, height, desktop, kind });
           const baseline = await plotSnapshot(page);
-          assert.equal(baseline.snapshot.document.expressionVisible, false);
+          assert.equal(baseline.snapshot.document.items.find(i => i.kind === 'math').visible, false);
           const items = kind === 'curve' ? baseline.stats.curves : baseline.stats.points;
           assert.ok(items.length > 0 && items.every(item => item.visible === 'hidden'));
           await toggle.focus(); await page.keyboard.press('Space');
@@ -341,8 +341,8 @@ test('E2.7c: продуктовий renderer, числові координат�
       assert.deepEqual(now.snapshot.document, before.snapshot.document);
       assert.ok((kind === 'curve' ? now.stats.curves : now.stats.points).every(item => item.visible === 'hidden'));
       const requests = now.requests; await toggle.check(); now = await plotSnapshot(page); assert.equal(now.requests, requests);
-      if (kind === 'point') { renderedPoint(now.stats, (await publication(page)).geometry, [2, 4]); pointStyle(now.stats, now.snapshot.document.pointStyle, await themeColor(page)); }
-      else curveStyle(now.stats, now.snapshot.document.curveStyle, await themeColor(page));
+      if (kind === 'point') { renderedPoint(now.stats, (await publication(page)).geometry, [2, 4]); pointStyle(now.stats, now.snapshot.document.items.find(i => i.kind === 'math').pointStyle, await themeColor(page)); }
+      else curveStyle(now.stats, now.snapshot.document.items.find(i => i.kind === 'math').curveStyle, await themeColor(page));
     }
     await page.evaluate(() => window.__plot.store.beginTransaction()); assert.equal(await toggle.isDisabled(), true);
     assert.equal(await page.locator('.expression-visibility-controls button:enabled').count(), 0);
@@ -357,10 +357,7 @@ test('E2.7c: продуктовий renderer, числові координат�
       for (const theme of ['light', 'dark']) {
         await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
         // Start each scenario with empty document history; source is still owned by MathLive.
-        await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-          expressionSource: 'x', expressionVisible: true,
-          curveStyle: { color: 'theme', width: 2, opacity: 1, line: 'solid' },
-          pointStyle: { color: 'theme', size: 4, opacity: 1, marker: 'filled' } }));
+        await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: 'x', visible: true, curveStyle: { color: 'theme', width: 2, opacity: 1, line: 'solid' }, pointStyle: { color: 'theme', size: 4, opacity: 1, marker: 'filled' }} : item) }));
         await finish(page);
         const field = page.locator('math-field');
         await field.focus(); await page.keyboard.press('Control+A');
@@ -396,8 +393,7 @@ test('E2.7c: продуктовий renderer, числові координат�
                 && (!visible || c.width === thickness) && c.visible === (visible ? 'visible' : 'hidden'));
           }, { visible, thickness, size });
           const now = await plotSnapshot(page);
-          assert.deepEqual(now.snapshot.document, { ...baseline.snapshot.document, expressionVisible: visible,
-            curveStyle: { ...baseline.snapshot.document.curveStyle, width: thickness }, pointStyle: { ...baseline.snapshot.document.pointStyle, size } });
+          assert.deepEqual(now.snapshot.document, { ...baseline.snapshot.document, items: (baseline.snapshot.document).items.map((item, index) => index===0 ? {...item, visible: visible, curveStyle: { ...baseline.snapshot.document.items.find(i => i.kind === 'math').curveStyle, width: thickness }, pointStyle: { ...baseline.snapshot.document.items.find(i => i.kind === 'math').pointStyle, size }} : item) });
           assert.deepEqual(now.snapshot.versions, baseline.snapshot.versions); assert.equal(await field.evaluate(f => f.value), source);
           assert.equal(await curve.getByRole('spinbutton', { name: 'Товщина лінії (px)' }).inputValue(), String(thickness));
           assert.equal(await point.getByRole('spinbutton', { name: 'Розмір точки (px)' }).inputValue(), String(size));
@@ -445,6 +441,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     const source = await field.evaluate(f => f.value), undo = await field.evaluate(f => ({ undo: f.canUndo(), redo: f.canRedo() }));
     assert.equal(undo.undo, true);
     await page.keyboard.press('Tab'); await page.waitForFunction(() => document.activeElement?.classList.contains('keypad-toggle'));
+    await page.keyboard.press('Tab'); assert.equal(await page.getByLabel('Папка item',{exact:true}).evaluate(e=>e===document.activeElement),true);
     await page.keyboard.press('Tab'); const toggle = page.getByRole('checkbox', { name: 'Показувати графік', exact: true });
     assert.equal(await toggle.evaluate(el => el === document.activeElement), true); await page.keyboard.press('Space');
     await page.locator('.plot-panel[data-visible="false"]').waitFor();
@@ -494,9 +491,7 @@ test('E2.7c: продуктовий renderer, числові координат�
   await t.test('E2.9c.1: real horizontal/vertical/diagonal point/curve drag, labels, single undo/redo, click/return preserve redo and controls', async t => {
     const page = await open(t);
     for (const kind of ['point', 'curve']) {
-      await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-        expressionSource: kind === 'point' ? '(3,0)' : 'x', viewport: { xMin: -4, xMax: 12, yMin: -6, yMax: 10 },
-        pointLabel: { text: 'Pan P', visible: true }, curveLabel: { text: 'Pan C', visible: true } }), kind);
+      await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport: { xMin: -4, xMax: 12, yMin: -6, yMax: 10 }, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: kind === 'point' ? '(3,0)' : 'x', pointLabel: { text: 'Pan P', visible: true }, curveLabel: { text: 'Pan C', visible: true }} : item) }), kind);
       await finish(page);
       for (const [dx, dy] of [[40, 0], [0, -30], [50, 35]]) {
         const before = await plotSnapshot(page), v = (await publication(page)).geometry.viewport;
@@ -545,8 +540,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     assert.ok(await page.locator('.expression-visibility-controls input').isDisabled());
     await page.keyboard.press('Escape'); await page.mouse.up();
     assert.ok(await page.getByRole('button', { name: 'Початковий вид', exact: true }).isEnabled());
-    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-      expressionSource: '', viewport: { xMin: -10, xMax: 10, yMin: 0, yMax: 1 } }));
+    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport: { xMin: -10, xMax: 10, yMin: 0, yMax: 1 }, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: ''} : item) }));
     await page.locator('.plot-board').evaluate(host => host.addEventListener('pointerdown', e => { window.__panPointer = e.pointerId; }, { once: true }));
     const invalidBefore = (await plotSnapshot(page)).snapshot;
     const invalidStart = await beginPan(page);
@@ -562,9 +556,7 @@ test('E2.7c: продуктовий renderer, числові координат�
   await t.test('E2.9c.1: pending/burst mouse navigation, final pointerup, delayed duplicate response fences geometry and both labels', async t => {
     const page = await open(t, origin, true);
     for (const kind of ['point', 'curve']) {
-      await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-        expressionSource: kind === 'point' ? '(2,4)' : 'x', viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 },
-        pointLabel: { text: 'Burst P', visible: true }, curveLabel: { text: 'Burst C', visible: true } }), kind);
+      await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: kind === 'point' ? '(2,4)' : 'x', pointLabel: { text: 'Burst P', visible: true }, curveLabel: { text: 'Burst C', visible: true }} : item) }), kind);
       await finish(page);
       await page.evaluate(() => { window.__hold = true; window.__plot.store.setExpressionSource('x+1'); });
       await page.waitForFunction(() => window.__delayed.length > 0);
@@ -627,7 +619,7 @@ test('E2.7c: продуктовий renderer, числові координат�
       } else if (reason === 'resize') await page.setViewportSize({ width: 1280, height: 800 });
       else if (reason === 'splitter') await page.evaluate(() => window.__plot.store.setWorkspaceLayout({ ...window.__plot.store.getSnapshot().workspace, columns: [0.35, 0.3, 0.35] }));
       else if (reason === 'unmount') await page.evaluate(() => window.__plot.unmount());
-      else if (reason === 'replace') await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, expressionSource: 'x+1', viewport: { xMin: -4, xMax: 12, yMin: -6, yMax: 10 } }));
+      else if (reason === 'replace') await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport: { xMin: -4, xMax: 12, yMin: -6, yMax: 10 }, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: 'x+1'} : item) }));
       else await page.evaluate(() => window.__plot.store.cancelTransaction());
       await page.waitForFunction(() => !window.__plot.store.getSnapshot().history.transactionActive);
       const after = (await plotSnapshot(page)).snapshot;
@@ -655,9 +647,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     for (const theme of ['light', 'dark']) {
       await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
       for (const kind of ['point', 'curve']) {
-        await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-          expressionSource: kind === 'point' ? '(2,4)' : 'x', viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 },
-          pointLabel: { text: 'Pan P', visible: true }, curveLabel: { text: 'Pan C', visible: true } }), kind);
+        await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: kind === 'point' ? '(2,4)' : 'x', pointLabel: { text: 'Pan P', visible: true }, curveLabel: { text: 'Pan C', visible: true }} : item) }), kind);
         for (const [layout, width, height] of [['desktop', 1366, 768], ['narrow', 390, 844], ['return', 1366, 768]]) {
           await page.setViewportSize({ width, height });
           await page.waitForFunction(plotLayoutReady, { width, height, desktop: layout !== 'narrow', kind });
@@ -713,10 +703,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     for (const kind of ['point', 'curve']) {
       await page.evaluate(() => {
         const s = window.__plot.store;
-        s.replaceDocument({ ...s.getSnapshot().document, expressionSource: '', viewport: { xMin: -6, xMax: 10, yMin: -4, yMax: 12 },
-          pointLabel: { text: 'Home P', visible: true }, curveLabel: { text: 'Home C', visible: true },
-          pointStyle: { color: '#123456', size: 7, opacity: 0.7, marker: 'open' },
-          curveStyle: { color: '#654321', width: 4, opacity: 0.7, line: 'dashed' } });
+        s.replaceDocument({ ...s.getSnapshot().document, viewport: { xMin: -6, xMax: 10, yMin: -4, yMax: 12 }, items: (s.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: '', pointLabel: { text: 'Home P', visible: true }, curveLabel: { text: 'Home C', visible: true }, pointStyle: { color: '#123456', size: 7, opacity: 0.7, marker: 'open' }, curveStyle: { color: '#654321', width: 4, opacity: 0.7, line: 'dashed' }} : item) });
         window.__plot.unmount(); window.__plot.mount();
       });
       await input(page, kind === 'point' ? '(3,5)' : 'x+1'); await finish(page);
@@ -764,9 +751,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     for (const kind of ['point', 'curve']) {
       await page.evaluate(() => {
         const s = window.__plot.store;
-        s.replaceDocument({ ...s.getSnapshot().document, expressionSource: '', expressionVisible: true,
-          viewport: { xMin: -6, xMax: 10, yMin: -4, yMax: 12 },
-          pointLabel: { text: 'Latest P', visible: true }, curveLabel: { text: 'Latest C', visible: true } });
+        s.replaceDocument({ ...s.getSnapshot().document, viewport: { xMin: -6, xMax: 10, yMin: -4, yMax: 12 }, items: (s.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: '', visible: true, pointLabel: { text: 'Latest P', visible: true }, curveLabel: { text: 'Latest C', visible: true }} : item) });
       });
       await input(page, kind === 'point' ? '(2,4)' : 'x^2'); await finish(page);
       await page.evaluate(() => { window.__hold = true; });
@@ -818,8 +803,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     for (const [kind, source] of [['point', '(2,4)'], ['curve', 'x^2']]) {
       await page.evaluate(() => {
         const s = window.__plot.store;
-        s.replaceDocument({ ...s.getSnapshot().document, expressionSource: '', viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 },
-          pointLabel: { text: 'Home P', visible: true }, curveLabel: { text: 'Home C', visible: true } });
+        s.replaceDocument({ ...s.getSnapshot().document, viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, items: (s.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: '', pointLabel: { text: 'Home P', visible: true }, curveLabel: { text: 'Home C', visible: true }} : item) });
       });
       await input(page, source); await finish(page);
       for (const [layout, width, height, desktop] of [['desktop', 1366, 768, true], ['narrow', 390, 844, false], ['return', 1366, 768, true]]) {
@@ -934,9 +918,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     for (const kind of ['curve', 'point']) {
       await page.evaluate(() => {
         const s = window.__plot.store;
-        s.replaceDocument({ ...s.getSnapshot().document, expressionSource: '',
-          viewport: { xMin: -6, xMax: 10, yMin: -4, yMax: 12 },
-          curveLabel: { text: 'Крива C', visible: true }, pointLabel: { text: 'Точка P', visible: true } });
+        s.replaceDocument({ ...s.getSnapshot().document, viewport: { xMin: -6, xMax: 10, yMin: -4, yMax: 12 }, items: (s.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: '', curveLabel: { text: 'Крива C', visible: true }, pointLabel: { text: 'Точка P', visible: true }} : item) });
       });
       await input(page, kind === 'curve' ? 'x+1' : '(3,5)'); await finish(page);
       const initial = await plotSnapshot(page);
@@ -967,11 +949,11 @@ test('E2.7c: продуктовий renderer, числові координат�
       await minus.click(); await check(initial.snapshot.document.viewport);
       // A later editor change must survive undo/redo of viewport history.
       await input(page, kind === 'curve' ? 'x+2' : '(4,6)'); await finish(page);
-      const source = (await plotSnapshot(page)).snapshot.document.expressionSource;
+      const source = (await plotSnapshot(page)).snapshot.document.items.find(i => i.kind === 'math').source;
       await undo.click(); await check(zoomed, [4, 6], 2);
-      assert.equal((await plotSnapshot(page)).snapshot.document.expressionSource, source);
+      assert.equal((await plotSnapshot(page)).snapshot.document.items.find(i => i.kind === 'math').source, source);
       await redo.click(); await check(initial.snapshot.document.viewport, [4, 6], 2);
-      assert.equal((await plotSnapshot(page)).snapshot.document.expressionSource, source);
+      assert.equal((await plotSnapshot(page)).snapshot.document.items.find(i => i.kind === 'math').source, source);
       evidence.scenarios.push({ name: `zoom-history-${kind}`, snapshot: (await plotSnapshot(page)).snapshot });
     }
   });
@@ -981,9 +963,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     for (const kind of ['curve', 'point']) {
       await page.evaluate(() => {
         const s = window.__plot.store;
-        s.replaceDocument({ ...s.getSnapshot().document, expressionSource: '',
-          viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 },
-          curveLabel: { text: 'Latest C', visible: true }, pointLabel: { text: 'Latest P', visible: true } });
+        s.replaceDocument({ ...s.getSnapshot().document, viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, items: (s.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: '', curveLabel: { text: 'Latest C', visible: true }, pointLabel: { text: 'Latest P', visible: true }} : item) });
       });
       await input(page, kind === 'curve' ? 'x' : '(0.5,0.5)'); await finish(page);
       const before = await plotSnapshot(page);
@@ -1025,7 +1005,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     const page = await open(t);
     await page.evaluate(() => {
       const s = window.__plot.store, d = s.getSnapshot().document;
-      s.replaceDocument({ ...d, pointLabel: { text: 'P', visible: true }, curveLabel: { text: 'C', visible: true } });
+      s.replaceDocument({ ...d, items: (d).items.map((item, index) => index===0 ? {...item, pointLabel: { text: 'P', visible: true }, curveLabel: { text: 'C', visible: true }} : item) });
     });
     const plus = page.getByRole('button', { name: 'Збільшити масштаб', exact: true });
     const minus = page.getByRole('button', { name: 'Зменшити масштаб', exact: true });
@@ -1124,7 +1104,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     await text.fill('x'.repeat(120)); await text.press('End'); await page.keyboard.type('y');
     assert.equal(await text.inputValue(), 'x'.repeat(120)); await curveLabelGeometry(page, 'x'.repeat(120));
     const now = await plotSnapshot(page);
-    assert.deepEqual(now.snapshot.document, { ...before.snapshot.document, curveLabel: { text: 'x'.repeat(120), visible: true } });
+    assert.deepEqual(now.snapshot.document, { ...before.snapshot.document, items: (before.snapshot.document).items.map((item, index) => index===0 ? {...item, curveLabel: { text: 'x'.repeat(120), visible: true }} : item) });
     assert.deepEqual(now.snapshot.versions, before.snapshot.versions); assert.deepEqual(now.stats, before.stats);
     assert.deepEqual(await publication(page), accepted); assert.deepEqual(await page.evaluate(() => window.__workerTraffic.map(w => w.requests)), traffic);
     assert.equal(await page.evaluate(() => window.__labelCurves.every((el, i) => el === document.querySelectorAll('.plot-board svg path')[i])), true);
@@ -1190,8 +1170,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     await page.waitForFunction(() => window.__delayed.length > 0);
     await page.evaluate(() => window.__plot.store.dispatch({ type: 'set-viewport', viewport: { xMin: -4, xMax: 4, yMin: -3, yMax: 3 } }));
     await text.fill('Viewport'); assert.equal(await page.locator('.plot-curve-label').count(), 0);
-    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-      expressionSource: 'x^2', curveLabel: { text: 'New epoch', visible: true } }));
+    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: 'x^2', curveLabel: { text: 'New epoch', visible: true }} : item) }));
     assert.equal(await page.locator('.plot-curve-label').count(), 0);
     await page.evaluate(() => { window.__hold = false; window.__delayed.splice(0).forEach(deliver => deliver()); });
     await finish(page); await curveLabelGeometry(page, 'New epoch');
@@ -1262,7 +1241,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     await text.fill('x'.repeat(120)); await text.press('End'); await page.keyboard.type('y');
     assert.equal(await text.inputValue(), 'x'.repeat(120)); await pointLabelGeometry(page, 'x'.repeat(120));
     const now = await plotSnapshot(page);
-    assert.deepEqual(now.snapshot.document, { ...before.snapshot.document, pointLabel: { text: 'x'.repeat(120), visible: true } });
+    assert.deepEqual(now.snapshot.document, { ...before.snapshot.document, items: (before.snapshot.document).items.map((item, index) => index===0 ? {...item, pointLabel: { text: 'x'.repeat(120), visible: true }} : item) });
     assert.deepEqual(now.snapshot.versions, before.snapshot.versions);
     assert.deepEqual(now.stats, before.stats); assert.deepEqual(await publication(page), accepted);
     assert.deepEqual(await page.evaluate(() => window.__workerTraffic.map(w => w.requests)), traffic);
@@ -1307,8 +1286,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     assert.equal(await page.locator('.plot-point-label').count(), 0);
     await toggle.check(); await pointLabelGeometry(page, 'Hidden latest');
     assert.deepEqual((await plotSnapshot(page)).stats.points[0].coordinates, [1, 2]);
-    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-      expressionSource: '(0,0)', pointLabel: { text: 'New epoch', visible: true } }));
+    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: '(0,0)', pointLabel: { text: 'New epoch', visible: true }} : item) }));
     await finish(page); await pointLabelGeometry(page, 'New epoch');
     assert.deepEqual((await plotSnapshot(page)).stats.points[0].coordinates, [0, 0]);
   });
@@ -1368,8 +1346,8 @@ test('E2.7c: продуктовий renderer, числові координат�
       async function stable() {
         const now = await plotSnapshot(page);
         assert.equal(now.requests, baseline.requests); assert.deepEqual(now.snapshot.versions, baseline.snapshot.versions);
-        assert.equal(now.snapshot.document.expressionSource, baseline.snapshot.document.expressionSource);
-        assert.deepEqual(now.snapshot.document.curveStyle, baseline.snapshot.document.curveStyle);
+        assert.equal(now.snapshot.document.items.find(i => i.kind === 'math').source, baseline.snapshot.document.items.find(i => i.kind === 'math').source);
+        assert.deepEqual(now.snapshot.document.items.find(i => i.kind === 'math').curveStyle, baseline.snapshot.document.items.find(i => i.kind === 'math').curveStyle);
         assert.equal(now.stats.created, baseline.stats.created); assert.deepEqual(await publication(page), pub);
         const p = now.stats.points[0];
         assert.equal(p.id, original.id); assert.deepEqual(p.coordinates, original.coordinates);
@@ -1388,35 +1366,35 @@ test('E2.7c: продуктовий renderer, числові координат�
       const opacity = controls.getByRole('slider', { name: 'Непрозорість точки' });
       await opacity.focus(); await page.keyboard.press('Home');
       await page.waitForFunction(() => window.__plot.stats().points[0]?.opacity === 0);
-      let now = await stable(); assert.equal(now.snapshot.document.pointStyle.opacity, 0);
+      let now = await stable(); assert.equal(now.snapshot.document.items.find(i => i.kind === 'math').pointStyle.opacity, 0);
       assert.equal(now.stats.points[0].fillOpacity, 0);
       await page.keyboard.press('End'); await page.keyboard.press('ArrowLeft');
       const marker = controls.getByRole('combobox', { name: 'Маркер точки' });
       for (const [key, expected] of [['End', 'open'], ['Home', 'filled']]) {
         await marker.focus(); await page.keyboard.press(key); await page.keyboard.press('Enter');
         await settledPointStyle(page, 'rgb(51, 102, 153)');
-        now = await stable(); assert.equal(now.snapshot.document.pointStyle.marker, expected);
-        pointStyle(now.stats, now.snapshot.document.pointStyle, 'rgb(51, 102, 153)');
+        now = await stable(); assert.equal(now.snapshot.document.items.find(i => i.kind === 'math').pointStyle.marker, expected);
+        pointStyle(now.stats, now.snapshot.document.items.find(i => i.kind === 'math').pointStyle, 'rgb(51, 102, 153)');
       }
       await size.fill('21'); await controls.getByRole('alert').waitFor();
-      assert.equal((await stable()).snapshot.document.pointStyle.size, 8);
+      assert.equal((await stable()).snapshot.document.items.find(i => i.kind === 'math').pointStyle.size, 8);
       await size.fill('7.5'); await settledPointStyle(page, 'rgb(51, 102, 153)');
       assert.equal(await controls.getByRole('alert').count(), 0);
       await marker.selectOption('open'); await settledPointStyle(page, 'rgb(51, 102, 153)');
       for (const theme of ['light', 'dark']) {
         await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
-        now = await stable(); pointStyle(now.stats, now.snapshot.document.pointStyle, 'rgb(51, 102, 153)');
+        now = await stable(); pointStyle(now.stats, now.snapshot.document.items.find(i => i.kind === 'math').pointStyle, 'rgb(51, 102, 153)');
         assert.equal(now.stats.points[0].fillOpacity, 0);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
         await controls.scrollIntoViewIfNeeded();
         await page.screenshot({ path: join(artifacts, `point-style-${name}-${theme}.png`), fullPage: true });
-        evidence.scenarios.push({ name: `point-style-${name}-${theme}`, style: now.snapshot.document.pointStyle, marker: now.stats.points[0], requests: now.requests });
+        evidence.scenarios.push({ name: `point-style-${name}-${theme}`, style: now.snapshot.document.items.find(i => i.kind === 'math').pointStyle, marker: now.stats.points[0], requests: now.requests });
       }
       await mode.focus(); await page.keyboard.press('Home'); await page.keyboard.press('Enter');
       for (const theme of ['light', 'dark']) {
         await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
         const color = await themeColor(page); await settledPointStyle(page, color);
-        now = await stable(); pointStyle(now.stats, now.snapshot.document.pointStyle, color);
+        now = await stable(); pointStyle(now.stats, now.snapshot.document.items.find(i => i.kind === 'math').pointStyle, color);
       }
     }
     await page.evaluate(() => window.__plot.unmount());
@@ -1425,7 +1403,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     await page.evaluate(() => window.__plot.mount()); await page.locator('.plot-panel[data-phase="ready"]').waitFor();
     const now = await plotSnapshot(page); assert.equal(now.stats.active, 1);
     renderedPoint(now.stats, (await publication(page)).geometry, [2, 4]);
-    pointStyle(now.stats, now.snapshot.document.pointStyle, await themeColor(page));
+    pointStyle(now.stats, now.snapshot.document.items.find(i => i.kind === 'math').pointStyle, await themeColor(page));
   });
 
   await t.test('E2.8c: document/MathLive undo, незалежність стилів і pending/stale transitions', async t => {
@@ -1444,9 +1422,9 @@ test('E2.7c: продуктовий renderer, числові координат�
     await controls.getByRole('spinbutton', { name: 'Розмір точки (px)' }).fill('9');
     await controls.getByRole('combobox', { name: 'Маркер точки' }).selectOption('open');
     await controls.getByRole('button', { name: 'Скасувати останню зміну документа', exact: true }).click();
-    assert.equal((await plotSnapshot(page)).snapshot.document.pointStyle.marker, 'filled');
+    assert.equal((await plotSnapshot(page)).snapshot.document.items.find(i => i.kind === 'math').pointStyle.marker, 'filled');
     await controls.getByRole('button', { name: 'Повторити останню зміну документа', exact: true }).click();
-    let now = await plotSnapshot(page); const chosen = now.snapshot.document.pointStyle;
+    let now = await plotSnapshot(page); const chosen = now.snapshot.document.items.find(i => i.kind === 'math').pointStyle;
     assert.equal(chosen.marker, 'open'); assert.equal(chosen.size, 9);
     assert.equal(now.requests, before.requests); assert.deepEqual(now.snapshot.versions, before.snapshot.versions);
     assert.equal(now.stats.points[0].id, before.stats.points[0].id);
@@ -1458,12 +1436,12 @@ test('E2.7c: продуктовий renderer, числові координат�
     await page.evaluate(() => window.__plot.store.dispatch({ type: 'set-curve-style', style: { color: '#884422', width: 6, opacity: 0.5, line: 'dashed' } }));
     for (const next of ['x^2', '(2,4)', '(2,)', '(3,5)', '1/x', '(2,4)']) {
       await input(page, next); await finish(page); now = await plotSnapshot(page);
-      assert.deepEqual(now.snapshot.document.pointStyle, chosen); assert.equal(now.snapshot.document.curveStyle.width, 6);
+      assert.deepEqual(now.snapshot.document.items.find(i => i.kind === 'math').pointStyle, chosen); assert.equal(now.snapshot.document.items.find(i => i.kind === 'math').curveStyle.width, 6);
       if (next.includes(',') && next !== '(2,)') {
         renderedPoint(now.stats, (await publication(page)).geometry, next === '(3,5)' ? [3, 5] : [2, 4]);
         pointStyle(now.stats, chosen, await themeColor(page));
       } else if (next === '(2,)') assert.equal(now.stats.points.length + now.stats.curves.length, 0);
-      else curveStyle(now.stats, now.snapshot.document.curveStyle, 'rgb(136, 68, 34)');
+      else curveStyle(now.stats, now.snapshot.document.items.find(i => i.kind === 'math').curveStyle, 'rgb(136, 68, 34)');
     }
     await page.evaluate(() => { window.__hold = true; }); await input(page, '(3,5)');
     await page.waitForFunction(() => window.__delayed.length > 0);
@@ -1496,7 +1474,7 @@ test('E2.7c: продуктовий renderer, числові координат�
       async function stable() {
         const now = await plotSnapshot(page);
         assert.equal(now.requests, baseline.requests); assert.deepEqual(now.snapshot.versions, baseline.snapshot.versions);
-        assert.equal(now.snapshot.document.expressionSource, baseline.snapshot.document.expressionSource);
+        assert.equal(now.snapshot.document.items.find(i => i.kind === 'math').source, baseline.snapshot.document.items.find(i => i.kind === 'math').source);
         assert.equal(now.stats.created, baseline.stats.created);
         assert.deepEqual(now.stats.curves.map(c => ({ id: c.id, x: c.x, y: c.y, d: c.d })), baseline.stats.curves.map(c => ({ id: c.id, x: c.x, y: c.y, d: c.d })));
         assert.deepEqual(await publication(page), pub);
@@ -1508,34 +1486,34 @@ test('E2.7c: продуктовий renderer, числові координат�
       await controls.getByLabel('Власний колір', { exact: true }).fill('#c74440');
       const thickness = controls.getByRole('spinbutton', { name: 'Товщина лінії (px)' });
       await thickness.focus(); await page.keyboard.press('Control+A'); await page.keyboard.type('4');
-      assert.equal((await stable()).snapshot.document.curveStyle.width, 4);
+      assert.equal((await stable()).snapshot.document.items.find(i => i.kind === 'math').curveStyle.width, 4);
       assert.equal(await thickness.evaluate(e => getComputedStyle(e).outlineStyle), 'solid');
       assert.ok(await thickness.evaluate(e => parseFloat(getComputedStyle(e).outlineWidth)) >= 2);
       const opacity = controls.getByRole('slider', { name: 'Непрозорість лінії' });
       await opacity.focus(); await page.keyboard.press('Home');
-      assert.equal((await stable()).snapshot.document.curveStyle.opacity, 0);
+      assert.equal((await stable()).snapshot.document.items.find(i => i.kind === 'math').curveStyle.opacity, 0);
       await page.keyboard.press('End'); await page.keyboard.press('ArrowLeft');
-      assert.equal((await stable()).snapshot.document.curveStyle.opacity, 0.95);
+      assert.equal((await stable()).snapshot.document.items.find(i => i.kind === 'math').curveStyle.opacity, 0.95);
       const line = controls.getByRole('combobox', { name: 'Стиль лінії' });
       for (const [key, expectedLine] of [['Home', 'solid'], ['ArrowDown', 'dashed'], ['End', 'dotted']]) {
         await line.focus(); await page.keyboard.press(key); await page.keyboard.press('Enter');
         await settledCurveStyle(page, 'rgb(199, 68, 64)');
-        const now = await stable(); curveStyle(now.stats, now.snapshot.document.curveStyle, 'rgb(199, 68, 64)');
-        assert.equal(now.snapshot.document.curveStyle.line, expectedLine);
+        const now = await stable(); curveStyle(now.stats, now.snapshot.document.items.find(i => i.kind === 'math').curveStyle, 'rgb(199, 68, 64)');
+        assert.equal(now.snapshot.document.items.find(i => i.kind === 'math').curveStyle.line, expectedLine);
       }
       await thickness.fill('13'); await controls.getByRole('alert').waitFor();
-      assert.equal((await stable()).snapshot.document.curveStyle.width, 4);
+      assert.equal((await stable()).snapshot.document.items.find(i => i.kind === 'math').curveStyle.width, 4);
       await thickness.fill('4.5');
       await thickness.fill('4');
       await settledCurveStyle(page, 'rgb(199, 68, 64)');
       assert.equal(await controls.getByRole('alert').count(), 0);
       for (const theme of ['light', 'dark']) {
         await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
-        const now = await stable(); curveStyle(now.stats, now.snapshot.document.curveStyle, 'rgb(199, 68, 64)');
+        const now = await stable(); curveStyle(now.stats, now.snapshot.document.items.find(i => i.kind === 'math').curveStyle, 'rgb(199, 68, 64)');
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
         await controls.scrollIntoViewIfNeeded();
         await page.screenshot({ path: join(artifacts, `curve-style-${name}-${theme}.png`), fullPage: true });
-        evidence.scenarios.push({ name: `curve-style-${name}-${theme}`, style: now.snapshot.document.curveStyle, requests: now.requests, curves: now.stats.curves, gaps: value.gaps });
+        evidence.scenarios.push({ name: `curve-style-${name}-${theme}`, style: now.snapshot.document.items.find(i => i.kind === 'math').curveStyle, requests: now.requests, curves: now.stats.curves, gaps: value.gaps });
       }
       // Theme color is a document choice; custom color never changes on theme switch.
       await colorMode.focus(); await page.keyboard.press('Home'); await page.keyboard.press('Enter');
@@ -1543,7 +1521,7 @@ test('E2.7c: продуктовий renderer, числові координат�
         await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
         const color = await themeColor(page);
         await settledCurveStyle(page, color);
-        const now = await stable(); curveStyle(now.stats, now.snapshot.document.curveStyle, color);
+        const now = await stable(); curveStyle(now.stats, now.snapshot.document.items.find(i => i.kind === 'math').curveStyle, color);
       }
     }
   });
@@ -1566,21 +1544,21 @@ test('E2.7c: продуктовий renderer, числові координат�
     await controls.getByRole('spinbutton', { name: 'Товщина лінії (px)' }).fill('5');
     await controls.getByRole('combobox', { name: 'Стиль лінії' }).selectOption('dashed');
     await controls.getByRole('button', { name: 'Скасувати останню зміну документа' }).click();
-    assert.equal((await plotSnapshot(page)).snapshot.document.curveStyle.line, 'solid');
+    assert.equal((await plotSnapshot(page)).snapshot.document.items.find(i => i.kind === 'math').curveStyle.line, 'solid');
     await controls.getByRole('button', { name: 'Повторити останню зміну документа' }).click();
-    const styled = await plotSnapshot(page), chosen = styled.snapshot.document.curveStyle;
+    const styled = await plotSnapshot(page), chosen = styled.snapshot.document.items.find(i => i.kind === 'math').curveStyle;
     assert.equal(chosen.line, 'dashed'); assert.equal(chosen.width, 5);
     assert.equal(styled.requests, before.requests); assert.deepEqual(styled.snapshot.versions, before.snapshot.versions);
     assert.equal(await field.evaluate(f => f.value), source);
     assert.deepEqual(await field.evaluate(f => ({ undo: f.canUndo(), redo: f.canRedo() })), undoState);
     await field.focus(); await page.keyboard.press('Control+Z'); await finish(page);
     assert.equal(await field.evaluate(f => f.value), 'x^2');
-    assert.deepEqual((await plotSnapshot(page)).snapshot.document.curveStyle, chosen);
+    assert.deepEqual((await plotSnapshot(page)).snapshot.document.items.find(i => i.kind === 'math').curveStyle, chosen);
     await page.keyboard.press('Control+Y'); await finish(page); assert.equal(await field.evaluate(f => f.value), source);
     for (const next of ['(2,4)', '(2,)', '1/x']) {
       await input(page, next); await finish(page);
       const now = await plotSnapshot(page), publicationNow = await publication(page);
-      assert.deepEqual(now.snapshot.document.curveStyle, chosen);
+      assert.deepEqual(now.snapshot.document.items.find(i => i.kind === 'math').curveStyle, chosen);
       if (next === '(2,4)') {
         renderedPoint(now.stats, publicationNow.geometry, [2, 4]);
         assert.equal(now.stats.points[0].fill, await themeColor(page));
@@ -1608,10 +1586,10 @@ test('E2.7c: продуктовий renderer, числові координат�
     await finish(page);
     const final = await plotSnapshot(page), pub = await publication(page);
     assert.equal(pub.geometry.curves[0].source, await field.evaluate(f => f.value));
-    assert.deepEqual(final.snapshot.document.curveStyle, edited.snapshot.document.curveStyle);
+    assert.deepEqual(final.snapshot.document.items.find(i => i.kind === 'math').curveStyle, edited.snapshot.document.items.find(i => i.kind === 'math').curveStyle);
     renderedGeometry(final.stats, pub.geometry.curves[0].result.value, pub.geometry.viewport);
-    curveStyle(final.stats, edited.snapshot.document.curveStyle, 'rgb(18, 52, 86)');
-    evidence.scenarios.push({ name: t.name, style: final.snapshot.document.curveStyle, source: pub.geometry.curves[0].source, requests: final.requests });
+    curveStyle(final.stats, edited.snapshot.document.items.find(i => i.kind === 'math').curveStyle, 'rgb(18, 52, 86)');
+    evidence.scenarios.push({ name: t.name, style: final.snapshot.document.items.find(i => i.kind === 'math').curveStyle, source: pub.geometry.curves[0].source, requests: final.requests });
   });
 
   await t.test('E2.8a: stale point response не відновлює старий marker, invalid→valid та Worker recovery', async t => {
@@ -1719,7 +1697,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     await page.waitForFunction(() => window.__delayed.length > 0);
     await page.evaluate(() => {
       const store = window.__plot.store;
-      store.replaceDocument({ ...store.getSnapshot().document, expressionSource: 'x^2' });
+      store.replaceDocument({ ...store.getSnapshot().document, items: (store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: 'x^2'} : item) });
     });
     assert.equal(await page.locator('.plot-panel').getAttribute('data-phase'), 'waiting');
     assert.equal((await page.evaluate(() => window.__plot.stats())).curves.length, 0);

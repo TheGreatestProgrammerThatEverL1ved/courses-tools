@@ -1,3 +1,5 @@
+import { drawableRows } from '../calculator/drawable.ts';
+import { PLOT_LIMITS } from '../plot/sampling/contract.ts';
 import {
   COMPUTE_PROTOCOL_VERSION, freezeWire, isComputeResponse, isComputeSnapshot,
   isDocumentVersions, isWireData, sameComputation,
@@ -163,10 +165,14 @@ export function createComputationScheduler(options: SchedulerOptions = {}) {
           || data.result.value.rows.some((row, index) => row.id !== active!.snapshot!.rows[index].id
             || row.source !== active!.snapshot!.rows[index].source))) { fail('malformed-response'); return; }
         const plot = active.snapshot!.plot;
+        const expected=plot?.automatic&&data.result.ok?drawableRows(data.result.value):plot?.curves??[];
+        const overflow=!!plot?.automatic&&expected.length>PLOT_LIMITS.maxCurves;
+        const curveInputs=overflow?[]:expected;
         if (plot ? !data.geometry || (Object.keys(plot.viewport) as (keyof PlotViewport)[]).some(key => data.geometry!.viewport[key] !== plot.viewport[key])
           || (Object.keys(data.geometry.limits) as (keyof SamplingLimits)[]).some(key => data.geometry!.limits[key] !== samplingLimits(plot.budget)[key])
-          || data.geometry.curves.length !== plot.curves.length || data.geometry.curves.some((curve, index) =>
-            curve.id !== plot.curves[index].id || curve.source !== plot.curves[index].source)
+          || data.geometry.automatic!==plot.automatic||!!data.geometry.diagnostic!==overflow
+          || data.geometry.curves.length !== curveInputs.length || data.geometry.curves.some((curve, index) =>
+            curve.id !== curveInputs[index].id || curve.source !== curveInputs[index].source)
           : data.geometry !== undefined) { fail('malformed-response'); return; }
         clearTimeout(timer);
         timer = undefined;

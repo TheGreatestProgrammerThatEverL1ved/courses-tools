@@ -1,3 +1,4 @@
+import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createViewportGesture } from '../../src/plot/viewport-gesture.ts';
@@ -10,7 +11,7 @@ const N1 = { xMin: 3.5, xMax: 9.5, yMin: -6, yMax: 2 };
 const N2 = { xMin: -1, xMax: 23, yMin: -24, yMax: 8 };
 function setup() {
   const entity = createNumericEntity({ kind: 'parameter', label: 'w', value: 7 });
-  const store = createDocumentStore({ ...createEmptyDocument(), viewport: V, expressionSource: 'x', entities: [entity] });
+  const store = createDocumentStore(withPrimary({ ...createEmptyDocument(), viewport: V, entities: [entity] }, { source: 'x' }));
   store.select(entity.id); store.setNumericDraft(entity.id, '-');
   const lock = createViewportLock(), deferred: (() => void)[] = [];
   let fits = 0, onFit = () => {}, cleanups = 0;
@@ -39,7 +40,7 @@ test('g.2: controlled N1→N2 previews, one commit/Undo/Redo, current source/ses
   assert.equal(h.fits(), 3); assert.equal(h.store.getSnapshot().history.undoDepth, 0);
   h.store.setExpressionSource('x+1'); assert.equal(h.gesture.finish(token), true);
   const committed = h.store.getSnapshot();
-  assert.deepEqual(committed.document, { ...start.document, viewport: N2, expressionSource: 'x+1' });
+  assert.deepEqual(committed.document, withPrimary({ ...start.document, viewport: N2 }, { source: 'x+1' }));
   assert.deepEqual(committed.session, start.session);
   assert.deepEqual(committed.history, { undoDepth: 1, redoDepth: 0, transactionActive: false });
   h.store.undo(); assert.deepEqual(h.store.getSnapshot().document.viewport, V);

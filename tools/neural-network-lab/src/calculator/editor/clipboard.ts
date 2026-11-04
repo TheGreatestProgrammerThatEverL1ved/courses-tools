@@ -1,3 +1,5 @@
+import { REAL_LIMITS } from '../../math/contract.ts';
+import { DOCUMENT_LIMITS } from '../limits.ts';
 import { ACTIVATION_NAMES } from '../../math/activations.ts';
 
 export type PasteResult = { ok: true; latex: string } | { ok: false; message: string };
@@ -12,6 +14,7 @@ class SyntaxErrorInClipboard extends Error {}
 /** Only the E2.2 input grammar. It validates every nested operand before any editor mutation. */
 class ExpressionParser {
   private index = 0;
+  private depth=0;
   private readonly source: string;
   private readonly latex: boolean;
   constructor(source: string, latex: boolean) { this.source = source; this.latex = latex; }
@@ -75,7 +78,8 @@ class ExpressionParser {
     while (this.startsPrimary()) result += this.power();
     return result;
   }
-  private unary(): string {
+  private unary():string{if(++this.depth>REAL_LIMITS.maxDepth)throw new SyntaxErrorInClipboard();try{return this.unaryBody();}finally{this.depth--;}}
+  private unaryBody(): string {
     if (this.take('+')) return `+${this.unary()}`;
     if (this.take('-')) return `-${this.unary()}`;
     return this.power();
@@ -127,7 +131,8 @@ class ExpressionParser {
     if (name && (name === 'sqrt' || name === 'frac' || constants.has(name))) return this.primary();
     throw new SyntaxErrorInClipboard();
   }
-  private primary(): string {
+  private primary():string{if(++this.depth>REAL_LIMITS.maxDepth)throw new SyntaxErrorInClipboard();try{return this.primaryBody();}finally{this.depth--;}}
+  private primaryBody(): string {
     const char = this.peek();
     if (!char) throw new SyntaxErrorInClipboard();
     if (this.latex && char === '\\') {
@@ -233,6 +238,7 @@ function multilineWithinGroups(source: string): boolean {
 
 export function prepareSingleExpressionPaste(text: string): PasteResult {
   const normalized = text.replace(/\r\n?/g, '\n').replace(/^\s*\n+|\n+\s*$/g, '').trim();
+  if(normalized.length>REAL_LIMITS.maxSourceLength)return {ok:false,message:'Clipboard-вираз перевищує чинний ліміт source.'};
   if (!normalized) return { ok: false, message: incomplete };
   const display = normalized.startsWith('$$') && normalized.endsWith('$$') && normalized.length > 4;
   const dollar = !display && normalized.startsWith('$') && normalized.endsWith('$') && normalized.length > 2;
@@ -245,9 +251,30 @@ export function prepareSingleExpressionPaste(text: string): PasteResult {
   if (source.includes('\n') && !(display || dollar || paren || (latex && source.startsWith('\\frac') && multilineWithinGroups(source)))) return { ok: false, message: ambiguous };
   try {
     const result = new ExpressionParser(source, latex).parse();
+    if(result.length>REAL_LIMITS.maxSourceLength)return {ok:false,message:'Clipboard-вираз перевищує чинний ліміт source.'};
     return { ok: true, latex: result };
   } catch (error) {
     if (!(error instanceof SyntaxErrorInClipboard)) throw error;
     return { ok: false, message: incomplete };
   }
+}
+
+export type DocumentPasteResult={readonly ok:true;readonly sources:readonly string[]}|{readonly ok:false;readonly message:string};
+/** Determine the entire payload's boundaries before validating any candidate. */
+export function prepareDocumentPaste(text:string):DocumentPasteResult {
+  const normalized=text.replace(/\r\n?/g,'\n').trim();
+  if(normalized.length>DOCUMENT_LIMITS.maxTotalSourceLength)return {ok:false,message:'Перевищено сумарний ліміт clipboard source.'};
+  const whole=prepareSingleExpressionPaste(normalized);
+  if(whole.ok)return {ok:true,sources:[whole.latex]};
+  // Balanced whole wrappers and structured multiline commands are one candidate,
+  // including when their contents are invalid. Independent wrapped lines may split.
+  const lines=normalized.split('\n').map(s=>s.trim()).filter(Boolean);
+  const wrappedLines=lines.length>1&&lines.every(line=>prepareSingleExpressionPaste(line).ok);
+  if(!wrappedLines&&(normalized.includes('$')||normalized.includes('\\(')||normalized.includes('\\)')||normalized.includes('\\begin')||normalized.includes('\\end')))return whole;
+  const candidates=normalized.split('\n').map(s=>s.trim()).filter(Boolean);
+  if(candidates.length<2)return whole;
+  if(candidates.length>DOCUMENT_LIMITS.maxRows)return {ok:false,message:'Перевищено кількість clipboard-рядків.'};
+  const sources:string[]=[];
+  for(const candidate of candidates){const prepared=prepareSingleExpressionPaste(candidate);if(!prepared.ok)return prepared;sources.push(prepared.latex);}
+  return {ok:true,sources:Object.freeze(sources)};
 }

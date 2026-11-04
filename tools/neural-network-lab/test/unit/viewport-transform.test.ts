@@ -1,3 +1,4 @@
+import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -173,7 +174,7 @@ test('E2.9g.1: invalid modes/delta/rect/client; nonzero zoom lost to rounding is
 });
 
 test('E2.9g.1: test-only dispatch wrapper proves atomic rejection and redo preservation, not production guards', () => {
-  const store = createDocumentStore({ ...createEmptyDocument(), viewport: base, expressionSource: '(8,-4)' });
+  const store = createDocumentStore(withPrimary({ ...createEmptyDocument(), viewport: base }, { source: '(8,-4)' }));
   store.dispatch({ type: 'set-viewport', viewport: n1 }); store.undo();
   const before = store.getSnapshot(); let notifications = 0, dispatches = 0;
   store.subscribe(() => notifications++);

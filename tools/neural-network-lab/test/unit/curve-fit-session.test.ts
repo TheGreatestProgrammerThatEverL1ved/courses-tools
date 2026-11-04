@@ -1,3 +1,4 @@
+import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPlotSession } from '../../src/plot/session.ts';
@@ -20,8 +21,7 @@ class Worker extends EventTarget {
 }
 const evaluator = createSnapshotEvaluator(), fitEvaluator = createFitEvaluator();
 function setup(t: { after(fn: () => void): void }, source = '2x+1', viewport = fitRequest().snapshot.viewport) {
-  const store = createDocumentStore({ ...createEmptyDocument(), expressionSource: source, viewport,
-    entities: [createNumericEntity({ kind: 'parameter', label: 'a', value: 1 }), createNumericEntity({ kind: 'input', label: 'b', value: 2 })] });
+  const store = createDocumentStore(withPrimary({ ...createEmptyDocument(), viewport, entities: [createNumericEntity({ kind: 'parameter', label: 'a', value: 1 }), createNumericEntity({ kind: 'input', label: 'b', value: 2 })] }, { source: source }));
   const workers: Worker[] = [], fits: Worker[] = [], frames = new Map<number, () => void>(), displays: PlotDisplay[] = [];
   let extent = { width: 800, height: 600 }, sequence = 0;
   let onDisplay: (() => void) | undefined;
@@ -61,7 +61,7 @@ test('g: незалежний Y-only fit, authoritative capture, одна ком
   const options = fitRequest().snapshot; const job = h.start(options);
   options.accuracy.absoluteTolerance = 99; options.limits.sampling.maxEvaluations = 1;
   assert.deepEqual(job.request.snapshot.curve, { id: 'editor-expression', source: '2x+1' });
-  assert.deepEqual(job.request.snapshot.rows, []); assert.deepEqual(job.request.snapshot.viewport, before.document.viewport);
+  assert.deepEqual(job.request.snapshot.rows, [{id:'editor-expression',source:'2x+1'}]); assert.deepEqual(job.request.snapshot.viewport, before.document.viewport);
   assert.deepEqual(job.request.snapshot.accuracy, { absoluteTolerance: 0.1, relativeTolerance: 0 });
   assert.equal(h.store.getSnapshot(), before); assert.equal(h.displays.at(-1), display); assert.equal(h.scheduler.getSnapshot(), publication);
   assert.equal(h.session.canFitCurve(), false); assert.equal((await h.session.fitCurve(options)).status, 'unavailable');
@@ -76,8 +76,8 @@ test('g: незалежний Y-only fit, authoritative capture, одна ком
   assert.deepEqual(after.session, before.session); assert.equal(h.frames.size, 1);
   assert.equal(h.session.canFitCurve(), false); // fit result did not become render publication
   h.store.setExpressionSource('x^2'); h.store.undo();
-  assert.deepEqual(h.store.getSnapshot().document, { ...before.document, expressionSource: 'x^2' });
-  h.store.redo(); assert.deepEqual(h.store.getSnapshot().document, { ...after.document, expressionSource: 'x^2' });
+  assert.deepEqual(h.store.getSnapshot().document, withPrimary({ ...before.document }, { source: 'x^2' }));
+  h.store.redo(); assert.deepEqual(h.store.getSnapshot().document, withPrimary({ ...after.document }, { source: 'x^2' }));
 });
 
 test('g: повторний fit no-op з redo зберігає snapshot/publication/render traffic; duplicate result не додає history', async t => {
@@ -448,9 +448,22 @@ test('g.2: session extent change cancels only its gesture, preserves source, and
   const token = h.session.viewportGestures.begin(() => {})!;
   h.session.viewportGestures.preview(token, { xMin: -1, xMax: 1, yMin: -2, yMax: 2 });
   h.store.setExpressionSource('x+3'); h.session.resize(700, 600);
-  assert.deepEqual(h.store.getSnapshot().document, { ...before.document, expressionSource: 'x+3' });
+  assert.deepEqual(h.store.getSnapshot().document, withPrimary({ ...before.document }, { source: 'x+3' }));
   assert.equal(h.store.getSnapshot().history.transactionActive, false);
   h.session.resize(800, 600); assert.equal(h.session.viewportGestures.preview(token, before.document.viewport), false);
   h.store.beginTransaction(); const foreign = h.store.getSnapshot(); h.session.resize(500, 400);
   assert.strictEqual(h.store.getSnapshot(), foreign); h.store.cancelTransaction();
+});
+
+test('package/P1: selected function fit captures shared rows; selection/delete permanently cancel old intent, reorder preserves it',async t=>{
+ const h=setup(t,'f(x)=x^2');
+ const {createMathItem}=await import('../../src/state/items.ts');
+ h.store.dispatch({type:'add-items',items:[createMathItem('g(x)=f(x)+1','g'),createMathItem('(2,4)','p')]});
+ await h.render();const first=h.start();assert.equal(first.request.snapshot.curve.id,'editor-expression');
+ h.store.selectItem('g');assert.equal((await first.promise).status,'cancelled');h.store.selectItem('editor-expression');assert.equal(h.session.getCurveFitSnapshot().status,'cancelled');
+ h.store.selectItem('g');const current=h.start();assert.deepEqual(current.request.snapshot.rows.map(r=>r.id),['editor-expression','g','p']);
+ h.store.dispatch({type:'reorder-items',ids:['p','g','editor-expression']});assert.equal(h.session.getCurveFitSnapshot().status,'pending');assert.equal((await current.finish()).done.status,'applied');
+ const fitted=h.store.getSnapshot().document.viewport;assert.ok(Math.abs(fitted.yMin-0.8)<0.11);assert.ok(Math.abs(fitted.yMax-5.2)<0.11);
+ await h.render();const deleted=h.start();h.store.dispatch({type:'delete-item',id:'g'});assert.equal((await deleted.promise).status,'cancelled');h.store.undo();await h.render();assert.equal(h.session.getCurveFitSnapshot().status,'cancelled');
+ h.store.selectItem('p');assert.equal(h.session.canFitCurve(),false);assert.equal(h.session.canFitPoint({width:800,height:600}),true);
 });

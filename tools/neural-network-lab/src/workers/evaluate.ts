@@ -1,3 +1,4 @@
+import { drawableRows } from '../calculator/drawable.ts';
 import { createCalculatorRuntime } from '../calculator/dependencies.ts';
 import { DOCUMENT_LIMITS } from '../calculator/limits.ts';
 import { REAL_LIMITS } from '../math/contract.ts';
@@ -16,10 +17,14 @@ export function createSnapshotEvaluator() {
     const result = calculator.evaluate(snapshot.rows, meter ? budget(meter.limits.maxTimeMs) : snapshot.budget);
     if (!snapshot.plot) return { result };
     const curves: PlotGeometry['curves'][number][] = [];
-    for (const row of snapshot.plot.curves) {
+    const candidates=snapshot.plot.automatic&&result.ok?drawableRows(result.value):snapshot.plot.curves;
+    if(snapshot.plot.automatic&&candidates.length>PLOT_LIMITS.maxCurves)return {result,geometry:{automatic:true as const,viewport:snapshot.plot.viewport,limits:meter!.limits,curves:[],diagnostic:{code:'operation-budget' as const,message:'Перевищено чинний ліміт 8 одночасних побудов. Зменште кількість графічних рядків.'}}};
+    for (const candidate of candidates) {
+      const row={id:candidate.id,source:candidate.source};
       if (cancelled()) return undefined;
       const remaining = Math.floor(meter!.limits.maxTimeMs - (performance.now() - meter!.start));
       if (remaining < 1) {
+        if('kind' in candidate&&candidate.kind==='point'){curves.push({...row,result:{ok:false,diagnostic:{code:'operation-budget',message:'Вичерпано часовий бюджет побудови точки.'}}});continue;}
         curves.push({ ...row, result: { ok: true, value: { status: 'budget-exhausted', segments: [],
           gaps: [{ xMin: snapshot.plot.viewport.xMin, xMax: snapshot.plot.viewport.xMax, reason: 'time' }], diagnostics: [],
           stats: { evaluations: 0, vertices: 0, depth: 0, yields: 0, elapsedMs: 0 }, tolerancePx: 0.5 } } });
@@ -44,7 +49,7 @@ export function createSnapshotEvaluator() {
       if (cancelled()) return undefined;
       curves.push({ ...row, result: sampled });
     }
-    const geometry: PlotGeometry = { viewport: snapshot.plot.viewport, limits: meter!.limits, curves };
+    const geometry: PlotGeometry = { ...(snapshot.plot.automatic?{automatic:true as const}:{}), viewport: snapshot.plot.viewport, limits: meter!.limits, curves };
     if (JSON.stringify(geometry).length * 2 > PLOT_LIMITS.maxGeometryBytes) {
       for (let i = 0; i < curves.length; i++) {
         const row = curves[i];

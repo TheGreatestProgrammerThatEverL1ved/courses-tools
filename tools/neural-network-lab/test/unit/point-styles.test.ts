@@ -1,3 +1,4 @@
+import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDocumentStore, createEmptyDocument, createNumericEntity } from '../../src/state/index.ts';
@@ -18,7 +19,7 @@ test('E2.8c: валідовані окремі дані, atomic rejection, freez
     const before = store.getSnapshot();
     assert.throws(() => store.dispatch({ type: 'set-point-style', style: style as PointStyle }));
     assert.strictEqual(store.getSnapshot(), before);
-    assert.throws(() => store.replaceDocument({ ...before.document, pointStyle: style as PointStyle }));
+    assert.throws(() => store.replaceDocument(withPrimary({ ...before.document }, { pointStyle: style as PointStyle })));
     assert.strictEqual(store.getSnapshot(), before);
   }
   assert.equal(notifications, 0);

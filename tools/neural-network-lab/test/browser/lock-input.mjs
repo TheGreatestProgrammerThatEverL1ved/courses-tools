@@ -11,7 +11,7 @@ export function currentEditorPublication({ source, kind }) {
   return field?.value === source && ['ready', 'partial'].includes(panel?.dataset.phase)
     && request?.requestId === response?.requestId && request?.sessionId === response?.sessionId
     && ['documentEpoch', 'mathRevision', 'inputRevision', 'viewportRevision'].every(key => request?.[key] === response?.[key])
-    && request?.snapshot?.plot?.curves[0]?.source === source && curve?.source === source && curve.result.ok
+    && request?.snapshot?.rows?.some(row=>row.id===curve?.id&&row.source===source) && curve?.source === source && curve.result.ok
     && (kind === 'point' ? value?.kind === 'point' : Array.isArray(value?.segments) && value.segments.some(segment => segment.length > 1));
 }
 export async function editorKeyboardReady(page) {
@@ -35,7 +35,7 @@ export async function installLockInputTrace(page) {
       const response = window.__workerTraffic.flatMap(w => w.responses).filter(m => m.type === 'result' && m.geometry).at(-1);
       const summary = m => m && ({ requestId: m.requestId, sessionId: m.sessionId, documentEpoch: m.documentEpoch,
         mathRevision: m.mathRevision, inputRevision: m.inputRevision, viewportRevision: m.viewportRevision,
-        source: m.snapshot?.plot?.curves[0]?.source ?? m.geometry?.curves[0]?.source, viewport: m.geometry?.viewport ?? m.snapshot?.plot?.viewport,
+        source: m.snapshot?.rows?.[0]?.source ?? m.geometry?.curves[0]?.source, viewport: m.geometry?.viewport ?? m.snapshot?.plot?.viewport,
         kind: m.geometry?.curves[0]?.result?.value?.kind ?? (m.geometry?.curves[0]?.result?.value?.segments ? 'curve' : undefined) });
       return { active: node(document.activeElement), shadow: node(field?.shadowRoot.activeElement),
         source: field?.value, phase: document.querySelector('.plot-panel')?.dataset.phase,

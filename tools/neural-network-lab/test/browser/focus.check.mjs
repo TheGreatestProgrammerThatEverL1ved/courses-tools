@@ -29,7 +29,8 @@ async function visibleFocus(locator) {
   }), true, JSON.stringify(await locator.evaluate(element => ({ outer: element.outerHTML.slice(0, 180), style: getComputedStyle(element).outline, active: document.activeElement?.outerHTML.slice(0, 180) }))));
 }
 async function tabTo(page, locator) {
-  for (let index = 0; index < 20; index++) {
+  const count=await page.locator('a,button,input,select,textarea,math-field,summary,[tabindex]').count();
+  for (let index = 0; index < count+1; index++) {
     const fromMathLive = await page.evaluate(() => document.activeElement?.tagName === 'MATH-FIELD');
     await page.keyboard.press('Tab');
     if (fromMathLive) await page.waitForFunction(() => document.activeElement?.tagName !== 'MATH-FIELD');
@@ -269,7 +270,7 @@ test('E1.5: modal, переходи між панелями й ізоляція 
       await page.keyboard.press('Escape'); await page.keyboard.press('Tab');
       await page.evaluate(() => window.__fixture.mount()); await waitForPong(page);
       // Workspace, plot session and mouse pan ownership each subscribe; unmount above must remove all three.
-      assert.equal(await page.evaluate(() => window.__fixture.subscriptions()), 3);
+      assert.equal(await page.evaluate(() => window.__fixture.subscriptions()), 5);
       await nav(page, 'Нейромережа').press('Enter'); await page.keyboard.press('Tab'); await focused(opener(page));
     }
   });

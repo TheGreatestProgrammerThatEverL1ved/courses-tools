@@ -1,3 +1,4 @@
+import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { zoomViewport } from '../../src/plot/viewport.ts';
@@ -8,12 +9,7 @@ test('E2.9b: Home має спільні immutable defaults, одну history/rev
   assert.deepEqual(defaultViewport, { xMin: -10, xMax: 10, yMin: -10, yMax: 10 });
   assert.deepEqual(createEmptyDocument().viewport, defaultViewport);
   assert.ok(Object.isFrozen(defaultViewport));
-  const store = createDocumentStore({ ...createEmptyDocument(),
-    viewport: { xMin: 2, xMax: 14, yMin: -12, yMax: 4 }, expressionSource: '(3,5)', expressionVisible: false,
-    entities: [createNumericEntity({ kind: 'parameter', label: 'w', value: 3 }), createNumericEntity({ kind: 'input', label: 'x', value: 2 })],
-    curveStyle: { color: '#123456', width: 6, opacity: 0.5, line: 'dashed' },
-    pointStyle: { color: '#654321', size: 8, opacity: 0.7, marker: 'open' },
-    pointLabel: { text: 'Точка', visible: true }, curveLabel: { text: 'Крива', visible: false } });
+  const store = createDocumentStore(withPrimary({ ...createEmptyDocument(), viewport: { xMin: 2, xMax: 14, yMin: -12, yMax: 4 }, entities: [createNumericEntity({ kind: 'parameter', label: 'w', value: 3 }), createNumericEntity({ kind: 'input', label: 'x', value: 2 })] }, { source: '(3,5)', visible: false, curveStyle: { color: '#123456', width: 6, opacity: 0.5, line: 'dashed' }, pointStyle: { color: '#654321', size: 8, opacity: 0.7, marker: 'open' }, pointLabel: { text: 'Точка', visible: true }, curveLabel: { text: 'Крива', visible: false } }));
   const entity = store.getSnapshot().document.entities[0];
   store.select(entity.id); store.setNumericDraft(entity.id, '-');
   const before = store.getSnapshot(); let notifications = 0;
@@ -27,9 +23,9 @@ test('E2.9b: Home має спільні immutable defaults, одну history/rev
   assert.equal(notifications, 1);
   store.setExpressionSource('x+1');
   assert.equal(store.undo(), true);
-  assert.deepEqual(store.getSnapshot().document, { ...before.document, expressionSource: 'x+1' });
+  assert.deepEqual(store.getSnapshot().document, withPrimary({ ...before.document }, { source: 'x+1' }));
   assert.equal(store.redo(), true);
-  assert.deepEqual(store.getSnapshot().document, { ...after.document, expressionSource: 'x+1' });
+  assert.deepEqual(store.getSnapshot().document, withPrimary({ ...after.document }, { source: 'x+1' }));
   assert.deepEqual(store.getSnapshot().versions, { ...before.versions, mathRevision: 1, viewportRevision: 3 });
 });
 
@@ -100,9 +96,7 @@ test('E2.9a: collapse, unchanged axis, overflow bounds/span/scale відхиле
 });
 
 test('E2.9a: burst читає останні bounds; одна дія/history/revision на крок, source збережений на undo/redo', () => {
-  const store = createDocumentStore({ ...createEmptyDocument(), expressionSource: 'x',
-    entities: [createNumericEntity({ kind: 'parameter', label: 'w', value: 3 }), createNumericEntity({ kind: 'input', label: 'x', value: 2 })],
-    pointLabel: { text: 'P', visible: true }, curveLabel: { text: 'C', visible: true } });
+  const store = createDocumentStore(withPrimary({ ...createEmptyDocument(), entities: [createNumericEntity({ kind: 'parameter', label: 'w', value: 3 }), createNumericEntity({ kind: 'input', label: 'x', value: 2 })] }, { source: 'x', pointLabel: { text: 'P', visible: true }, curveLabel: { text: 'C', visible: true } }));
   const before = store.getSnapshot(); let notifications = 0;
   store.subscribe(() => notifications++);
   for (let i = 0; i < 3; i++) {

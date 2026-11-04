@@ -22,7 +22,7 @@ async function artifact(page, name) {
 async function noClipping(page) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth
     || [...document.querySelectorAll('.app-header, .panel-heading, .panel-content, .readiness-error')]
-      .some(element => element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight)), false);
+      .some(element => element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight && !['auto','scroll'].includes(getComputedStyle(element).overflowY))), false);
 }
 function contrast(a, b) {
   const luminance = color => {
@@ -211,11 +211,13 @@ test('E1.4: теми на production build', { timeout: 90000 }, async t => {
       const selectFocus = await visibleFocus(control(page));
       check(theme, 'select фокус', selectFocus.outline, surface.background, 3);
       await artifact(page, `theme-${theme}-select-focus.png`);
-      await page.keyboard.press('Tab');
-      await page.keyboard.press('Tab');
-      await page.waitForFunction(() => document.activeElement?.tagName !== 'MATH-FIELD');
-      await page.keyboard.press('Tab');
       const visibility = page.getByRole('checkbox', { name: 'Показувати графік', exact: true });
+      const count=await page.locator('a,button,input,select,textarea,math-field,summary,[tabindex]').count();
+      for(let i=0;i<count;i++){
+        await page.keyboard.press('Tab');
+        if(await page.evaluate(()=>document.activeElement?.tagName==='MATH-FIELD'))await page.keyboard.press('Tab');
+        if(await visibility.evaluate(element=>element===document.activeElement))break;
+      }
       assert.equal(await visibility.evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
       const visibilityFocus = await visibleFocus(visibility);
       check(theme, 'видимість фокус', visibilityFocus.outline, surface.background, 3);

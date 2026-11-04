@@ -1,4 +1,3 @@
-import { pointInViewport } from './preview.ts';
 import { CurveLabelOverlay } from './CurveLabelOverlay.tsx';
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { DocumentStore } from '../state/index.ts';
@@ -18,9 +17,9 @@ import { CURVE_FIT_OPTIONS } from './curve-fit-ui.ts';
 import type { CurveFitState } from './curve-fit-command.ts';
 import { createViewportLock } from './viewport-lock.ts';
 
-const emptyGeometry = Object.freeze([]);
 
-export function PlotPanel({ store, transactionActive }: { store: DocumentStore; transactionActive: boolean }) {
+export function PlotPanel({ store, transactionActive, onCalculation }: { store: DocumentStore; transactionActive: boolean; onCalculation?:(state:PlotDisplay)=>void }) {
+  const calculationSink=useRef(onCalculation);calculationSink.current=onCalculation;
   const host = useRef<HTMLDivElement>(null);
   const boardHost = useRef<HTMLDivElement>(null);
   const instructionsId = useId();
@@ -37,6 +36,9 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
     }, publish(next: PlotDisplay) { snapshot = next; for (const listener of listeners) listener(); } };
   });
   const state = useSyncExternalStore(visual.subscribe, visual.getSnapshot);
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const selectedIndex = snapshot.document.items.findIndex(item => item.id === snapshot.session.selectedItemId);
+  const selectedItem = snapshot.document.items[selectedIndex];
   const rendererRef = useRef<ReturnType<typeof mountPlotBoard> | null>(null);
   function extent() {
     const rect = host.current?.getBoundingClientRect();
@@ -50,8 +52,8 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
     const current = createPlotSession(store, createComputationScheduler(), next => {
       // Hard fences clear synchronously, before submit-rAF or React commit.
       // Compatible preview and accepted swaps are drawn with their overlays below.
-      if (!next.point && !next.curve && !next.preview) renderer.render(emptyGeometry, next.viewport, next.style, next.pointStyle, next.visible);
-      visual.publish(next);
+      if(!next.plots?.some(p=>p.point||p.curve||p.preview))renderer.renderScene([],next.viewport);
+      visual.publish(next);calculationSink.current?.(next);
       // Clear only the presentation of an earlier operation when its plot is
       // cleared/hidden. Session owns intent validation and cancels pending work;
       // promise completions never write UI state or resurrect old messages.
@@ -78,24 +80,20 @@ export function PlotPanel({ store, transactionActive }: { store: DocumentStore; 
     // useSyncExternalStore prevents tearing; identity additionally fences queued
     // commits from a previous target/mount before they can touch the board.
     if (visual.getSnapshot() !== state) return;
-    const preview = state.phase === 'waiting' ? state.preview : undefined;
-    const geometry = state.point ?? state.curve?.segments
-      ?? (preview?.kind === 'curve' ? preview.segments
-        : preview?.kind === 'point' && state.viewport && pointInViewport(preview.point, state.viewport) ? preview.point : emptyGeometry);
-    rendererRef.current?.render(geometry, state.viewport, state.style, state.pointStyle, state.visible);
+    rendererRef.current?.renderScene(state.plots??[],state.viewport);
   }, [state, visual]);
   return <div className="plot-panel" data-phase={state.phase} data-visible={state.visible}
-    data-geometry={state.preview ? 'preview' : state.point || state.curve ? 'accepted' : 'empty'}
+    data-geometry={state.plots?.some(p=>p.preview)?'preview':state.plots?.some(p=>p.point||p.curve)?'accepted':'empty'}
     data-preview-origin={state.preview?.origin.requestId} aria-busy={state.phase === 'waiting'}>
     <div className="plot-surface">
       <div className="plot-board" ref={host} data-locked={locked} tabIndex={0} role="application" aria-label="Координатна площина графіка" aria-describedby={instructionsId}>
         <div className="plot-renderer" ref={boardHost} aria-hidden="true" />
       </div>
-      <PointLabelOverlay display={state} />
-      <CurveLabelOverlay display={state} />
+      {state.plots?.map(plot=><div key={plot.id} data-plot-item={plot.id} className="plot-item-labels"><PointLabelOverlay display={plot} /><CurveLabelOverlay display={plot} /></div>)}
     </div>
     <div className="plot-notice">
       <p id={instructionsId} className="visually-hidden">{locked ? 'Навігацію графіка заблоковано. ' : 'Стрілки рухають графік на 10 пікселів, Shift зі стрілкою — на 40. '}Tab або Shift+Tab — вихід із площини. Коліщатко / Ctrl+коліщатко — масштаб графіка. Для масштабу сторінки перемістіть курсор за площину. Один палець рухає графік; два — рухають і масштабують. Третій скасовує жест. Для прокрутки сторінки заблокуйте вид або почніть поза площиною. Escape — скасувати жест.</p>
+      <p className="plot-fit-target">Ціль fit: {selectedItem?.kind === 'math' ? `рядок ${snapshot.document.items.slice(0, selectedIndex + 1).filter(item => item.kind === 'math').length}: ${selectedItem.source ? selectedItem.source.slice(0,40)+(selectedItem.source.length>40?'…':'') : 'порожній'}` : 'оберіть математичний рядок'}</p>
       <div className="plot-navigation">
         <button type="button" className="plot-lock" aria-label="Блокування виду" aria-pressed={locked}
           title={locked ? 'Розблокувати навігацію графіка' : 'Заблокувати навігацію графіка'}

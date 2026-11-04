@@ -1,3 +1,4 @@
+import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { panViewport } from '../../src/plot/viewport.ts';
@@ -65,8 +66,7 @@ function harness() {
     releasePointerCapture: (id: number) => { captures.delete(id); },
   });
   const entity = createNumericEntity({ kind: 'parameter', label: 'w', value: 7 });
-  const store = createDocumentStore({ ...createEmptyDocument(), viewport, expressionSource: 'x', entities: [entity],
-    pointLabel: { text: 'P', visible: true }, curveLabel: { text: 'C', visible: true } });
+  const store = createDocumentStore(withPrimary({ ...createEmptyDocument(), viewport, entities: [entity] }, { source: 'x', pointLabel: { text: 'P', visible: true }, curveLabel: { text: 'C', visible: true } }));
   store.select(entity.id); store.setNumericDraft(entity.id, '-');
   const messages: string[] = [];
   const viewportLock = createViewportLock();
@@ -91,7 +91,7 @@ test('E2.9c.1: latest move per frame, final pointerup, one history entry, source
   h.store.setExpressionSource('x+1');
   h.event('pointermove', 100, 100); h.event('pointerup', 210, 170);
   const expected = { xMin: -1, xMax: 11, yMin: -8, yMax: 8 }, after = h.store.getSnapshot();
-  assert.deepEqual(after.document, { ...before.document, viewport: expected, expressionSource: 'x+1' });
+  assert.deepEqual(after.document, withPrimary({ ...before.document, viewport: expected }, { source: 'x+1' }));
   assert.deepEqual(after.session, before.session);
   assert.deepEqual(after.history, { undoDepth: 1, redoDepth: 0, transactionActive: false });
   assert.deepEqual(after.versions, { ...before.versions, mathRevision: 1, viewportRevision: 2 });
@@ -124,7 +124,7 @@ test('E2.9c.1: Escape/cancel/lost capture/resize/blur/dispose restore start with
     else if (reason === 'lock') h.viewportLock.setLocked(true);
     else if (reason === 'geometry') { h.rect.width = 700; h.flush(); }
     else h.event(reason);
-    assert.deepEqual(h.store.getSnapshot().document, { ...before.document, expressionSource: 'x+2' }, reason);
+    assert.deepEqual(h.store.getSnapshot().document, withPrimary({ ...before.document }, { source: 'x+2' }), reason);
     assert.deepEqual(h.store.getSnapshot().history, before.history, reason);
     assert.equal(h.pending.size, 0); assert.equal(h.captures.size, 0);
     h.store.beginTransaction(); const foreign = h.store.getSnapshot();
@@ -170,7 +170,7 @@ test('E2.9c.1: replacement or external transaction end revokes ownership before 
       const before = h.store.getSnapshot(); h.event('pointerdown', 0, 0, extra); assert.strictEqual(h.store.getSnapshot(), before);
     }
     h.event('pointerdown'); h.event('pointermove', 200, 150);
-    if (replace) h.store.replaceDocument({ ...createEmptyDocument(), expressionSource: '(3,5)' });
+    if (replace) h.store.replaceDocument(withPrimary({ ...createEmptyDocument() }, { source: '(3,5)' }));
     else h.store.commitTransaction();
     h.store.beginTransaction(); const foreign = h.store.getSnapshot();
     h.all.forEach(cb => cb()); h.event('pointerup', 400, 300); h.event('pointercancel'); h.pan.dispose();

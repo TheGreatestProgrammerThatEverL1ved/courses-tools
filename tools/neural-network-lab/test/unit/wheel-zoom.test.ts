@@ -1,3 +1,4 @@
+import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mountWheelZoom } from '../../src/plot/wheel-zoom.ts';
@@ -29,7 +30,7 @@ function setup(viewport = V) {
   const rect = { left: 10, top: 20, width: 800, height: 600 };
   const host = Object.assign(target(), { ownerDocument: doc, getBoundingClientRect: () => rect,
     matches: (selector: string) => selector === ':hover' && hovering });
-  const store = createDocumentStore({ ...createEmptyDocument(), viewport, expressionSource: 'x' });
+  const store = createDocumentStore(withPrimary({ ...createEmptyDocument(), viewport }, { source: 'x' }));
   for (const key of ['beginTransaction', 'updateTransaction', 'commitTransaction', 'cancelTransaction'] as const) {
     const original = store[key];
     (store as any)[key] = (...args: any[]) => { if (store.isNotifying()) forbidden++; return (original as any)(...args); };

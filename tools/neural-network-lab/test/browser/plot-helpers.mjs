@@ -39,7 +39,7 @@ export function plotLayoutReady({ width, height, desktop, kind = 'point' }) {
     && ['xMin', 'xMax', 'yMin', 'yMax'].every(key => v[key] === snapshot.document.viewport[key])
     && request?.requestId === result.requestId && request.sessionId === result.sessionId
     && Object.keys(snapshot.versions).every(key => result[key] === snapshot.versions[key])
-    && result.geometry.curves[0]?.source === snapshot.document.expressionSource
+    && result.geometry.curves[0]?.source === snapshot.document.items.find(i => i.kind === 'math').source
     && (kind === 'point' ? stats.points.length === 1 && stats.curves.length === 0 : stats.curves.length > 0 && stats.points.length === 0);
 }
 
@@ -195,7 +195,7 @@ export async function currentPlot(page, kind, step) {
           result: m.result && { ok: m.result.ok, diagnostic: m.result.diagnostic } });
         return {
           phase: panel?.dataset.phase, message: panel?.querySelector('[role="status"]')?.textContent?.slice(0, 300),
-          document: { source: short(snapshot?.document.expressionSource), bounds: snapshot?.document.viewport, revisions: snapshot?.versions },
+          document: { source: short(snapshot?.document.items.find(i => i.kind === 'math').source), bounds: snapshot?.document.viewport, revisions: snapshot?.versions },
           layout: { width: innerWidth, height: innerHeight, display: workspace && getComputedStyle(workspace).display,
             current: window.__plot?.layoutCurrent(), panel: rect && { width: rect.width, height: rect.height },
             extent: rect && notice && { width: Math.floor(rect.width), height: Math.floor(rect.height - notice.height) } },

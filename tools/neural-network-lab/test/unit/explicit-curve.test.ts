@@ -66,7 +66,7 @@ test('E2.7a: lexical scopes, shadowing та вільний x не змінюют
   failure(runtime.prepareExplicitCurve({ id: 'c', source: 'f(x)' }, rows('f(t)=t+x')), 'dependency-error');
   const doc = runtime.evaluate([...definitions, { id: 'bare-x', source: 'x' }, { id: 'call', source: 'f(2)' }]);
   assert.ok(doc.ok);
-  failure(doc.value.rows.at(-2)!.result, 'unknown-symbol');
+  assert.equal(doc.value.rows.at(-2)!.kind, 'curve'); assert.equal(doc.value.rows.at(-2)!.result.ok, true);
   assert.deepEqual(doc.value.rows.at(-1)!.result, { ok: true, value: { kind: 'scalar', value: 5 } });
   assert.equal(doc.value.symbols.some(entry => entry.symbol === 'x' || entry.symbol === 'y'), false);
 });
@@ -199,7 +199,7 @@ test('E2.7a: immutable cloneable snapshot з source/ID, без reparsing і ви
   failure(point(prepare('1/x'), 0), 'domain-error');
   close(point(curve, 3), 9 + 1 / 3);
   const doc = runtime.evaluate([{ id: 'x', source: 'x' }]);
-  assert.ok(doc.ok); failure(doc.value.rows[0].result, 'unknown-symbol');
+  assert.ok(doc.ok); assert.equal(doc.value.rows[0].kind, 'curve'); assert.equal(doc.value.rows[0].result.ok, true);
 });
 
 test('E2.7a: source/AST/expansion/calls/document та point budgets, malformed data', () => {

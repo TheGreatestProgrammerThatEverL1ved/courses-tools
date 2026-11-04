@@ -1,3 +1,6 @@
+import { scalarLiteral, scalarSource } from '../calculator/scalar-literal.ts';
+import { requireItem, requireMathItem, mathItems } from './items.ts';
+import type { CalculatorItem, MathItem, SliderSettings } from './items.ts';
 import type { CurveLabel } from '../plot/curve-label.ts';
 import { copyDocument, requireEntity } from './document.ts';
 import type { EntityId, LabDocument, NumericEntity, Viewport } from './document.ts';
@@ -6,6 +9,7 @@ import type { CurveStyle } from '../plot/styles.ts';
 import type { PointLabel } from '../plot/point-label.ts';
 
 export type DocumentCommand =
+  | { readonly type: 'batch'; readonly commands:readonly DocumentCommand[] }
   | { readonly type: 'add'; readonly entity: NumericEntity }
   | { readonly type: 'delete'; readonly id: EntityId }
   | { readonly type: 'set-values'; readonly values: readonly Readonly<{ id: EntityId; value: number }>[] }
@@ -13,22 +17,31 @@ export type DocumentCommand =
   | { readonly type: 'set-visible'; readonly id: EntityId; readonly visible: boolean }
   | { readonly type: 'reorder'; readonly ids: readonly EntityId[] }
   | { readonly type: 'set-viewport'; readonly viewport: Viewport }
-  | { readonly type: 'set-expression-visible'; readonly visible: boolean }
-  | { readonly type: 'set-curve-label'; readonly label: CurveLabel }
-  | { readonly type: 'set-point-label'; readonly label: PointLabel }
-  | { readonly type: 'set-curve-style'; readonly style: CurveStyle }
-  | { readonly type: 'set-point-style'; readonly style: PointStyle };
+  | { readonly type: 'add-items'; readonly items: readonly CalculatorItem[]; readonly afterId?: string }
+  | { readonly type: 'delete-item'; readonly id: string }
+  | { readonly type: 'duplicate-item'; readonly id: string }
+  | { readonly type: 'reorder-items'; readonly ids: readonly string[] }
+  | { readonly type: 'update-item'; readonly id: string; readonly patch: Partial<Pick<CalculatorItem,'parentId'>> & { readonly source?: string; readonly text?: string; readonly collapsed?: boolean } }
+  | { readonly type: 'set-slider'; readonly id: string; readonly settings: SliderSettings }
+  | { readonly type: 'set-item-value'; readonly id: string; readonly value: number }
+  | { readonly type: 'set-expression-visible'; readonly id?: string; readonly visible: boolean }
+  | { readonly type: 'set-curve-label'; readonly id?: string; readonly label: CurveLabel }
+  | { readonly type: 'set-point-label'; readonly id?: string; readonly label: PointLabel }
+  | { readonly type: 'set-curve-style'; readonly id?: string; readonly style: CurveStyle }
+  | { readonly type: 'set-point-style'; readonly id?: string; readonly style: PointStyle };
 
 // Весь кандидат створюється/перевіряється до публікації; жодного запису в старий документ.
 export function applyCommand(document: LabDocument, command: DocumentCommand): LabDocument {
   let entities = document.entities;
   let viewport = document.viewport;
-  let curveStyle = document.curveStyle;
-  let pointStyle = document.pointStyle;
-  let expressionVisible = document.expressionVisible;
-  let pointLabel = document.pointLabel;
-  let curveLabel = document.curveLabel;
+  let items=document.items;
+  function patchMath(id:string|undefined,patch:Partial<MathItem>){
+    const item=id?requireMathItem(document,id):mathItems(document)[0];
+    if(!item)throw Error('Потрібний математичний рядок.');
+    items=items.map(i=>i.id===item.id?{...item,...patch}:i);
+  }
   switch (command.type) {
+    case 'batch':return command.commands.reduce((doc,next)=>applyCommand(doc,next),document);
     case 'add':
       entities = [...entities, command.entity];
       break;
@@ -66,24 +79,56 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
       viewport = command.viewport;
       break;
     case 'set-expression-visible':
-      expressionVisible = command.visible;
+      patchMath(command.id,{visible:command.visible});
       break;
     case 'set-curve-label':
-      curveLabel = command.label;
+      patchMath(command.id,{curveLabel:command.label});
       break;
     case 'set-point-label':
-      pointLabel = command.label;
+      patchMath(command.id,{pointLabel:command.label});
       break;
     case 'set-point-style':
-      pointStyle = command.style;
+      patchMath(command.id,{pointStyle:command.style});
       break;
     case 'set-curve-style':
-      curveStyle = command.style;
+      patchMath(command.id,{curveStyle:command.style});
       break;
+    case 'add-items': {
+      const index=command.afterId===undefined?items.length:items.findIndex(i=>i.id===command.afterId)+1;
+      if(command.afterId!==undefined&&!index)throw Error('Місце вставлення відсутнє.');
+      items=[...items.slice(0,index),...command.items,...items.slice(index)];break;
+    }
+    case 'delete-item': {
+      requireItem(document,command.id);const removed=new Set([command.id]);
+      for(let changed=true;changed;){changed=false;for(const i of items)if(i.parentId&&removed.has(i.parentId)&&!removed.has(i.id)){removed.add(i.id);changed=true;}}
+      items=items.filter(i=>!removed.has(i.id));break;
+    }
+    case 'duplicate-item': {
+      const root=requireItem(document,command.id),descendants=new Set([root.id]);
+      for(let changed=true;changed;){changed=false;for(const i of items)if(i.parentId&&descendants.has(i.parentId)&&!descendants.has(i.id)){descendants.add(i.id);changed=true;}}
+      const selected=items.filter(i=>descendants.has(i.id));const ids=new Map(selected.map(i=>[i.id,crypto.randomUUID()]));
+      const copies=selected.map(i=>({...i,id:ids.get(i.id)!,parentId:i.parentId&&ids.has(i.parentId)?ids.get(i.parentId)!:i.parentId}));
+      const index=items.indexOf(root)+1;items=[...items.slice(0,index),...copies,...items.slice(index)];break;
+    }
+    case 'reorder-items':
+      if(command.ids.length!==items.length||new Set(command.ids).size!==items.length)throw Error('Порядок має містити кожний item рівно один раз.');
+      items=command.ids.map(id=>requireItem(document,id));break;
+    case 'update-item': {
+      const item=requireItem(document,command.id);
+      if('source' in command.patch&&item.kind!=='math'||('text' in command.patch&&item.kind==='math')||('collapsed' in command.patch&&item.kind!=='folder'))throw Error('Властивість не відповідає типу item.');
+      items=items.map(i=>i.id===command.id?{...i,...command.patch} as CalculatorItem:i);break;
+    }
+    case 'set-slider':patchMath(command.id,{slider:command.settings});break;
+    case 'set-item-value': {
+      const item=requireMathItem(document,command.id),literal=scalarLiteral(item.source);
+      if(!literal||!Number.isFinite(command.value))throw Error('Потрібне скінченне значення числового scalar-визначення.');
+      if(item.slider&&(command.value<item.slider.min||command.value>item.slider.max))throw Error('Значення поза межами слайдера.');
+      patchMath(command.id,{source:scalarSource(literal.head,command.value)});break;
+    }
     default: {
       const unreachable: never = command;
       throw new Error(`Невідома команда: ${String(unreachable)}`);
     }
   }
-  return copyDocument({ ...document, entities, viewport, curveStyle, pointStyle, expressionVisible, pointLabel, curveLabel });
+  return copyDocument({ entities, viewport, items });
 }

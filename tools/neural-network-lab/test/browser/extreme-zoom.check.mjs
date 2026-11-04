@@ -25,7 +25,7 @@ async function settled(page) {
     const s = window.__plot.store.getSnapshot(), panel = document.querySelector('.plot-panel');
     const result = window.__workerTraffic.flatMap(w => w.responses).filter(m => m.type === 'result' && m.geometry).at(-1);
     return ['ready', 'partial', 'domain'].includes(panel.dataset.phase)
-      && result?.geometry.curves[0].source === s.document.expressionSource
+      && result?.geometry.curves[0].source === s.document.items.find(i => i.kind === 'math').source
       && Object.keys(s.versions).every(k => s.versions[k] === result[k])
       && Object.keys(s.document.viewport).every(k => s.document.viewport[k] === result.geometry.viewport[k]);
   });
@@ -46,13 +46,13 @@ function geometry(snapshot, result) {
     assert.equal(stats.points.length,1); check(stats.points[0].screen, value.value.coordinates);
   } else {
     const g=value.value;
-    if (s.document.expressionSource==='x') for(const segment of g.segments) for(const [x,y] of segment) assert.equal(y,x);
+    if (s.document.items.find(i => i.kind === 'math').source==='x') for(const segment of g.segments) for(const [x,y] of segment) assert.equal(y,x);
     assert.deepEqual(stats.curves.map(c=>c.x.map((x,i)=>[x,c.y[i]])),g.segments);
     for (const c of stats.curves) c.screen.forEach((p,i)=>check(p,[c.x[i],c.y[i]]));
     for (const gap of g.gaps) for(const seg of g.segments) assert.ok(seg.at(-1)[0] <= gap.xMin || seg[0][0] >= gap.xMax, 'no bridge across a gap');
     assert.ok(g.stats.evaluations <= 20000 && g.stats.vertices <= 8192 && g.stats.depth <= 24);
   }
-  return { source:s.document.expressionSource, viewport:s.document.viewport, axes:stats.axes,
+  return { source:s.document.items.find(i => i.kind === 'math').source, viewport:s.document.viewport, axes:stats.axes,
     status:value.value.status ?? 'point', diagnostics:value.value.diagnostics ?? [], gaps:value.value.gaps?.length ?? 0 };
 }
 
@@ -75,7 +75,7 @@ test('E2.7c extreme zoom: valid bounds, real wheel and recovery', { timeout:1800
   for (const source of ['(2,4)', 'x', 'x^2']) await t.test(`native wheel crosses failure boundary: ${source}`, async()=>guarded(browser,async()=>{
     await page.evaluate(({source,viewport})=>{
       const s=window.__plot.store;
-      s.replaceDocument({...s.getSnapshot().document,expressionSource:source,viewport});
+      s.replaceDocument({ ...s.getSnapshot().document, viewport, items: (s.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: source} : item) });
       window.__extremeWheel=[];
       window.addEventListener('wheel',e=>window.__extremeWheel.push({trusted:e.isTrusted,prevented:e.defaultPrevented,x:e.clientX,y:e.clientY,dy:e.deltaY}),{once:true});
     },{source,viewport:bounds(1e154)});
@@ -98,13 +98,13 @@ test('E2.7c extreme zoom: valid bounds, real wheel and recovery', { timeout:1800
     await page.evaluate(()=>window.__plot.store.redo()); await settled(page);
     assert.deepEqual((await plotSnapshot(page)).snapshot.document.viewport,after.snapshot.document.viewport);
     await page.getByRole('button',{name:'Початковий вид',exact:true}).click(); await settled(page);
-    assert.equal((await plotSnapshot(page)).snapshot.document.expressionSource,source);
+    assert.equal((await plotSnapshot(page)).snapshot.document.items.find(i => i.kind === 'math').source,source);
     assert.deepEqual((await plotSnapshot(page)).snapshot.document.viewport,bounds(10));
   }));
 
   await t.test('invalid first candidate and invalid continuation preserve source/history with full rollback',async()=>guarded(browser,async()=>{
     await page.evaluate(viewport=>{
-      const s=window.__plot.store; s.replaceDocument({...s.getSnapshot().document,expressionSource:'(2,4)',viewport});
+      const s=window.__plot.store; s.replaceDocument({ ...s.getSnapshot().document, viewport, items: (s.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: '(2,4)'} : item) });
     },bounds(8e307)); await settled(page);
     const r=await page.locator('.plot-board').boundingBox(); await page.mouse.move(r.x+r.width/2,r.y+r.height/2);
     const before=(await plotSnapshot(page)).snapshot;
@@ -113,7 +113,7 @@ test('E2.7c extreme zoom: valid bounds, real wheel and recovery', { timeout:1800
     // Remount ends the previous controller suppression; no time-based retry.
     await page.evaluate(()=>{window.__plot.unmount();window.__plot.mount();}); await page.locator('math-field').waitFor();
     await page.evaluate(viewport=>{
-      const s=window.__plot.store; s.replaceDocument({...s.getSnapshot().document,expressionSource:'(2,4)',viewport});
+      const s=window.__plot.store; s.replaceDocument({ ...s.getSnapshot().document, viewport, items: (s.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: '(2,4)'} : item) });
     },bounds(3e307)); await settled(page);
     const r2=await page.locator('.plot-board').boundingBox(); await page.mouse.move(r2.x+r2.width/2,r2.y+r2.height/2);
     const result=await page.evaluate(async()=>{
@@ -126,7 +126,7 @@ test('E2.7c extreme zoom: valid bounds, real wheel and recovery', { timeout:1800
     assert.ok(result.first && result.second && result.preview.history.transactionActive);
     assert.ok(result.preview.document.viewport.xMax>5e307);
     assert.deepEqual(result.after.document.viewport,bounds(3e307));
-    assert.equal(result.after.document.expressionSource,'(3,5)');
+    assert.equal(result.after.document.items.find(i => i.kind === 'math').source,'(3,5)');
     assert.deepEqual(result.after.history,{undoDepth:0,redoDepth:0,transactionActive:false});
     assert.ok(result.after.versions.viewportRevision>result.preview.versions.viewportRevision);
     await settled(page); geometry(await plotSnapshot(page),await publication(page));
@@ -164,8 +164,7 @@ test('E2.7c extreme zoom: valid bounds, real wheel and recovery', { timeout:1800
   for(const theme of ['light','dark']) for(const source of ['(2,4)','x']) await t.test(`painted extreme ${source} ${theme}`,async()=>guarded(browser,async()=>{
     await page.getByRole('combobox',{name:'Тема',exact:true}).selectOption(theme);
     await page.evaluate(({source,viewport})=>{
-      const s=window.__plot.store; s.replaceDocument({...s.getSnapshot().document,expressionSource:source,viewport,
-        pointStyle:{...s.getSnapshot().document.pointStyle,color:'#d81b60'},curveStyle:{...s.getSnapshot().document.curveStyle,color:'#d81b60',width:4}});
+      const s=window.__plot.store; s.replaceDocument({ ...s.getSnapshot().document, viewport, items: (s.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: source, pointStyle: {...s.getSnapshot().document.items.find(i => i.kind === 'math').pointStyle,color:'#d81b60'}, curveStyle: {...s.getSnapshot().document.items.find(i => i.kind === 'math').curveStyle,color:'#d81b60',width:4}} : item) });
     },{source,viewport:bounds(1e155)}); await settled(page);
     const snap=await plotSnapshot(page), r=await page.locator('.plot-board').boundingBox();
     const x=r.x+snap.stats.width*(source==='x'?.75:.5),y=r.y+snap.stats.height*(source==='x'?.25:.5);

@@ -20,8 +20,7 @@ test('E2.9g.3 queued outside input: real leave, old host delivery, native scroll
     const page = await open(t); await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(({ kind, viewport }) => {
       const s = window.__plot.store;
-      s.replaceDocument({ ...s.getSnapshot().document, viewport, expressionSource: kind === 'point' ? '(8,-4)' : 'x-12',
-        pointLabel: { text: 'Outside P', visible: true }, curveLabel: { text: 'Outside C', visible: true } });
+      s.replaceDocument({ ...s.getSnapshot().document, viewport, items: (s.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: kind === 'point' ? '(8,-4)' : 'x-12', pointLabel: { text: 'Outside P', visible: true }, curveLabel: { text: 'Outside C', visible: true }} : item) });
     }, { kind, viewport: V });
     await currentPlot(page, kind, 'outside initial');
     await page.locator('.plot-board').scrollIntoViewIfNeeded(); await frame(page);

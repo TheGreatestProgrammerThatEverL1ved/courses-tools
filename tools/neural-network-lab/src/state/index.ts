@@ -6,3 +6,5 @@ export type { DocumentCommand } from './commands.ts';
 export * from './selectors.ts';
 export { defaultWorkspaceLayout } from './workspace.ts';
 export type { WorkspaceLayout } from './workspace.ts';
+
+export * from './items.ts';

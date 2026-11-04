@@ -1,3 +1,4 @@
+import {withPrimary} from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, rm, mkdir, writeFile, readdir, readFile } from 'node:fs/promises';
@@ -101,10 +102,10 @@ test('g: справжні store/session/fit Worker, execution-time fences та a
     assert.equal(redo.history.redoDepth, 1);
     assert.equal((await complete(page, await start(page))).status, 'no-op'); assert.deepEqual(await snapshot(page), redo);
     assert.deepEqual(await page.evaluate(() => window.__curveFit.publication()), publication);
-    await page.evaluate(() => window.__curveFit.redo()); assert.equal((await snapshot(page)).document.pointLabel.text, 'keep');
+    await page.evaluate(() => window.__curveFit.redo()); assert.equal((await snapshot(page)).document.items.find(i => i.kind === 'math').pointLabel.text, 'keep');
     await page.evaluate(() => { window.__curveFit.undo(); window.__curveFit.source('x^2'); window.__curveFit.undo(); });
-    assert.deepEqual((await snapshot(page)).document, { ...before.document, expressionSource: 'x^2' });
-    await page.evaluate(() => window.__curveFit.redo()); assert.deepEqual((await snapshot(page)).document, { ...fitted.document, expressionSource: 'x^2' });
+    assert.deepEqual((await snapshot(page)).document, withPrimary(before.document, {source:'x^2'}));
+    await page.evaluate(() => window.__curveFit.redo()); assert.deepEqual((await snapshot(page)).document, withPrimary(fitted.document, {source:'x^2'}));
   });
   await scenario('негайні source/versions/extent/publication/visibility/transaction/epoch/retry fences до coalesced submit', async t => {
     const page = await open(t);
@@ -153,7 +154,7 @@ test('g: справжні store/session/fit Worker, execution-time fences та a
     assert.deepEqual(await page.evaluate(() => window.__curveFit.publication()), publication);
     await page.evaluate(() => { window.__curveFit.resizeBeforeObserver(); window.__curveFit.release(); });
     assert.equal((await complete(page, id)).status, 'cancelled');
-    assert.equal((await snapshot(page)).document.pointLabel.text, 'keep');
+    assert.equal((await snapshot(page)).document.items.find(i => i.kind === 'math').pointLabel.text, 'keep');
     await create(page);
     const unavailable = await page.evaluate(o => {
       window.__curveFit.resizeBeforeObserver(); return window.__curveFit.complete(window.__curveFit.start(o));
@@ -222,7 +223,7 @@ test('g: справжні store/session/fit Worker, execution-time fences та a
     assert.deepEqual(await page.evaluate(() => window.__curveFit.state()), { status: 'disposed' });
     assert.equal(await page.evaluate(() => window.__curveFit.displays.length), displays);
     const after = await snapshot(page); assert.deepEqual(after.history, before.history);
-    assert.deepEqual(after.document, { ...before.document, expressionSource: 'x^2' });
+    assert.deepEqual(after.document, withPrimary(before.document, {source:'x^2'}));
     await workersGone(page);
   });
 
@@ -250,11 +251,11 @@ test('g: справжні store/session/fit Worker, execution-time fences та a
     assert.equal(session.display.phase, 'error'); assert.ok(session.display.message.length > 0);
     assert.equal(r.interactive.phase, 'current'); assert.ok(r.interactive.publication.sessionId);
     assert.ok(r.interactive.publication.metadata.requestId);
-    assert.equal(r.interactive.publication.geometry.curves[0].source, 'x+q');
-    assert.equal(r.interactive.publication.geometry.curves[0].result.diagnostic.code, 'unknown-symbol');
-    assert.equal(r.canFit, false); assert.equal(r.checks.acceptedCurve, false);
-    assert.ok(r.blockedBy.includes('acceptedCurve')); assert.equal(r.acceptedTarget, undefined);
-    assert.equal(r.acceptedPublication, undefined); assert.equal(session.disposed, false);
+    assert.equal(r.interactive.publication.result.value.rows[0].source, 'x+q');
+    assert.equal(r.interactive.publication.result.value.rows[0].result.diagnostic.code, 'unknown-symbol');
+    assert.equal(r.canFit, false); assert.equal(r.checks.selectedCurve, false);
+    assert.ok(r.blockedBy.includes('selectedCurve')); assert.equal(r.acceptedTarget, undefined);
+    assert.equal(r.acceptedPublication.result.value.rows[0].result.ok, false); assert.equal(session.disposed, false);
     const events = captured.diagnostic.events;
     assert.ok(events.length <= 256 && events.every((e, i) => Number.isFinite(e.at) && (!i || e.at >= events[i - 1].at)));
     assert.ok(events.some(e => e.event === 'g-worker-message' && e.data.data.type === 'result'));

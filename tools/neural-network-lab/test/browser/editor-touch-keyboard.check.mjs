@@ -10,7 +10,7 @@ const keyboard = (page, visible) => page.waitForFunction(visible => {
   const keyboard = window.mathVirtualKeyboard, r = keyboard.boundingRect;
   return keyboard.visible === visible && (!visible || r.height > 0 && r.top >= 0 && r.bottom <= innerHeight + 1);
 }, visible);
-const source = page => page.evaluate(() => window.__plot.store.getSnapshot().document.expressionSource);
+const source = page => page.evaluate(() => window.__plot.store.getSnapshot().document.items.find(i => i.kind === 'math').source);
 
 test('E2.2 touchscreen: життєвий цикл MathLive-клавіатури', { timeout: 90000 }, async t => {
   const { open, artifacts } = await createPlotHarness(t, 'editor-touch-keyboard');
@@ -53,7 +53,7 @@ test('E2.2 touchscreen: життєвий цикл MathLive-клавіатури'
     assert.equal(await page.evaluate(() => window.__editorPointerType), 'touch');
     await keyboard(page, true);
     await page.locator('.ML__keyboard .MLK__keycap[aria-label="7"]').first().click();
-    await page.waitForFunction(() => window.__plot.store.getSnapshot().document.expressionSource === '7');
+    await page.waitForFunction(() => window.__plot.store.getSnapshot().document.items.find(i => i.kind === 'math').source === '7');
   });
 
   await t.test('outside plot tap закриває клавіатуру; наступний pan зберігає gesture/history', async t => {
@@ -86,7 +86,7 @@ test('E2.2 touchscreen: життєвий цикл MathLive-клавіатури'
       await field(page).tap(); await keyboard(page, true);
       const before = await source(page);
       await page.locator('.ML__keyboard .MLK__keycap[aria-label="7"]').first().tap();
-      await page.waitForFunction(before => window.__plot.store.getSnapshot().document.expressionSource !== before, before);
+      await page.waitForFunction(before => window.__plot.store.getSnapshot().document.items.find(i => i.kind === 'math').source !== before, before);
       assert.equal(await source(page), await field(page).evaluate(el => el.value));
       assert.equal(await page.evaluate(() => window.mathVirtualKeyboard.visible), true);
       await page.evaluate(() => {
@@ -150,9 +150,9 @@ test('E2.2 touchscreen: життєвий цикл MathLive-клавіатури'
     await page.keyboard.press('Shift+Tab');
     await page.waitForFunction(() => document.activeElement?.tagName === 'MATH-FIELD');
     await page.keyboard.press('Shift+Tab');
-    await page.waitForFunction(() => document.activeElement?.matches('.theme-control select'));
+    await page.waitForFunction(() => document.activeElement?.matches('[aria-label="Видалити item"]'));
     await page.clock.runFor(1000);
-    assert.equal(await page.evaluate(() => document.activeElement?.matches('.theme-control select')), true);
+    assert.equal(await page.evaluate(() => document.activeElement?.matches('[aria-label="Видалити item"]')), true);
     await page.evaluate(() => window.__plot.store.setExpressionSource('x^2'));
     await page.waitForFunction(() => document.querySelector('math-field').value === 'x^2');
   });
@@ -169,7 +169,7 @@ test('E2.2 touchscreen: життєвий цикл MathLive-клавіатури'
     await keyboard(page, true);
     assert.equal(await field(page).evaluate(el => el === document.activeElement && el.hasFocus()), true);
     await page.keyboard.press('Shift+Tab'); await page.clock.runFor(1000);
-    assert.equal(await page.evaluate(() => document.activeElement?.matches('.theme-control select')), true);
+    assert.equal(await page.evaluate(() => document.activeElement?.matches('[aria-label="Видалити item"]')), true);
     assert.equal(await page.evaluate(() => window.mathVirtualKeyboard.visible), false);
   });
 

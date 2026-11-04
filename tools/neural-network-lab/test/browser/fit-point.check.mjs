@@ -107,13 +107,10 @@ test('E2.9d.1: fit поточної окремої точки, accepted geometry
 
   await t.test('refinement: counterexample, real fractional zoom/mouse pan → fit, label and exact undo/redo/no-op', async t => {
     const page = await open(t);
-    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-      expressionSource: '(100,200)', viewport: { xMin: -17.30593607305937, xMax: 2.6940639269406312, yMin: -10, yMax: 10 } }));
+    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport: { xMin: -17.30593607305937, xMax: 2.6940639269406312, yMin: -10, yMax: 10 }, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: '(100,200)'} : item) }));
     await currentPlot(page, 'point', 'review counterexample');
     await fit(page).click(); await centered(page, [100, 200], { xMin: 90, xMax: 110, yMin: 190, yMax: 210 }, 'counterexample fitted');
-    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-      expressionSource: '(1,2)', viewport: { xMin: -0.1, xMax: 0.2, yMin: -0.1, yMax: 0.2 },
-      pointLabel: { text: 'Дробова точка', visible: true } }));
+    await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport: { xMin: -0.1, xMax: 0.2, yMin: -0.1, yMax: 0.2 }, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: '(1,2)', pointLabel: { text: 'Дробова точка', visible: true }} : item) }));
     await currentPlot(page, 'point', 'fractional initial');
     await page.getByRole('button', { name: 'Збільшити масштаб', exact: true }).click(); await currentPlot(page, 'point', 'fractional zoom');
     const zoomed = await plotSnapshot(page);
@@ -178,9 +175,7 @@ test('E2.9d.1: fit поточної окремої точки, accepted geometry
       ['(-2,3)', [-2, 3], { xMin: 2, xMax: 14, yMin: -12, yMax: 4 }, { xMin: -8, xMax: 4, yMin: -5, yMax: 11 }],
       ['(100,200)', [100, 200], defaults, { xMin: 90, xMax: 110, yMin: 190, yMax: 210 }],
     ]) {
-      await page.evaluate(({ source, viewport }) => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-        expressionSource: source, viewport, pointLabel: { text: 'Fit P', visible: true },
-        pointStyle: { color: '#176a58', size: 7, opacity: 0.75, marker: 'open' } }), { source, viewport: beforeBounds });
+      await page.evaluate(({ source, viewport }) => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: source, pointLabel: { text: 'Fit P', visible: true }, pointStyle: { color: '#176a58', size: 7, opacity: 0.75, marker: 'open' }} : item) }), { source, viewport: beforeBounds });
       await currentPlot(page, 'point', `${source} initial`);
       const before = await plotSnapshot(page); assert.ok(await fit(page).isEnabled());
       await fit(page).click(); const after = await centered(page, point, expected, `${source} fit`);
@@ -206,7 +201,7 @@ test('E2.9d.1: fit поточної окремої точки, accepted geometry
     await fit(page).click(); await fit(page).focus(); await page.keyboard.press('Enter'); await page.keyboard.press('Space'); await frame(page);
     assert.equal(await page.evaluate(() => window.__fitSnapshot === window.__plot.store.getSnapshot()), true);
     assert.deepEqual(await plotSnapshot(page), before); assert.deepEqual(await publication(page), pub);
-    await redo(page).click(); assert.equal((await plotSnapshot(page)).snapshot.document.pointLabel.text, 'redo me');
+    await redo(page).click(); assert.equal((await plotSnapshot(page)).snapshot.document.items.find(i => i.kind === 'math').pointLabel.text, 'redo me');
   });
 
   await t.test('execution-time fences despite stale React control; pending/source/viewport/epoch and old duplicate replies', async t => {
@@ -275,8 +270,7 @@ test('E2.9d.1: fit поточної окремої точки, accepted geometry
       await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
       for (const [layout, width, height] of [['desktop', 1366, 768], ['narrow', 390, 844], ['return', 1366, 768]]) {
         await page.setViewportSize({ width, height });
-        await page.evaluate(viewport => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document,
-          expressionSource: '(100,200)', viewport, pointLabel: { text: 'Центр (100, 200)', visible: true } }), defaults);
+        await page.evaluate(viewport => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: '(100,200)', pointLabel: { text: 'Центр (100, 200)', visible: true }} : item) }), defaults);
         await currentPlot(page, 'point', `${theme} ${layout} initial`);
         await fit(page).focus(); await page.keyboard.press('Enter');
         await centered(page, [100, 200], { xMin: 90, xMax: 110, yMin: 190, yMax: 210 }, `${theme} ${layout} screenshot`);

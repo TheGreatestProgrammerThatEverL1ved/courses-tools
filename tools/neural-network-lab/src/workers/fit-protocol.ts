@@ -82,14 +82,21 @@ function snapshot(v: unknown): v is FitSnapshot {
     || !accuracy(v.accuracy) || !record(v.limits) || !keys(v.limits, ['preparation', 'sampling'])
     || !limits(v.limits.preparation, { ...REAL_LIMITS, ...DOCUMENT_LIMITS }) || !limits(v.limits.sampling, SAMPLING_LIMITS)) return false;
   const preparation = v.limits.preparation as Limits & DocumentLimits;
-  if (!Array.isArray(v.rows) || v.rows.length + 1 > preparation.maxRows) return false;
+  if (!Array.isArray(v.rows)) return false;
   let sourceLength = 0;
-  const ids = new Set<string>();
+  const ids = new Map<string, string>();
+  let included = false;
   for (const row of [v.curve, ...v.rows]) {
-    if (!record(row) || !keys(row, ['id', 'source']) || !token(row.id) || ids.has(row.id)
+    if (!record(row) || !keys(row, ['id', 'source']) || !token(row.id)
       || typeof row.source !== 'string' || row.source.length > preparation.maxSourceLength) return false;
-    ids.add(row.id); sourceLength += row.source.length;
+    if (ids.has(row.id)) {
+      // The selected row may also occur once in the authoritative document.
+      if (included || !record(v.curve) || row.id !== v.curve.id || ids.get(row.id) !== row.source) return false;
+      included = true; continue;
+    }
+    ids.set(row.id, row.source); sourceLength += row.source.length;
   }
+  if (ids.size > preparation.maxRows) return false;
   return sourceLength <= preparation.maxTotalSourceLength;
 }
 export function isFitSnapshot(v: unknown): v is FitSnapshot {

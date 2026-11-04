@@ -1,3 +1,4 @@
+import { selectMathItem, requireMathItem } from '../state/index.ts';
 import { CURVE_LABEL_MAX_LENGTH } from '../plot/curve-label.ts';
 import type { CurveLabel } from '../plot/curve-label.ts';
 import { useState } from 'react';
@@ -6,14 +7,14 @@ import { selectCanRedo, selectCanUndo } from '../state/index.ts';
 import type { CurveStyle } from '../plot/styles.ts';
 
 export function CurveStyleControls({ store, snapshot }: { store: DocumentStore; snapshot: StoreSnapshot }) {
-  const style = snapshot.document.curveStyle;
-  const [error, setError] = useState('');
+  const [error,setError]=useState('');
+  const item=selectMathItem(snapshot);if(!item)return null;const id=item.id,style=item.curveStyle;
   function change(patch: Partial<CurveStyle>) {
-    try { store.dispatch({ type: 'set-curve-style', style: { ...store.getSnapshot().document.curveStyle, ...patch } }); setError(''); }
+    try { store.dispatch({ type: 'set-curve-style', id, style: { ...requireMathItem(store.getSnapshot().document,id).curveStyle, ...patch } }); setError(''); }
     catch (error) { setError((error as Error).message); }
   }
   function changeLabel(patch: Partial<CurveLabel>) {
-    try { store.dispatch({ type: 'set-curve-label', label: { ...store.getSnapshot().document.curveLabel, ...patch } }); setError(''); }
+    try { store.dispatch({ type: 'set-curve-label', id, label: { ...requireMathItem(store.getSnapshot().document,id).curveLabel, ...patch } }); setError(''); }
     catch (error) { setError((error as Error).message); }
   }
   return <details className="curve-style-controls">
@@ -21,7 +22,7 @@ export function CurveStyleControls({ store, snapshot }: { store: DocumentStore; 
     <fieldset disabled={snapshot.history.transactionActive}>
       <legend>Лінія поточного виразу</legend>
       <p className="curve-style-help">Ці налаштування застосовуються до кривої. Стиль точки зберігається окремо.</p>
-      <label>Колір лінії<select value={style.color === 'theme' ? 'theme' : 'custom'} onChange={event => change({ color: event.target.value === 'theme' ? 'theme' : '#c74440' })}>
+      <label>Колір лінії<select aria-label="Колір лінії" value={style.color === 'theme' ? 'theme' : 'custom'} onChange={event => change({ color: event.target.value === 'theme' ? 'theme' : '#c74440' })}>
         <option value="theme">Із теми</option><option value="custom">Власний</option>
       </select></label>
       {style.color !== 'theme' && <label>Власний колір<input type="color" value={style.color} onChange={event => change({ color: event.target.value as CurveStyle['color'] })} /></label>}
@@ -32,9 +33,9 @@ export function CurveStyleControls({ store, snapshot }: { store: DocumentStore; 
       <label>Стиль лінії<select value={style.line} onChange={event => change({ line: event.target.value as CurveStyle['line'] })}>
         <option value="solid">Суцільна</option><option value="dashed">Штрихова</option><option value="dotted">Крапкова</option>
       </select></label>
-      <label>Текст підпису кривої<input type="text" value={snapshot.document.curveLabel.text} maxLength={CURVE_LABEL_MAX_LENGTH}
+      <label>Текст підпису кривої<input type="text" value={item.curveLabel.text} maxLength={CURVE_LABEL_MAX_LENGTH}
         aria-describedby="curve-label-help" onChange={event => changeLabel({ text: event.target.value })} /></label>
-      <label><input type="checkbox" checked={snapshot.document.curveLabel.visible}
+      <label><input type="checkbox" checked={item.curveLabel.visible}
         onChange={event => changeLabel({ visible: event.target.checked })} />Показувати підпис кривої</label>
       <p id="curve-label-help" className="curve-style-help">До {CURVE_LABEL_MAX_LENGTH} символів (емодзі може займати два місця). Порожній підпис не показується.</p>
       <div className="style-history">

@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
-import { tmpdir, homedir } from 'node:os';
+import { tmpdir, homedir, networkInterfaces } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
@@ -60,6 +60,10 @@ export async function servePhysical({ host = '127.0.0.1', port = 4173, scene = f
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const harness = await servePhysical({ host: process.env.NNLAB_PHYSICAL_HOST || '127.0.0.1',
     port: Number(process.env.NNLAB_PHYSICAL_PORT || 4173),scene:process.env.NNLAB_PHYSICAL_SCENE==='c1' });
-  console.log(JSON.stringify({ origin: harness.origin, head: harness.head, artifacts: harness.artifacts }));
+  const port=harness.server.address().port,host=process.env.NNLAB_PHYSICAL_HOST||'127.0.0.1';
+  const hosts=host==='0.0.0.0'?['localhost',...Object.values(networkInterfaces()).flat().filter(i=>i?.family==='IPv4'&&!i.internal).map(i=>i.address)]:[host];
+  const urls=[...new Set(hosts)].map(host=>`http://${host}:${port}`);
+  console.log(JSON.stringify({ origin: harness.origin, head: harness.head, artifacts: harness.artifacts, urls }));
+  console.log(`Harness готовий: ${urls.join(' · ')}\nЗупинка: Ctrl+C. Записи: ${harness.artifacts}`);
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { await harness.close(); process.exit(0); });
 }

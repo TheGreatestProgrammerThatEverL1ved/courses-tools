@@ -234,3 +234,19 @@ Node **24.22.2**, headless Chrome **157.0.8103.38**, встановлені work
 Проміжні відмови збережені як підготовчі докази: status/alert relayout виправлено єдиним bounded slot, labels отримали числовий containing extent, keyboard focus — scroll-margin. Перенесена navigation-діагностика зберігає обидва наявні test/diagnostic CSS-селектори. Один проміжний failed run перетнувся з перебудовою `dist` і не є доказом фінальної збірки; останній успішний gate виконувався без rebuild/source змін. Не заявляється performance qualification чи закриття глобального PERF/O-04.
 
 Повні logs, screenshot-копії, asset hashes та перевірка збереження попередніх reports — `~/.local/state/courses-tools-c1-delivery/`; preview raw окремо у `~/.local/state/courses-tools-c1-coverage/`. Тимчасові builds/browsers/servers закриваються test harness cleanup. Підготовлено manifest усіх **16** наявних записів перед перевіркою launchers; результати запуску наведено нижче після їх фактичного виконання.
+
+
+### Запуск із іншої папки й передача
+
+Implementation checkpoint — **`788edd99945d84b324754ef38e38850de4563c3e`**. Обидва виконувані entrypoints фактично запущено абсолютними шляхами з **`/tmp`**, зі звичайним системним PATH (launcher сам обрав встановлений Node24), `npm_config_offline=true` та registry `http://127.0.0.1:9`. Залежності вже встановлені; `npm ci` і завантаження пакетів не виконувалися.
+
+| Entrypoint | Перевірений результат першого запуску |
+| --- | --- |
+| `start-server.sh` | Свіжа build/typecheck, HTTP **`http://127.0.0.1:3000`**, App/площина готові; `nnlab-build` точно дорівнює checkpoint без `-dirty`. Усі **6 JS/CSS/Worker assets** byte-for-byte відповідають hash manifest збірки успішного 288/288 gate. |
+| `start-harness.sh` | Свіжа test-only збірка, HTTP **`http://127.0.0.1:4173`**, `physical-build` і `nnlab-build` точно дорівнюють checkpoint; підготовлений C1 file/import/Worker дійшов до ready з **y1=6 /y2=3**, browser errors=0. |
+
+Обидва власні process groups зупинено SIGINT (npm parent exit −2 як переривання): listening порти закриті, browser закритий, нові temporary physical builds прибрані. Контрольні суми й набір усіх **16 попередніх reports незмінні**. Вони не видалялися та не включалися в Git. Ці browser-сеанси є автоматизацією launcher smoke, не фізичним C1.
+
+Останній doc-only commit містить цей звіт; повторний цикл запускається на чистому фінальному HEAD тими самими entrypoints для перевірки restart і актуальних served SHA. Його machine-readable доказ зберігається поруч із `cycle1-launches.json` у `~/.local/state/courses-tools-c1-delivery/`; `.sh` та README достатні для звичайного користувацького відновлення без цих діагностичних scripts. Фінальний SHA й local/remote відповідність передаються у звіті користувачу після фактичного push.
+
+Банк готовий до review; єдина нездійснена UX-мета — seamless preview, для якої цей goal явно дозволив production B fallback після no-go. C1 та фізичні прогалини лишаються відкритими; нового сеансу не запитано. Наступний продуктовий пакет автоматично не починається.

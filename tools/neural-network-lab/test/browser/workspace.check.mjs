@@ -1,3 +1,4 @@
+import { reveal } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -139,8 +140,10 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
       await screenshot(page, `workspace-${viewport.width}x${viewport.height}.png`);
     }
     for (let index = 0; index < 5; index++) await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');await page.keyboard.press('Tab');
     assert.equal(await page.getByRole('combobox', { name: 'Тема', exact: true }).evaluate(element => element === document.activeElement), true);
-    for(const target of [page.getByLabel('Назва роботи',{exact:true}),page.getByRole('button',{name:'Експортувати демонстрацію',exact:true}),page.getByRole('button',{name:'Імпортувати демонстрацію',exact:true}),page.getByRole('button',{name:'Додати вираз',exact:true})]){
+    await page.keyboard.press('Tab');await page.keyboard.press('Enter');
+    for(const target of [page.getByLabel('Назва роботи',{exact:true}),page.getByRole('button',{name:'Експортувати демонстрацію',exact:true,includeHidden:true}),page.getByRole('button',{name:'Імпортувати демонстрацію',exact:true,includeHidden:true}),page.getByRole('button',{name:'Додати вираз',exact:true})]){
       await page.keyboard.press('Tab');assert.equal(await target.evaluate(e=>e===document.activeElement),true);
     }
     const count=await page.locator('button,input,select,math-field,summary').count();
@@ -341,7 +344,7 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
 
   await t.test('E1.4: тема зберігає весь snapshot, DOM-панелі, Worker, redo та активну математичну транзакцію', async t => {
     const page = await open(t);
-    const theme = page.getByRole('combobox', { name: 'Тема', exact: true });
+    const theme = page.getByRole('combobox', { name: 'Тема', exact: true,includeHidden:true });
     await separator(page, 'Функції').press('ArrowRight');
     await separator(page, 'Нейромережа').press('Shift+ArrowDown');
     const before = await snapshot(page);
@@ -354,7 +357,7 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
       await page.evaluate(() => window.__fixture.checkpoint());
       const notifications = await page.evaluate(() => window.__fixture.notifications());
       for (const preference of ['dark', 'light', 'system']) {
-        await theme.selectOption(preference);
+        await reveal(theme);await theme.selectOption(preference);
         for (const colorScheme of ['dark', 'light']) {
           await page.emulateMedia({ colorScheme }); await settle(page);
           assert.equal(await page.evaluate(() => window.__fixture.unchanged()), true);

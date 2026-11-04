@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import { wheelDiagnosticsPlugin } from './wheel-diagnostics.mjs';
 import { waitingPreview } from './plot-helpers.mjs';
 import assert from 'node:assert/strict';
@@ -244,7 +245,7 @@ test('E2.9h.1/h.2: Chromium CDP touch pan/pinch/capture, cancellation and native
     assert.ok(await page.evaluate(() => window.__touch.events.filter(e => e.type === 'pointerdown').at(-1).prevented === false));
     await page.evaluate(() => document.querySelector('.plot-lock').click()); await page.locator('.plot-board[data-locked="false"]').waitFor();
     // Outside strip belongs to the real page, independently of notice internal scroll.
-    await position(page); y = await page.evaluate(() => scrollY); const outside = { x: 2, y: 450, id: 1 };
+    await position(page);await page.evaluate(()=>scrollTo(0,0));await stableScroll(page);y = await page.evaluate(() => scrollY); const outside = { x: 2, y: 450, id: 1 };
     const before = (await plotSnapshot(page)).snapshot;
     await touch('touchStart', [outside]);
     for (let i = 1; i <= 6; i++) await touch('touchMove', [{ ...outside, y: outside.y - i * 12 }]);
@@ -557,7 +558,7 @@ test('E2.9h.1/h.2: Chromium CDP touch pan/pinch/capture, cancellation and native
 
   await scenario('accepted screenshots: both themes/desktop/narrow/labels; active dispose/remount and new touch', async (page, touch) => {
     for (const kind of ['point', 'curve']) for (const theme of ['light', 'dark']) for (const width of [1366, 390]) {
-      await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+      await chooseTheme(page,theme);
       await page.setViewportSize({ width, height: width === 390 ? 844 : 768 }); await load(page, kind);
       const p = await position(page), a = point(p, -30, 0, 17), b = point(p, 30, 0, 83), b1 = { ...b, x: b.x + 20, y: b.y - 10 };
       await touch('touchStart', [a, b]); await touch('touchMove', [a, b1]); await touch('touchEnd');

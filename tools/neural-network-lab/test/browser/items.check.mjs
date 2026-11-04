@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import { reveal, rowMenu, preset } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -91,7 +92,7 @@ test('package/P1: список → MathLive → shared Worker → numeric render
  });
  await t.test('two themes, narrow visual and keyboard controls; no horizontal overflow',async t=>{
   const page=await h.open(t);await scene(page,'a=2\ny=ax\n(a,a^2)');
-  await page.getByRole('combobox',{name:/Тема/}).selectOption('dark');await page.screenshot({path:join(h.artifacts,'multi-dark.png'),fullPage:true});
+  await chooseTheme(page,'dark');await page.screenshot({path:join(h.artifacts,'multi-dark.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});await current(page);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:join(h.artifacts,'multi-narrow.png'),fullPage:true});
  });
 });

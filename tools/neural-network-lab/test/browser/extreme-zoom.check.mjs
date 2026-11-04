@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { join } from 'node:path';
@@ -162,7 +163,7 @@ test('E2.7c extreme zoom: valid bounds, real wheel and recovery', { timeout:1800
 
   await page.evaluate(()=>{window.__plot.unmount();window.__plot.mount();}); await page.locator('math-field').waitFor();
   for(const theme of ['light','dark']) for(const source of ['(2,4)','x']) await t.test(`painted extreme ${source} ${theme}`,async()=>guarded(browser,async()=>{
-    await page.getByRole('combobox',{name:'Тема',exact:true}).selectOption(theme);
+    await chooseTheme(page,theme);
     await page.evaluate(({source,viewport})=>{
       const s=window.__plot.store; s.replaceDocument({ ...s.getSnapshot().document, viewport, items: (s.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: source, pointStyle: {...s.getSnapshot().document.items.find(i => i.kind === 'math').pointStyle,color:'#d81b60'}, curveStyle: {...s.getSnapshot().document.items.find(i => i.kind === 'math').curveStyle,color:'#d81b60',width:4}} : item) });
     },{source,viewport:bounds(1e155)}); await settled(page);

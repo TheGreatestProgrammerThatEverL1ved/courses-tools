@@ -1,7 +1,7 @@
 import type { DocumentStore, Viewport } from '../state/index.ts';
 import type { ViewportLock } from './viewport-lock.ts';
 import type { ViewportGesture, ViewportGestureCoordinator } from './viewport-gesture.ts';
-import { clientToViewportAnchor, normalizeWheelDelta, transformViewport, wheelScale } from './viewport-transform.ts';
+import { clientToViewportAnchor, normalizeWheelDelta, transformViewport, wheelAxis, wheelScale } from './viewport-transform.ts';
 import type { ClientRect, RendererExtent, ViewportAnchor } from './viewport-transform.ts';
 
 export interface WheelClock {
@@ -16,7 +16,8 @@ const browserClock: WheelClock = {
   timeout: (cb, delay) => window.setTimeout(cb, delay), clearTimeout: id => window.clearTimeout(id),
 };
 const idle = 180;
-type Tail = { ctrl: boolean; last: number };
+type Mode = 'plain'|'ctrl'|'x'|'y';
+type Tail = { mode: Mode; last: number };
 type Burst = Tail & {
   token?: ViewportGesture; rect: ClientRect; extent: RendererExtent; anchor: ViewportAnchor;
   total: number; candidate: Viewport; frame: number | null; frameGeneration: number;
@@ -70,10 +71,10 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
     b.normal = true;
     gestures.finish(b.token!);
   }
-  function fail(ctrl: boolean, now: number, error: unknown) {
+  function fail(mode: Mode, now: number, error: unknown) {
     cancel();
     if (disposed) return;
-    tail = { ctrl, last: now }; arm(tail);
+    tail = { mode, last: now }; arm(tail);
     report((error as Error).message);
   }
   function wheel(event: WheelEvent) {
@@ -94,22 +95,26 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
     const excluded = event.composedPath().some(node =>
       typeof (node as Element)?.matches === 'function'
       && (node as Element).matches('button, input, select, textarea, a, [contenteditable], math-field'));
+    const selectedAxis=event.shiftKey&&!event.ctrlKey&&!event.altKey&&!event.metaKey
+      ? wheelAxis(store.getSnapshot().document.viewport,{x:event.clientX,y:event.clientY},rect) : undefined;
+    const inputMode:Mode=selectedAxis??(event.ctrlKey?'ctrl':'plain');
+    const unsupported=event.metaKey||event.altKey||(event.shiftKey&&!selectedAxis);
     // Read mode BEFORE delta (some UAs adapt the delta units on access).
     const mode = event.deltaMode, dy = event.deltaY, dx = event.deltaX, dz = event.deltaZ;
     // Observe the cancelled class even while leaving its native default alone.
     // Unlock/return inside must not revive momentum that never became quiet.
-    if (tail && tail.ctrl === event.ctrlKey && dy !== 0) { tail.last = now; arm(tail); }
+    if (tail && tail.mode === inputMode && dy !== 0) { tail.last = now; arm(tail); }
     // An uncancellable signal must never flush a pending zoom into a commit,
     // including at a modifier/inside boundary.
     if (!event.cancelable) { cancel(); return; }
-    if (burst && (outside || excluded || event.metaKey || event.altKey || event.shiftKey || event.ctrlKey !== burst.ctrl)) finish(burst);
-    if (disposed || lock.getSnapshot() || outside || excluded || event.metaKey || event.altKey || event.shiftKey
+    if (burst && (outside || excluded || unsupported || inputMode !== burst.mode)) finish(burst);
+    if (disposed || lock.getSnapshot() || outside || excluded || unsupported
       || event.defaultPrevented || (burst ? !owned(burst) : !gestures.canBegin())) return;
     const valid = [0, 1, 2].includes(mode) && [dx, dy, dz].every(Number.isFinite);
     if (valid && dy === 0) return; // Neither starts nor extends an idle deadline.
     event.preventDefault();
     if (!event.defaultPrevented) { cancel(); return; }
-    if (tail && tail.ctrl === event.ctrlKey) { tail.last = now; arm(tail); return; }
+    if (tail && tail.mode === inputMode) { tail.last = now; arm(tail); return; }
     if (tail) { tail = undefined; clearTimer(); }
     try {
       if (!valid) throw new RangeError('Не вдалося масштабувати вид: некоректні дані коліщатка.');
@@ -117,9 +122,9 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
       const anchor = burst?.anchor ?? clientToViewportAnchor({ x: event.clientX, y: event.clientY }, rect, extent);
       const total = (burst?.total ?? 0) + normalizeWheelDelta(mode, dy, extent.height);
       const candidate = transformViewport(burst?.token?.viewport ?? store.getSnapshot().document.viewport,
-        anchor, anchor, wheelScale(total), extent);
+        anchor, anchor, wheelScale(total), extent, selectedAxis);
       if (!burst) {
-        const b: Burst = { ctrl: event.ctrlKey, last: now, rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+        const b: Burst = { mode: inputMode, last: now, rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
           extent, anchor, total, candidate, frame: null, frameGeneration: 0, normal: false, detach };
         burst = b; // Reserve before begin can notify reentrant observers.
         function stop() { if (burst === b) cancel(); }
@@ -144,7 +149,7 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
           win.removeEventListener('keydown', key, true); doc.removeEventListener('visibilitychange', hidden);
           host.removeEventListener('mouseleave', leave);
           // Cleanup may run inside store notification: no store writes here.
-          if (!b.normal && !disposed) { tail = { ctrl: b.ctrl, last: b.last }; arm(tail); }
+          if (!b.normal && !disposed) { tail = { mode: b.mode, last: b.last }; arm(tail); }
         }
         b.token = gestures.begin(detach);
         if (!b.token || !owned(b)) { detach(); return; }
@@ -163,7 +168,7 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
         if (!owned(b) || b.frame === null || generation !== b.frameGeneration) return;
         b.frame = null; apply(b);
       });
-    } catch (error) { fail(event.ctrlKey, now, error); }
+    } catch (error) { fail(inputMode, now, error); }
   }
   host.addEventListener('wheel', wheel, { passive: false });
   win.addEventListener('pointermove',rememberMouse,{capture:true,passive:true});

@@ -2,7 +2,7 @@ import { ACTIVATION_CATALOG } from './catalog.ts';
 
 export function ActivationHelp() {
   return <details className="activation-help">
-    <summary>Функції активації: довідка</summary>
+    <summary aria-label="Функції активації: довідка" title="Функції активації: довідка">?</summary>
     <div className="activation-help-content">
       <p>Активація перетворює одне число на інше. Для нейрона її аргумент — зважена сума входів плюс bias: z = Σ wᵢxᵢ + b; результат — h = activation(z).</p>
       <dl>

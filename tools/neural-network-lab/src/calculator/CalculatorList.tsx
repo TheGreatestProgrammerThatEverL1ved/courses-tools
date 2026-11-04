@@ -1,4 +1,4 @@
-import { bindingExists, neuronLabel } from '../network/bindings.ts';
+import { bindingExists, bindingLabel, neuronLabel } from '../network/bindings.ts';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createMathItem, createTextItem, requireItem } from '../state/index.ts';
 import type { DocumentStore, StoreSnapshot, CalculatorItem, MathItem } from '../state/index.ts';
@@ -52,7 +52,7 @@ export function CalculatorList({store,snapshot,calculation}:{store:DocumentStore
       <button type="button" aria-label="Скасувати зміну списку" disabled={!selectCanUndo(snapshot)} onClick={()=>store.undo()}>↶</button>
       <button type="button" aria-label="Повторити зміну списку" disabled={!selectCanRedo(snapshot)} onClick={()=>store.redo()}>↷</button>
     </div>
-    <details className="calculator-help"><summary>Введення й керування</summary><p>Введіть формулу, наприклад f(x)=x^2. Enter завершує ввід; Ctrl+Enter додає рядок; Esc виходить; Tab переходить далі. Спільні змінні та функції доступні в усіх рядках. Кольоровий кружок перемикає рисунок, ⋯ відкриває дії рядка. Для fit і стилів оберіть формулу.</p></details>
+    <details className="calculator-help"><summary aria-label="Введення й керування" title="Введення й керування">?</summary><p>Введіть формулу, наприклад f(x)=x^2. Enter завершує ввід; Ctrl+Enter додає рядок; Esc виходить; Tab переходить далі. Спільні змінні та функції доступні в усіх рядках. Кольоровий кружок перемикає рисунок, ⋯ відкриває дії рядка. Для fit і стилів оберіть формулу.</p></details>
     {items.map((item,index)=>{
       const {depth,hidden}=ancestors(item),number=item.kind==='math'?mathIndex++:0,result=results.get(item.id),plotError=display?.plotErrors?.[item.id];
       return <section key={item.id} data-item-id={item.id} data-item-kind={item.kind} data-selected={active===item.id} hidden={hidden}
@@ -61,6 +61,16 @@ export function CalculatorList({store,snapshot,calculation}:{store:DocumentStore
         <details className="item-menu">
           <summary aria-label={`Дії ${item.kind==='math'?`рядка ${number+1}`:item.kind==='folder'?'папки':'нотатки'}`} title="Дії рядка" onClick={event=>{if(snapshot.history.transactionActive)event.preventDefault();}}>⋯</summary>
           <div className="item-menu-content">
+        {item.kind==='math'&&<fieldset className="row-colors" disabled={snapshot.history.transactionActive}>
+          <legend>Колір рядка {number+1}</legend>
+          {(['curve','point'] as const).map(kind=>{
+            const style=kind==='curve'?item.curveStyle:item.pointStyle;
+            const name=kind==='curve'?'лінії':'точки';
+            return <div key={kind}><label>Колір {name}<input type="color" aria-label={`Колір ${name} рядка ${number+1}`} value={style.color==='theme'?'#c74440':style.color}
+              onChange={event=>perform(()=>{store.dispatch(kind==='curve'?{type:'set-curve-style',id:item.id,style:{...item.curveStyle,color:event.target.value as `#${string}`}}:{type:'set-point-style',id:item.id,style:{...item.pointStyle,color:event.target.value as `#${string}`}});})} /></label>
+              <button type="button" aria-label={`Колір ${name} із теми рядка ${number+1}`} aria-pressed={style.color==='theme'} onClick={()=>perform(()=>{store.dispatch(kind==='curve'?{type:'set-curve-style',id:item.id,style:{...item.curveStyle,color:'theme'}}:{type:'set-point-style',id:item.id,style:{...item.pointStyle,color:'theme'}});})}>Із теми</button></div>;
+          })}
+        </fieldset>}
         <div className="item-actions">
           <button type="button" aria-pressed={active===item.id} onClick={()=>store.selectItem(item.id)}>Обрати {item.kind==='math'?`рядок ${number+1}`:item.kind==='folder'?'папку':'нотатку'}</button>
           <button type="button" disabled={snapshot.history.transactionActive} aria-label="Дублювати item" onClick={()=>duplicate(item.id)}>⧉</button>
@@ -75,7 +85,8 @@ export function CalculatorList({store,snapshot,calculation}:{store:DocumentStore
         </select></label>
           {item.kind==='math'&&item.binding&&<div className="linked-expression">
             <p>Жива формула мережі. Редагуйте параметри в пульті.</p>
-            <details><summary>Ідентифікатори джерела</summary>Мережа {item.binding.networkId}; нейрон {item.binding.neuronId}</details>
+            {item.binding.parameterId&&<p data-parameter-slice>Параметричний зріз: {snapshot.document.network&&bindingExists(snapshot.document.network,item.binding)?bindingLabel(snapshot.document.network,item.binding):'missing-source'}. Входи й інші параметри — поточні значення моделі. {item.binding.quantity==='loss'&&`Targets: ${item.binding.targets.map(t=>`${snapshot.document.network?neuronLabel(snapshot.document.network,t.neuronId):t.neuronId} = ${t.value}`).join('; ')}. MSE = середнє квадратів помилок усіх виходів.`}</p>}
+            <details><summary>Ідентифікатори джерела</summary>Мережа {item.binding.networkId}; {item.binding.quantity==='loss'?'MSE всіх виходів':`нейрон ${item.binding.neuronId}`} {item.binding.parameterId&&`· параметр ${item.binding.parameterId}`}</details>
             <output data-linked-formula={item.id}>{calculation?.phase==='waiting'?'Оновлюється — попередня формула: ':''}{calculation?.network?.formulas[item.id]??'Очікування формули…'}</output>
             <button type="button" disabled={snapshot.history.transactionActive} onClick={()=>perform(()=>{store.dispatch({type:'copy-linked',id:item.id});})}>Створити незалежну копію</button>
           </div>}
@@ -87,10 +98,10 @@ export function CalculatorList({store,snapshot,calculation}:{store:DocumentStore
               style={{color:(result?.kind==='point'?item.pointStyle.color:item.curveStyle.color)==='theme'?'var(--color-focus)':result?.kind==='point'?item.pointStyle.color:item.curveStyle.color}}
               disabled={snapshot.history.transactionActive} onClick={()=>perform(()=>{store.dispatch({type:'set-expression-visible',id:item.id,visible:!item.visible});})}>{item.visible?'●':'○'}</button>
             {item.binding?<button type="button" className="linked-source" aria-label={`Жива формула рядка ${number+1}`} onClick={()=>store.selectItem(item.id)}>
-              <span className="expression-number">{number+1}</span> {bindingExists(snapshot.document.network,item.binding)?`${item.binding.quantity==='z'?'z · ':''}${neuronLabel(snapshot.document.network!,item.binding.neuronId)}(x)`:'missing-source'} <span className="linked-badge">↗</span>
+              <span className="expression-number">{number+1}</span> {bindingExists(snapshot.document.network,item.binding)?bindingLabel(snapshot.document.network!,item.binding):'missing-source'} <span className="linked-badge">↗</span>
             </button>:<ExpressionEditor store={store} source={item.source} itemId={item.id} index={number} pasteMany={sources=>paste(item.id,sources)} addRow={()=>add('math',item.id)} />}
           </div>
-          <output className="row-result" data-result-id={item.id} aria-live="polite" aria-busy={calculation?.phase==='waiting'} style={{visibility:calculation?.phase==='waiting'?'hidden':undefined}}>{!item.source.trim()?'':plotError?`${plotError.code}: ${plotError.message}`:result?result.result.ok?result.result.value.kind==='scalar'?`= ${result.result.value.value}`:result.result.value.kind==='point'?`(${result.result.value.coordinates.join(', ')})`:'':`${result.result.diagnostic.code}: ${result.result.diagnostic.message}`:display?.calculation&&!display.calculation.ok?display.calculation.diagnostic.message:'Очікування обчислення…'}</output>
+          <output className="row-result" data-result-id={item.id} aria-live="polite" aria-busy={calculation?.phase==='waiting'} style={{visibility:calculation?.phase==='waiting'?'hidden':undefined}}>{!item.source.trim()?'':plotError?`${plotError.code}: ${plotError.message}`:result?result.result.ok?result.result.value.kind==='scalar'?`= ${result.result.value.value}`:result.result.value.kind==='point'?`(${result.result.value.coordinates.join(', ')})`:item.binding?.parameterId&&display?.network?.points[item.id]?`= ${display.network.points[item.id].coordinates[1]} при X = ${display.network.points[item.id].coordinates[0]}`:'':`${result.result.diagnostic.code}: ${result.result.diagnostic.message}`:display?.calculation&&!display.calculation.ok?display.calculation.diagnostic.message:'Очікування обчислення…'}</output>
           {result&&!result.result.ok&&result.result.diagnostic.rowIds?.length?<p className="row-error" style={{visibility:calculation?.phase==='waiting'?'hidden':undefined}}>Залежні/конфліктні рядки: {result.result.diagnostic.rowIds.map(id=>{const position=items.findIndex(i=>i.id===id);return position<0?id:position+1;}).join(', ')}</p>:null}
           <ScalarSlider item={item as MathItem} store={store} snapshot={snapshot} result={result} />
         </>:<>

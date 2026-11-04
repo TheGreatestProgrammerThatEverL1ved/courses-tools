@@ -1,6 +1,7 @@
 import { withPrimary } from '../fixtures/document.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { wheelAxis, transformViewport } from '../../src/plot/viewport-transform.ts';
 import { mountWheelZoom } from '../../src/plot/wheel-zoom.ts';
 import { createViewportGesture } from '../../src/plot/viewport-gesture.ts';
 import { createViewportLock } from '../../src/plot/viewport-lock.ts';
@@ -110,7 +111,7 @@ test('g.3: exact deadline t=0/100/279/280, early and overdue timers, new event o
 test('g.3: zero/horizontal neither begin nor extend; modifiers/actual rect/excluded targets/default prevented/foreign pass through', () => {
   const h = setup(), start = h.store.getSnapshot();
   for (const extra of [{ deltaY: 0 }, { deltaY: 0, deltaX: 20 }, { deltaY: 0, deltaZ: 20 },
-    { metaKey: true }, { altKey: true }, { shiftKey: true }, { clientX: 9 }, { clientY: 621 },
+    { metaKey: true }, { altKey: true }, { shiftKey: true, clientY: 200 }, { clientX: 9 }, { clientY: 621 },
     { composedPath: () => [{ matches: () => true }] }]) assert.equal(h.event(extra).defaultPrevented, false);
   assert.strictEqual(h.store.getSnapshot(), start);
   const blocked = new Event('wheel', { cancelable: true }); blocked.preventDefault(); h.host.dispatchEvent(blocked);
@@ -122,7 +123,7 @@ test('g.3: zero/horizontal neither begin nor extend; modifiers/actual rect/exclu
 });
 
 test('g.3: plain↔Ctrl and outside/excluded modifiers finish previous series; hover never focuses', () => {
-  for (const extra of [{ ctrlKey: true }, { clientX: 0 }, { altKey: true }, { metaKey: true }, { shiftKey: true },
+  for (const extra of [{ ctrlKey: true }, { clientX: 0 }, { altKey: true }, { metaKey: true }, { shiftKey: true, clientY: 300 },
     { composedPath: () => [{ matches: () => true }] }]) {
     const h = setup(); h.event(); const e = h.event(extra);
     assert.equal(h.store.getSnapshot().history.undoDepth, 1);
@@ -248,8 +249,8 @@ test('g.3: events between delivered frames still use frozen bounds, and every mo
   assert.deepEqual(h.store.getSnapshot().document.viewport, N1); assert.equal(h.store.getSnapshot().history.undoDepth, 1); h.dispose();
   for (let mask = 0; mask < 16; mask++) {
     const h = setup(); const e = h.event({ ctrlKey: !!(mask & 1), altKey: !!(mask & 2), metaKey: !!(mask & 4), shiftKey: !!(mask & 8) });
-    assert.equal(e.defaultPrevented, mask < 2); h.tick(180);
-    assert.equal(h.store.getSnapshot().history.undoDepth, mask < 2 ? 1 : 0); h.dispose();
+    assert.equal(e.defaultPrevented, (mask < 2 || mask === 8)); h.tick(180);
+    assert.equal(h.store.getSnapshot().history.undoDepth, (mask < 2 || mask === 8) ? 1 : 0); h.dispose();
   }
 });
 
@@ -396,4 +397,54 @@ test('P3 physical mouseleave updates current coordinates before a synchronously 
  h.event();h.host.dispatchEvent(Object.assign(new Event('mouseleave'),{clientX:0,clientY:170,relatedTarget:h.outside}));
  const committed=h.store.getSnapshot();assert.equal(committed.history.transactionActive,false);
  assert.equal(h.event().defaultPrevented,false);assert.equal(h.store.getSnapshot(),committed);h.dispose();assert.equal(h.win.listenerCount('pointerout'),0);
+});
+
+// Independent affine oracle uses direct arithmetic on small exact binary fixtures.
+test('C1 Shift+wheel: each axis, fixed cursor anchor, numeric direction, history and isolated bounds',()=>{
+ for(const [axis,position,expected] of [
+  ['x',{clientX:210,clientY:170},{xMin:3.5,xMax:9.5,yMin:-12,yMax:4}],
+  ['y',{clientX:210,clientY:470},{xMin:-4,xMax:12,yMin:-10,yMax:-2}],
+ ] as const){
+  const initial=axis==='x'?V:{xMin:-4,xMax:12,yMin:-12,yMax:4},h=setup(initial);
+  assert.equal(h.event({shiftKey:true,...position}).defaultPrevented,true);h.frame();
+  assert.deepEqual(h.store.getSnapshot().document.viewport,expected);
+  // Same axis but moved cursor: still the first anchor and total -600.
+  h.event({shiftKey:true,...position,deltaY:300});h.frame();h.tick(180);
+  const actual=h.store.getSnapshot().document.viewport,factor=2**(-.5);
+  const anchor=axis==='x'?5:-8;
+  for(const key of axis==='x'?['xMin','xMax'] as const:['yMin','yMax'] as const)
+   assert.ok(Math.abs(actual[key]-(anchor+factor*(initial[key]-anchor)))<1e-12);
+  assert.equal(h.store.getSnapshot().history.undoDepth,1);h.store.undo();assert.deepEqual(h.store.getSnapshot().document.viewport,initial);
+  h.store.redo();assert.deepEqual(h.store.getSnapshot().document.viewport,actual);h.dispose();
+ }
+});
+test('C1 Shift axis mode boundaries, intersection tie, outside zone, lock/cancel/source and tails',()=>{
+ const initial={xMin:-4,xMax:12,yMin:-12,yMax:4},h=setup(initial);
+ // Intersection x=210,y=170: tie chooses X.
+ h.event({shiftKey:true,clientX:210,clientY:170});h.frame();
+ assert.deepEqual(h.store.getSnapshot().document.viewport,{xMin:-2,xMax:6,yMin:-12,yMax:4});
+ // Now vertical axis is x=210; switch to Y commits X and opens a distinct owner.
+ h.event({shiftKey:true,clientX:210,clientY:470});h.frame();assert.equal(h.store.getSnapshot().history.undoDepth,1);
+ h.store.setExpressionSource('x+3');h.lock.setLocked(true);h.drain();
+ assert.deepEqual(h.store.getSnapshot().document.viewport,{xMin:-2,xMax:6,yMin:-12,yMax:4});assert.equal(h.store.getSnapshot().document.items.find(i=>i.kind==='math')!.source,'x+3');
+ h.lock.setLocked(false);h.event({shiftKey:true,clientX:210,clientY:470});h.tick(180);
+ assert.equal(h.store.getSnapshot().history.transactionActive,false); // cancelled Y momentum stays drained
+ assert.equal(h.event({shiftKey:true,clientX:600,clientY:500}).defaultPrevented,false);
+ h.tick(400);h.event({shiftKey:true,clientX:210,clientY:470});h.frame();h.win.dispatchEvent(Object.assign(new Event('keydown'),{key:'Escape'}));h.drain();
+ assert.equal(h.store.getSnapshot().history.transactionActive,false);
+ assert.deepEqual(h.store.getSnapshot().document.viewport,{xMin:-2,xMax:6,yMin:-12,yMax:4});
+ h.tick(600);h.event({shiftKey:true,clientX:210,clientY:170});h.event({clientX:500,clientY:400});h.tick(800);
+ assert.equal(h.store.getSnapshot().history.transactionActive,false);h.dispose();
+});
+
+test('C1 axis zone: visible only, exact 12px boundary, nearest and tie; isolated numeric refusal',()=>{
+ const rect={left:10,top:20,width:800,height:600},v={xMin:-4,xMax:12,yMin:-12,yMax:4};
+ assert.equal(wheelAxis(v,{x:213,y:180},rect),'y');assert.equal(wheelAxis(v,{x:216,y:176},rect),'x');
+ assert.equal(wheelAxis(V,{x:400,y:182},rect),'x');assert.equal(wheelAxis(V,{x:400,y:182.0001},rect),undefined);
+ assert.equal(wheelAxis(V,{x:9,y:170},rect),undefined);assert.equal(wheelAxis({...V,yMin:1,yMax:17},{x:400,y:20},rect),undefined);
+ const extreme={xMin:-2,xMax:2,yMin:1e12,yMax:1e12+1};
+ const next=transformViewport(extreme,{u:.5,v:.5},{u:.5,v:.5},1e-6,{width:800,height:600},'x');
+ assert.equal(next.yMin,extreme.yMin);assert.equal(next.yMax,extreme.yMax);assert.deepEqual([next.xMin,next.xMax],[-.000002,.000002]);
+ const h=setup();h.event({shiftKey:true,deltaY:-300});h.frame();h.event({shiftKey:true,deltaY:-1e308});h.drain();
+ assert.deepEqual(h.store.getSnapshot().document.viewport,V);assert.equal(h.store.getSnapshot().history.undoDepth,0);assert.ok(h.messages.at(-1));h.dispose();
 });

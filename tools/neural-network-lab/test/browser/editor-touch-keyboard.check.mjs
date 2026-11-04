@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { join } from 'node:path';
@@ -26,7 +27,7 @@ test('E2.2 touchscreen: життєвий цикл MathLive-клавіатури'
     await keyboard(page, true);
     assert.equal(await field(page).evaluate(el => el.hasFocus()), true);
     for (const theme of ['light', 'dark']) {
-      await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+      await chooseTheme(page,theme);
       await field(page).tap(); await keyboard(page, true);
       await page.screenshot({ path: join(artifacts, `touch-keyboard-${theme}.png`) });
     }
@@ -79,10 +80,10 @@ test('E2.2 touchscreen: життєвий цикл MathLive-клавіатури'
     }
   });
 
-  await t.test('keycap зберігає введення; обидва toggles закривають без відкладеного reopening', async t => {
+  await t.test('keycap зберігає введення; єдина кнопка закривають без відкладеного reopening', async t => {
     const page = await touch(t, { width: 412, height: 844 });
     await page.clock.install();
-    for (const control of [toggle(page), internalToggle(page)]) {
+    for (const control of [toggle(page)]) {
       await field(page).tap(); await keyboard(page, true);
       const before = await source(page);
       await page.locator('.ML__keyboard .MLK__keycap[aria-label="7"]').first().tap();
@@ -108,16 +109,12 @@ test('E2.2 touchscreen: життєвий цикл MathLive-клавіатури'
     }
   });
 
-  await t.test('обидва toggles відкривають після outside; повторний tap, Enter та Escape', async t => {
+  await t.test('єдина кнопка відкривають після outside; повторний tap, Enter та Escape', async t => {
     const page = await touch(t, { width: 412, height: 844 });
     await page.clock.install();
-    for (const internal of [true, false]) {
-      if (internal) {
-        // 0.110.0 deliberately gives the unfocused coarse-pointer container
-        // pointer-events:none. A real tap at its icon first focuses the host.
-        const box = await internalToggle(page).boundingBox();
-        await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-      } else await toggle(page).tap();
+    assert.equal(await internalToggle(page).isVisible(),false);
+    for (let attempt=0;attempt<2;attempt++) {
+      await toggle(page).tap();
       await keyboard(page, true);
       await page.keyboard.press('Enter');
       assert.equal(await field(page).evaluate(el => el.hasFocus()), true);

@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import { reveal, rowMenu, preset } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -12,7 +13,7 @@ import {observeWorkers} from './worker-observer.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const ids=value=>{const result=[];function visit(v){if(!v||typeof v!=='object')return;if(typeof v.id==='string')result.push(v.id);Object.values(v).forEach(visit);}visit(value);return result;};
 const picker=page=>page.getByLabel('Файл .nnlab.json',{exact:true});
-async function exported(page){const next=page.waitForEvent('download');await page.getByRole('button',{name:'Експортувати демонстрацію',exact:true}).click();const file=await next;const bytes=await readFile(await file.path());return {bytes,data:JSON.parse(bytes)};}
+async function exported(page){await reveal(page.getByRole('button',{name:'Експортувати демонстрацію',exact:true,includeHidden:true}));const next=page.waitForEvent('download');await page.getByRole('button',{name:'Експортувати демонстрацію',exact:true,includeHidden:true}).click();const file=await next;const bytes=await readFile(await file.path());return {bytes,data:JSON.parse(bytes)};}
 async function field(page,index,source){await page.locator('math-field').nth(index).evaluate((f,source)=>{f.setValue(source);f.dispatchEvent(new InputEvent('input',{bubbles:true}));},source);}
 
 test('P3 HTTP/LAN origin: CSPRNG IDs, media-free files and explicit PNG capability',{timeout:90000},async t=>{
@@ -39,7 +40,7 @@ test('P3 HTTP/LAN origin: CSPRNG IDs, media-free files and explicit PNG capabili
   for(const index of [1,2])await page.getByLabel(`Активація шару ${index}`,{exact:true}).selectOption('identity');
   for(const [index,value] of [[1,'2'],[2,'3']]){const input=page.getByLabel(`Точне значення x${index}`,{exact:true}).first();await reveal(input);await input.fill(value);await input.press('Enter');}
   await page.waitForFunction(()=>{const outputs=[...document.querySelectorAll('[data-network-outputs] output')];return outputs.length===2&&outputs.every(o=>o.textContent.endsWith(' = 10'));});
-  await page.getByLabel('Назва роботи',{exact:true}).fill('LAN C1');await page.getByLabel('Назва роботи',{exact:true}).press('Enter');const saved=await exported(page),n=saved.data.document.network;
+  await reveal(page.getByLabel('Назва роботи',{exact:true}));await page.getByLabel('Назва роботи',{exact:true}).fill('LAN C1');await page.getByLabel('Назва роботи',{exact:true}).press('Enter');const saved=await exported(page),n=saved.data.document.network;
   assert.equal(n.id,initial.document.network.id);assert.equal(n.inputs[0].id,initial.document.network.inputs[0].id);assert.equal(n.layers.at(-1).neurons[0].id,initial.document.network.layers.at(-1).neurons[0].id);assert.equal(n.inputs.length,2);assert.equal(n.layers.at(-1).neurons.length,2);
   const fresh=await open(child,lan);await picker(fresh).setInputFiles({name:'LAN.nnlab.json',mimeType:'application/json',buffer:saved.bytes});await fresh.getByRole('status').filter({hasText:'Демонстрацію відкрито.'}).waitFor();const restored=await exported(fresh);
   assert.deepEqual(restored.data.document,saved.data.document);assert.deepEqual(restored.data.metadata,saved.data.metadata);assert.deepEqual(restored.data.workspace,saved.data.workspace);assert.deepEqual(ids(restored.data.document),ids(saved.data.document));

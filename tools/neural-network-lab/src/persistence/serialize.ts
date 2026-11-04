@@ -13,7 +13,7 @@ import { migrateReleased } from './migrate.ts';
 export function portableState(work:PreparedWork,resources:readonly ResourceRecord[]):PortableWork {
  const {document:d}=work;
  const document={entities:d.entities,items:d.items,viewport:d.viewport,initialization:d.initialization,...(d.network?{network:d.network}:{})};
- return {format:FILE_FORMAT,schemaVersion:SCHEMA_VERSION,mathSemanticsVersion:MATH_SEMANTICS_VERSION,requiredCapabilities:[...CAPABILITIES],metadata:work.work,document:document as typeof d,selection:work.selection,workspace:work.workspace,
+ return {format:FILE_FORMAT,schemaVersion:SCHEMA_VERSION,mathSemanticsVersion:MATH_SEMANTICS_VERSION,requiredCapabilities:CAPABILITIES.filter(c=>c!=='network.parameter-slice.v1'||d.items.some(i=>i.kind==='math'&&i.binding?.parameterId)),metadata:work.work,document:document as typeof d,selection:work.selection,workspace:work.workspace,
   bindingStates:d.items.flatMap(i=>i.kind==='math'&&i.binding?[{itemId:i.id,status:bindingExists(d.network,i.binding)?'live' as const:'missing-source' as const}]:[]),resourceIds:work.resources.map(r=>r.id),resources};
 }
 const check=(cancelled:()=>boolean)=>{if(cancelled())throw new DOMException('Операцію скасовано.','AbortError');};

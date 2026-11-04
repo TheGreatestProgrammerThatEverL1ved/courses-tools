@@ -1,3 +1,4 @@
+import { ParameterSliceControls } from './ParameterSliceControls.tsx';
 import { useEffect, useState } from 'react';
 import type { DocumentStore, StoreSnapshot } from '../../state/store.ts';
 import { createMathItem } from '../../state/items.ts';
@@ -14,7 +15,7 @@ import { NumericControl } from './NumericControl.tsx';
 import { numericLiteral } from '../../calculator/scalar-literal.ts';
 
 export function addLinked(store:DocumentStore,binding:NetworkBinding){
-  const old=store.getSnapshot().document.items.find(i=>i.kind==='math'&&i.binding?.networkId===binding.networkId&&i.binding.neuronId===binding.neuronId&&i.binding.quantity===binding.quantity);
+  const old=store.getSnapshot().document.items.find(i=>i.kind==='math'&&i.binding?.networkId===binding.networkId&&bindingSource(i.binding)===bindingSource(binding));
   if(old){store.selectItem(old.id);return;}
   const item={...createMathItem(bindingSource(binding)),binding};store.dispatch({type:'add-items',items:[item]});store.selectItem(item.id);
 }
@@ -64,10 +65,11 @@ export function NetworkControls({store,snapshot}:{store:DocumentStore;snapshot:S
         <label>Вхід уздовж осі x<select aria-label="Змінний вхід зрізу" value={n.sweepInputId} onChange={e=>perform(()=>{store.dispatch({type:'network-sweep',id:e.target.value});})}>
           {n.inputs.map((input,index)=><option key={input.id} value={input.id}>x{index+1}</option>)}</select></label>
         <p data-slice-label>2D-зріз: {neuronLabel(n,n.sweepInputId)} змінюється вздовж осі x; {n.inputs.filter(i=>i.id!==n.sweepInputId).map(i=>`${neuronLabel(n,i.id)} = ${i.value}`).join('; ')||'інших входів немає'}. Точка відповідає поточному вектору входів.</p>
-        {n.layers.at(-1)!.neurons.map(neuron=>{const item=snapshot.document.items.find(i=>i.kind==='math'&&i.binding?.networkId===n.id&&i.binding.neuronId===neuron.id&&i.binding.quantity==='a');return <label key={neuron.id}><input type="checkbox" aria-label={`Показати ${neuronLabel(n,neuron.id)}`} checked={item?.kind==='math'&&item.visible||false} onChange={e=>perform(()=>{
+        {n.layers.at(-1)!.neurons.map(neuron=>{const item=snapshot.document.items.find(i=>i.kind==='math'&&i.binding?.networkId===n.id&&i.binding.neuronId===neuron.id&&i.binding.quantity==='a'&&!i.binding.parameterId);return <label key={neuron.id}><input type="checkbox" aria-label={`Показати ${neuronLabel(n,neuron.id)}`} checked={item?.kind==='math'&&item.visible||false} onChange={e=>perform(()=>{
           if(item)store.dispatch({type:'set-expression-visible',id:item.id,visible:e.target.checked});else addLinked(store,{networkId:n.id,neuronId:neuron.id,quantity:'a'});
         })} />{neuronLabel(n,neuron.id)}</label>;})}
       </fieldset></ControlSection>
+      <ParameterSliceControls key={n.id} store={store} snapshot={snapshot} />
       <ControlSection title="Випадкові параметри" busy={disabled}><fieldset disabled={disabled}>
         {(['weights','biases'] as const).map(kind=><div key={kind}><h3>{kind}</h3><label>Розподіл<select aria-label={`Розподіл ${kind}`} value={specs[kind].distribution} onChange={e=>setSpecs({...specs,[kind]:{...specs[kind],distribution:e.target.value as RandomSpec['distribution']}})}><option value="uniform">Uniform [−1,1)</option><option value="normal">Normal (0,1)</option></select></label>
           {(['scale','offset'] as const).map(key=><label key={key}>{key}<input aria-label={`${key} ${kind}`} value={specs[kind][key]} onChange={e=>setSpecs({...specs,[kind]:{...specs[kind],[key]:e.target.value}})} /></label>)}</div>)}

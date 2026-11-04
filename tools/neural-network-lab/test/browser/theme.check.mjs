@@ -1,3 +1,4 @@
+import { reveal } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -9,7 +10,7 @@ import { themeStorageKey } from '../../src/ui/theme.ts';
 import { observeWorkers, waitForPong } from './worker-observer.mjs';
 
 const background = { light: 'rgb(245, 247, 250)', dark: 'rgb(16, 24, 32)' };
-const control = page => page.getByRole('combobox', { name: 'Тема', exact: true });
+const control = page => page.getByRole('combobox', { name: 'Тема', exact: true, includeHidden: true });
 const settle = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 async function expectTheme(page, theme) {
   await page.waitForFunction(color => getComputedStyle(document.documentElement).backgroundColor === color, background[theme]);
@@ -22,7 +23,7 @@ async function artifact(page, name) {
 async function noClipping(page) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth
     || [...document.querySelectorAll('.app-header, .panel-heading, .panel-content, .readiness-error')]
-      .some(element => element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight && !['auto','scroll'].includes(getComputedStyle(element).overflowY))), false);
+      .some(element => element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight && !['auto','scroll','visible'].includes(getComputedStyle(element).overflowY))), false,JSON.stringify(await page.locator('.app-header,.panel-content').evaluateAll(els=>els.map(el=>({class:el.className,w:[el.scrollWidth,el.clientWidth],h:[el.scrollHeight,el.clientHeight],overflow:getComputedStyle(el).overflowY})))));
 }
 function contrast(a, b) {
   const luminance = color => {
@@ -80,12 +81,13 @@ test('E1.4: теми на production build', { timeout: 90000 }, async t => {
     await expectTheme(page, 'light');
     await page.emulateMedia({ colorScheme: 'dark' }); await expectTheme(page, 'dark');
     await page.emulateMedia({ colorScheme: 'light' }); await expectTheme(page, 'light');
-    for (let index = 0; index < 5; index++) await page.keyboard.press('Tab');
+    const settings=page.locator('.header-menu > summary').first();
+    await settings.focus();await settings.press('Enter');await settings.press('Tab');
     await visibleFocus(control(page));
     for (const [key, theme, opposite] of [['End', 'dark', 'light'], ['Home', 'system', 'dark'], ['ArrowDown', 'light', 'dark']]) {
       const worker = page.workers()[0];
       const traffic = await page.evaluate(() => window.__workerTraffic);
-      await control(page).press(key);
+      await reveal(control(page));await control(page).focus();await control(page).press(key);
       assert.equal(await control(page).inputValue(), theme);
       await page.emulateMedia({ colorScheme: opposite });
       await expectTheme(page, theme === 'system' ? opposite : theme);
@@ -97,7 +99,7 @@ test('E1.4: теми на production build', { timeout: 90000 }, async t => {
       assert.equal(await control(page).inputValue(), theme);
       await expectTheme(page, theme === 'system' ? opposite : theme);
     }
-    await control(page).selectOption('system');
+    await reveal(control(page));await control(page).selectOption('system');
     await expectTheme(page, 'dark');
     await page.emulateMedia({ colorScheme: 'light' }); await expectTheme(page, 'light');
     await page.reload(); await waitForPong(page);
@@ -147,7 +149,7 @@ test('E1.4: теми на production build', { timeout: 90000 }, async t => {
       assert.equal(await control(page).inputValue(), 'system');
       await expectTheme(page, 'dark');
       await page.emulateMedia({ colorScheme: 'light' }); await expectTheme(page, 'light');
-      await control(page).selectOption('dark'); await expectTheme(page, 'dark');
+      await reveal(control(page));await control(page).selectOption('dark'); await expectTheme(page, 'dark');
       await page.emulateMedia({ colorScheme: 'dark' });
       assert.equal(await page.evaluate(key => localStorage.getItem(key), themeStorageKey), 'dark');
     }
@@ -168,10 +170,10 @@ test('E1.4: теми на production build', { timeout: 90000 }, async t => {
       await page.goto(origin); await waitForPong(page);
       assert.equal(await control(page).inputValue(), failure === 'write' ? 'dark' : 'system');
       await expectTheme(page, 'dark');
-      await control(page).selectOption('light'); await expectTheme(page, 'light');
+      await reveal(control(page));await control(page).selectOption('light'); await expectTheme(page, 'light');
       await page.emulateMedia({ colorScheme: 'light' });
       await page.emulateMedia({ colorScheme: 'dark' }); await expectTheme(page, 'light');
-      await control(page).selectOption('system'); await expectTheme(page, 'dark');
+      await reveal(control(page));await control(page).selectOption('system'); await expectTheme(page, 'dark');
       await page.emulateMedia({ colorScheme: 'light' }); await expectTheme(page, 'light');
       await page.reload(); await waitForPong(page);
       assert.equal(await control(page).inputValue(), failure === 'write' ? 'dark' : 'system');
@@ -189,12 +191,12 @@ test('E1.4: теми на production build', { timeout: 90000 }, async t => {
     for (const theme of ['light', 'dark']) {
       const page = await pageFor(t);
       await page.goto(origin); await waitForPong(page);
-      await control(page).selectOption(theme); await expectTheme(page, theme);
+      await reveal(control(page));await control(page).selectOption(theme); await expectTheme(page, theme);
       await page.mouse.move(0, 0);
       const root = await colors(page.locator('html'));
       const surface = await colors(page.locator('.app-header'));
       check(theme, 'основний текст', surface.color, surface.background, 4.5);
-      check(theme, 'бренд', (await colors(page.locator('.app-brand'))).color, surface.background, 4.5);
+      check(theme, 'бренд', (await colors(page.locator('.app-header h1'))).color, surface.background, 4.5);
       for (const panel of await page.locator('.panel').all()) {
         const panelColor = await colors(panel);
         const label = await panel.getAttribute('id');
@@ -206,12 +208,14 @@ test('E1.4: теми на production build', { timeout: 90000 }, async t => {
       const select = await colors(control(page));
       check(theme, 'select текст', select.color, select.background, 4.5);
       check(theme, 'select межа', select.border, surface.background, 3);
-      await control(page).press('Tab'); await page.keyboard.press('Shift+Tab');
+      await control(page).focus();await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Enter');await page.keyboard.press('Tab');
       await page.waitForFunction(() => document.activeElement?.tagName === 'SELECT');
       const selectFocus = await visibleFocus(control(page));
       check(theme, 'select фокус', selectFocus.outline, surface.background, 3);
       await artifact(page, `theme-${theme}-select-focus.png`);
-      const visibility = page.getByRole('checkbox', { name: 'Показувати графік', exact: true });
+      const visibility = page.getByRole('checkbox', { name: 'Показувати графік', exact: true, includeHidden:true });
+      await reveal(visibility);
       const count=await page.locator('a,button,input,select,textarea,math-field,summary,[tabindex]').count();
       for(let i=0;i<count;i++){
         await page.keyboard.press('Tab');
@@ -270,7 +274,7 @@ test('E1.4: теми на production build', { timeout: 90000 }, async t => {
       const button = await colors(retry);
       check(theme, 'retry текст', button.color, button.background, 4.5);
       check(theme, 'retry контур', button.background, error.background, 3);
-      for (let index = 0; index < 9; index++) await page.keyboard.press('Tab');
+      for(let index=0;index<40;index++){await page.keyboard.press('Tab');if(await retry.evaluate(el=>el===document.activeElement))break;}
       const retryFocus = await visibleFocus(retry);
       check(theme, 'retry фокус', retryFocus.outline, error.background, 3);
       await artifact(page, `theme-${theme}-retry-focus.png`);

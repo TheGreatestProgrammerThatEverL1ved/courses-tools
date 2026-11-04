@@ -190,3 +190,47 @@ Native browser checks порівнюють zoom із незалежним affine
 **Прогалини C1:** touchscreen report цієї або наступної збірки ще відсутній; немає фізичного pinch, dirty Cancel/нового import, явного перемикання активації через відповідне керування, незалежної копії linked-формули, lock/cancel/rollback. Канонічні активації змінилися з архітектурою, що не доводить окреме керування активацією. Epoch залишається 1, тому цей report не додає нового file roundtrip. Старі докази roundtrip/автоматизації зберігаються у своїх межах; повтор desktop для вже підтверджених дій не запитується.
 
 **C1 відкрито.** Аналіз і відтворювані Python scripts — `~/.local/share/courses-tools/nnlab-c1-desktop-20261104/`. Зміни цього проходу стосуються документації, full browser gate не повторювався; raw не змінений. Harness залишено працювати для вже запитаного touchscreen сеансу. P4, нова підсистема параметричних графіків, production preview та глобальний PERF не запускаються й не закриваються фактом отримання цього запису.
+
+
+## Банк другого desktop C1: реалізація поточного goal
+
+База й звірений remote HEAD — `062b398615cb92794d5760648ee543f7b4511709`, чиста `plan/neural-network-lab`. Цей прохід охоплює всі дев’ять пунктів банку та відновлюваний запуск; новий фізичний сеанс не запитується, **C1 відкрито**. Погодження LINK уточнене користувачем у цій сесії: X=weight/bias, Y=post-activation hidden/output або MSE всіх виходів для поточних входів і редагованих targets. Решта P4 й навчання не запускаються.
+
+| № відгуку | Поточний результат і межі |
+| --- | --- |
+| 1 — параметр→нейрон/loss | C1-LINK реалізовано через model/bindings/спільний Worker. Вага/bias, вибір hidden/output після активації, MSE всіх виходів, редаговані targets, актуальна точка/число, незалежна копія. Новий binding capability з validator/roundtrip. Немає dataset/training. |
+| 2 — кольори | Обидва наявні статичні кольори відкриваються безпосередньо в «⋯» відповідного рядка, включно з поверненням до теми. Повні стилі лишаються доступними для вибраного рядка. |
+| 3 — дві клавіатури | Внутрішній MathLive-toggle сховано; одна кнопка ⌨ застосунку. Touch tap, keycaps, зовнішній tap, Tab/Shift+Tab/Enter/Escape та delayed-focus lifecycle збережено. |
+| 4 — Shift+wheel | [Контракт](VIEWPORT_NAVIGATION_CONTRACT.md#c1-axis-wheel): видима вісь ±12 CSS px, nearest/tie X, перший anchor, тільки одна пара bounds; 180 ms й coordinator/history/lock/cancel. XY/X/Y + кнопки — keyboard/touch еквівалент. |
+| 5 — верхня панель | Компактні назва, ⚙ і ▤; тема, назва роботи й файлові дії в native disclosures із Escape/фокусом. Dirty/import/export controller лишається тим самим. |
+| 6 — заголовки панелей | Видимі заголовки й постійна навігація прибрані. Секції мають доступні назви; клавіатурні посилання з’являються у фокусі й переводять до секції. |
+| 7 — help | ? із доступними назвами відкривають довідку введення, активацій, схеми й графіка. Постійного тексту очевидних жестів немає. |
+| 8 — керування графіком | Компактний toolbar, без фіксованого порожнього блоку 224 px. Один 40 px scrollable status slot зберігає extent під час fit/помилок. Labels використовують той самий числовий extent, що й renderer, також за fractional CSS-розмірів. |
+| 9 — preview 200%/затемнення | [Нова необхідна correctness-перевірка](../experiments/preview-completed/RESULTS.md#c1-200-reserve-під-контрольованою-затримкою--no-go) завершена: candidate **no-go**, тому дозволений дорученням fallback — production B та stale-сигнал/затемнення збережено. На різкому pan лишилося 80/800 red columns, на zoom-out ×4 — 400/800. Безшовність не заявляється; інша стратегія preview лишається відкритим рішенням після review. |
+
+Інфраструктура: відмова `networkInterfaces()` відтворена через injected native Error у тесті зі справжнім listening harness. Вона дає попередження й достовірний loopback URL, а не падіння сервера. Перевірено cleanup після announcement failure; раннє читання fixture/Git теж перебуває під cleanup. Основна збірка містить meta `nnlab-build` (SHA, суфікс `-dirty` для зміненого checkout), recorder — `physical-build`; це діагностика збірки, не поле математичного файла. Посібник, контракт осей і file-format оновлені.
+
+Незалежна математика: для 1–1–2 Identity при input=2, h=2w+1, y1=4w+1, y2=3−2w, targets=(5,1) отримано **MSE=10(w−1)²**; поточний w=3 дає 40. Окремий реальний C1 UI/Worker fixture дає **MSE=10w²**, при w=1 — 10. Weight/bias→hidden/output, Identity/Sigmoid/ReLU, interval slope/range, scientific independent copy, overflow, targets deep-freeze, schema negatives, missing outputs, model change, target Undo/Redo та capability roundtrip перевіряються окремими unit/browser сценаріями.
+
+Перший повний browser gate після ущільнення: **210 pass /63 fail /1 cancelled, 274 результати**, 217.585 с, concurrency4. Це failed gate. Діагностика виявила реальне resize→fit-cancel через змінну висоту статусів, error↔waiting relayout та fractional extent labels; вони виправлені до фінального gate. Додатково актуалізовані tests, що вимагали видиму прибрану навігацію/другу клавіатуру/224 px notice, та точний anchor test-only wheel diagnostics. Ці старі UI-очікування не збережені як продуктові вимоги. Підготовчі невдалі запуски й raw diagnostics збережені поза Git; вони не оголошені pass.
+
+
+### Фінальна автоматизована перевірка банку
+
+Node **24.22.2**, headless Chrome **157.0.8103.38**, встановлені workspace dependencies звірено `npm ls --depth=0`, без зміни package/lockfile. Команди виконані в поточному checkout; UI gate не підмінює фізичне приймання.
+
+| Команда / перевірка | Фактичний результат |
+| --- | --- |
+| `npm test` | 4/4 server та 501/501 unit/integration. Пізніше доданий один axis-zone/числовий regression покритий цільовим запуском нижче; після UI-only виправлень математика не змінювалась. |
+| `node --test tools/neural-network-lab/test/unit/wheel-zoom.test.ts tools/neural-network-lab/test/diagnostics/physical-startup.test.mjs` | **29/29**: 25 wheel/axis +4 startup. Реальний listening server при відмові interfaces, announcement failure й зайнятий порт; чужий server збережено, temporary build видалений. |
+| `npm run build` | Успішні typecheck main/Worker/tools та Vite production build. Історичні warnings JSXGraph eval і великого bundle не змінювалися. |
+| `node --test --test-concurrency=4 tools/neural-network-lab/test/browser/*.check.mjs` — останній gate | **288/288**, fail/cancelled/skipped=0, **211.385 с**. Свіжа незмінна збірка протягом gate. Усі file/accepted/stale/Fit/history/lock, extreme wheel/touch, keyboard/focus, UI й C1-LINK сценарії пройшли. |
+| `node --test tools/neural-network-lab/test/diagnostics/physical-harness.test.mjs` | **4/4** recorder/LAN/scene/file/canonical/cleanup; автоматизовані test reports явно не є фізичним C1. |
+| C1 coverage probe + `raster.py` | **1/1**, усі 12 PNG збігаються з незалежним numeric X-union. Candidate no-go збережений, без старої benchmark-серії. |
+| Документація / diff | **593 локальні Markdown targets/anchors**, без відмов; `git diff --check` pass. |
+
+Додаткові цільові browser-перевірки після виправлень — **23/23** C1 bank/extreme zoom/keyboard pan. Фінальний gate також включає Escape чернетки назви, другий Escape із меню, dirty import Cancel із поверненням фокуса, нові MSE bindings та file roundtrip. Широкий/вузький UI й обидві теми переглянуто за screenshots; це авторська візуальна перевірка, не затвердження користувача.
+
+Проміжні відмови збережені як підготовчі докази: status/alert relayout виправлено єдиним bounded slot, labels отримали числовий containing extent, keyboard focus — scroll-margin. Перенесена navigation-діагностика зберігає обидва наявні test/diagnostic CSS-селектори. Один проміжний failed run перетнувся з перебудовою `dist` і не є доказом фінальної збірки; останній успішний gate виконувався без rebuild/source змін. Не заявляється performance qualification чи закриття глобального PERF/O-04.
+
+Повні logs, screenshot-копії, asset hashes та перевірка збереження попередніх reports — `~/.local/state/courses-tools-c1-delivery/`; preview raw окремо у `~/.local/state/courses-tools-c1-coverage/`. Тимчасові builds/browsers/servers закриваються test harness cleanup. Підготовлено manifest усіх **16** наявних записів перед перевіркою launchers; результати запуску наведено нижче після їх фактичного виконання.

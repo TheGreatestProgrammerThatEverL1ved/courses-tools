@@ -12,7 +12,7 @@ export function wheelDiagnosticsPlugin() {
 ${anchor}`), map: null };
     }
     if (!id.endsWith('/src/plot/wheel-zoom.ts')) return;
-    const anchor = '    if (disposed || lock.getSnapshot() || outside || excluded || event.metaKey || event.altKey || event.shiftKey';
+    const anchor = '    if (disposed || lock.getSnapshot() || outside || excluded || unsupported';
     if (source.split(anchor).length !== 2) throw new Error('Wheel guard diagnostic anchor changed');
     const observation = `    const trace = (globalThis as unknown as { __wheelGuards?: { events: unknown[]; dropped: number } });
     const records = trace.__wheelGuards ??= { events: [], dropped: 0 };

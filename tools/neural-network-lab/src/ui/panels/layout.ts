@@ -43,7 +43,8 @@ export function resizeLayout(layout: WorkspaceLayout, extent: Extent, split: Spl
   const projected = projectLayout(layout, extent);
   const range = splitRange(layout, extent, split);
   const value = clamp(range.value + delta, range.min, range.max);
-  if (value === range.value) return layout;
+  // Projection/normalization can put an exact boundary a few ulps away.
+  if (Math.abs(value-range.value) <= 8*Number.EPSILON*Math.max(1,Math.abs(value),Math.abs(range.value))) return layout;
   if (split === 'network') return { ...layout, networkRatio: value / projected.height };
   const index = split === 'functions' ? 0 : 1;
   const columns = [...projected.columns];

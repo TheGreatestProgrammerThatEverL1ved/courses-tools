@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { themeStorageKey } from './src/ui/theme.ts';
@@ -29,7 +30,11 @@ export default defineConfig({
     // Один і той самий blocking script для продукту, dev і test fixture.
     // До CSS/React: збережений dark не чекає завантаження module bundle.
     transformIndexHtml() {
-      return [{ tag: 'script', injectTo: 'head-prepend', children: `
+      let build='unknown';
+      try { const head=execFileSync('git',['rev-parse','HEAD'],{cwd:import.meta.dirname,encoding:'utf8'}).trim();
+        const dirty=execFileSync('git',['status','--porcelain'],{cwd:import.meta.dirname,encoding:'utf8'}).trim();build=head+(dirty?'-dirty':'');
+      } catch { if(/^[a-f0-9]{40}$/.test(process.env.SOURCE_VERSION??''))build=process.env.SOURCE_VERSION!; }
+      return [{tag:'meta',attrs:{name:'nnlab-build',content:build},injectTo:'head'}, { tag: 'script', injectTo: 'head-prepend', children: `
         try {
           const theme = localStorage.getItem(${JSON.stringify(themeStorageKey)});
           if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;

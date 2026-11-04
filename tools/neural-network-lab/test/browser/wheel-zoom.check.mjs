@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import { waitingPreview } from './plot-helpers.mjs';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -107,12 +108,12 @@ test('E2.9g.3: wheel input, native default and viewport ownership', { timeout: 1
     assert.equal(await page.evaluate(() => scrollY), startScroll);
     assert.ok(await page.evaluate(() => window.__wheel.at(-1).prevented));
     for (const key of ['Alt', 'Meta', 'Shift']) {
-      await position(page); const s = (await plotSnapshot(page)).snapshot;
+      const located=await position(page);await page.mouse.move(located.r.x+located.r.width*.8,located.r.y+located.r.height*.2);const s = (await plotSnapshot(page)).snapshot;
       await page.keyboard.down(key); await nativeWheel(page, 0, -40); await page.keyboard.up(key); await frame(page);
       assert.equal(await page.evaluate(() => window.__wheel.at(-1).prevented), false);
       assert.deepEqual((await plotSnapshot(page)).snapshot, s);
     }
-    for (const selector of ['.plot-lock', 'math-field', '.panel-heading']) {
+    for (const selector of ['.plot-lock', 'math-field', '.item-toolbar']) {
       const target = page.locator(selector).first(); await target.scrollIntoViewIfNeeded();
       const r = await target.boundingBox(); await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
       const s = (await plotSnapshot(page)).snapshot;
@@ -257,7 +258,7 @@ test('E2.9g.3: wheel input, native default and viewport ownership', { timeout: 1
 
   await scenario('accepted wheel screenshots point/curve × themes × desktop/narrow; dispose/remount', async page => {
     for (const kind of ['point', 'curve']) for (const theme of ['light', 'dark']) for (const width of [1366, 390]) {
-      await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+      await chooseTheme(page,theme);
       await page.setViewportSize({ width, height: width === 390 ? 844 : 768 }); await load(page, kind);
       const { r } = await position(page); await nativeWheel(page, 0, -600); await idle(page); await currentPlot(page, kind, 'wheel visual');
       const e = await page.evaluate(() => window.__wheel.at(-1));

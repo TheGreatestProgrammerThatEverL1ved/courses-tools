@@ -91,3 +91,9 @@ test('проєкція з мінімумами не стирає бажані п
   assert.deepEqual(original, defaultWorkspaceLayout);
   assert.deepEqual(projectLayout(original, extent).columns, [220, 500, 280]);
 });
+
+
+test('compact workspace: clamped separator does not drift at a rounded minimum',()=>{
+ const layout:WorkspaceLayout={columns:[.21999999999999997,.24060150375939848,.5393984962406014],networkRatio:.58};
+ assert.strictEqual(resizeLayout(layout,{width:1354,height:790},'graphs',-10),layout);
+});

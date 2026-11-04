@@ -18,7 +18,7 @@ select { padding: 5px 7px; font: inherit; color: var(--color-control-text); back
 select:hover { background: var(--color-hover); }
 select:active { background: var(--color-active); }
 .workspace { flex: 1; min-height: 420px; margin: 12px; display: grid; grid-template-columns: var(--functions-width) 12px var(--graphs-width) 12px minmax(240px, 1fr); }
-.panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--color-border); border-radius: 5px; background: var(--color-surface); overflow: hidden; }
+.panel { scroll-margin: 4px; min-width: 0; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--color-border); border-radius: 5px; background: var(--color-surface); overflow: hidden; }
 .panel-heading { flex: none; padding: 10px 14px; border-bottom: 1px solid var(--color-divider); }
 .panel:focus { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 h2 { margin: 0; font-size: 15px; line-height: 1.4; font-weight: 650; }
@@ -122,7 +122,7 @@ html:has(.inspector[open]) { overflow: hidden; }
 .plot-board[data-panning] { cursor: grabbing; user-select: none; }
 .plot-notice .plot-wheel-hint { clear: both; margin: 0 0 6px; color: var(--color-text-muted); font-size: 12px; line-height: 1.4; }
 .plot-board:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
-.plot-notice { flex: none; height: 224px; overflow: auto; padding: 4px 14px; border-top: 1px solid var(--color-divider); color: var(--color-text-muted); font-size: 13px; line-height: 1.4; }
+.plot-notice { flex: none; overflow: auto; padding: 4px 14px; border-top: 1px solid var(--color-divider); color: var(--color-text-muted); font-size: 13px; line-height: 1.4; }
 .plot-notice p { margin: 0; }
 .plot-notice > p[role="status"] { clear: both; }
 .plot-notice button { margin-top: 8px; font-size: 13px; }
@@ -260,12 +260,53 @@ html:has(.inspector[open]) { overflow: hidden; }
 }
 /* The native context menu remains available by right-click/long press/keyboard. */
 .expression-field::part(menu-toggle) { display: none; }
-.expression-field::part(virtual-keyboard-toggle) { min-width: 28px; min-height: 28px; width: 28px; height: 28px; margin: 0; }
+.expression-field::part(virtual-keyboard-toggle) { display: none; }
 .expression-field { padding: 4px; border: 0; background: transparent; }
-@media (pointer: coarse) { .expression-field::part(virtual-keyboard-toggle) { min-width: 44px; min-height: 44px; } }
+
 .network-svg-scroll { overflow: hidden; position: relative; touch-action: none; user-select: none; cursor: grab; }
 .network-svg-scroll:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
 .network-svg-scroll[data-dragging=true], .network-svg-scroll[data-dragging=true] [role=button] { cursor: grabbing; }
 .network-scale { align-items: center; flex-wrap: wrap; }
 .network-scale output { margin-inline-start: auto; color: var(--color-text-muted); font-size: 11px; }
 @media (max-width: 959px) { .network-svg-scroll { height: min(50dvh,360px); } }
+
+/* C1: компактна робоча площа; допомога й файлові дії відкриваються явно. */
+.app-header { min-height: 44px; padding: 4px 12px; gap: 8px; flex-wrap: nowrap; }
+.app-header h1 { font-size: 16px; }
+.header-controls { gap: 6px; }
+.workspace { margin: 6px; }
+.panel-content { padding: 8px; }
+.keyboard-navigation:not(:focus-within) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.keyboard-navigation:focus-within { position: fixed; z-index: 20; inset: 4px auto auto 4px; background: var(--color-surface); padding: 4px; border: 1px solid var(--color-focus); }
+.header-menu { position: relative; }
+.header-menu > summary, .calculator-help > summary, .activation-help > summary, .network-legend > summary, .plot-help > summary { list-style: none; display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: 2px; border: 1px solid var(--color-control-border); border-radius: 4px; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+summary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 1px; }
+.header-menu-content { position: absolute; right: 0; top: 100%; z-index: 10; width: min(300px, calc(100vw - 24px)); display: grid; gap: 8px; padding: 12px; border: 1px solid var(--color-control-border); border-radius: 4px; background: var(--color-surface); box-shadow: 0 4px 14px #0003; }
+.header-menu-content label { display: grid; gap: 4px; }
+.header-menu-content input { min-width: 0; width: 100%; }
+.file-controls { margin: 0; padding: 0; border: 0; display: block; }
+.file-status-row { position: absolute; top: 48px; right: 12px; z-index: 9; max-width: min(480px, calc(100vw - 24px)); display: flex; align-items: center; gap: 6px; }
+.file-status-row p:empty { display: none; }
+.file-status-row p:not(:empty) { margin: 0; padding: 6px; background: var(--color-surface); border: 1px solid var(--color-border); }
+.file-dirty { font-size: 12px; }
+.dirty-indicator { color: var(--color-focus); }
+.activation-help { border: 0; }
+.row-colors { min-width: 0; margin: 0 0 8px; padding: 6px; border: 1px solid var(--color-border); }
+.row-colors > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.row-colors label { display: flex; align-items: center; gap: 6px; }
+.row-colors input { width: 42px; height: 32px; }
+.plot-navigation { float: none; margin: 0; justify-content: flex-start; }
+.plot-navigation .plot-lock { min-width: 36px; }
+.plot-notice { padding: 4px 6px; }
+.plot-help { display: inline-block; }
+.plot-help[open] { display: block; }
+@media (pointer: coarse) { .header-menu > summary, .keypad-toggle, .calculator-help > summary, .activation-help > summary, .network-legend > summary, .plot-help > summary { min-width: 44px; min-height: 44px; } }
+
+.plot-notice > p[role=status] { height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-status-row { height: auto; }
+@media (pointer: coarse) { .item-formula .expression-editor { grid-template-columns: minmax(0,1fr) 44px; } }
+
+/* One bounded status slot: pending/failed fit never resizes its own plane. */
+.plot-curve-fit > p { height: 40px; overflow: auto; margin: 0; }
+.plot-curve-fit > p button { margin: 0 4px; }

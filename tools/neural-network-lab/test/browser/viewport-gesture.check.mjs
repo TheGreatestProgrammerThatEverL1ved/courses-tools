@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -104,7 +105,7 @@ test('E2.9g.2: production mouse lifecycle and cancelled held real fit delivery',
   await scenario('accepted point/curve after gesture in light/dark desktop/narrow; dispose/remount cleanup', async page => {
     for (const [kind, theme, width, height] of [['point', 'light', 1366, 768], ['curve', 'dark', 1366, 768],
       ['point', 'dark', 390, 844], ['curve', 'light', 390, 844]]) {
-      await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+      await chooseTheme(page,theme);
       await page.setViewportSize({ width, height }); await document(page, kind === 'point' ? '(2,4)' : 'x');
       await currentPlot(page, kind, 'visual before pan');
       // Narrow layout scroll must settle before recording the gesture rect.

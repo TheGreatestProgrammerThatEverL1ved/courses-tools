@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {readFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {createPlotHarness} from './plot-helpers.mjs';
+import {reveal,chooseTheme,rowMenu} from './disclosures.mjs';
+const fixture=new URL('../fixtures/persistence/c1-demonstration.nnlab.json',import.meta.url).pathname;
+const snap=p=>p.evaluate(()=>window.__plot.store.getSnapshot());
+async function ready(p){await p.waitForFunction(()=>{const s=window.__plot.store.getSnapshot(),r=window.__workerTraffic.flatMap(w=>w.responses).filter(r=>r.type==='result').at(-1);return ['ready','partial'].includes(document.querySelector('.plot-panel')?.dataset.phase)&&r&&r.geometry?.viewport.width===Math.floor(document.querySelector('.plot-board').getBoundingClientRect().width)&&r.geometry.viewport.height===Math.floor(document.querySelector('.plot-board').getBoundingClientRect().height)&&Object.keys(s.versions).every(k=>r[k]===s.versions[k]);});}
+async function curves(p,id,expected){const stats=await p.evaluate(()=>window.__plot.stats()),actual=stats.curves.filter(c=>c.itemId===id);assert.ok(actual.length);for(const c of actual)for(let i=0;i<c.x.length;i++)assert.ok(Math.abs(c.y[i]-expected(c.x[i]))<1e-8);return stats;}
+test('C1-LINK real Worker/UI: parameter, hidden/output, MSE targets, edits/history/source fence and native file roundtrip',{timeout:120000},async t=>{
+ const h=await createPlotHarness(t,'parameter-slice',[],'persistence-fixture');
+ const p=await h.open(t,h.origin,true);await p.getByLabel('Файл .nnlab.json',{exact:true}).setInputFiles(fixture);await ready(p);
+ const parameter=p.getByLabel('Параметр уздовж осі X',{exact:true}),result=p.getByLabel('Результат параметричного зрізу',{exact:true});
+ await reveal(parameter);await parameter.selectOption('c1-h1-w1');await result.selectOption('loss');
+ await p.getByLabel('Target y1',{exact:true}).fill('2');await p.getByLabel('Target y2',{exact:true}).fill('1');
+ const model=(await snap(p)).document.network;await p.getByRole('button',{name:'Додати параметричний зріз',exact:true}).click();await ready(p);
+ const id=(await snap(p)).session.selectedItemId;await curves(p,id,x=>10*x*x);
+ assert.deepEqual((await snap(p)).document.network,model);
+ assert.deepEqual((await p.evaluate(()=>window.__plot.stats())).points.find(p=>p.itemId===id+':current').coordinates,[1,10]);
+ const row=p.locator(`[data-item-id="${id}"]`);await rowMenu(row);assert.match(await row.locator('[data-parameter-slice]').textContent(),/Targets: y1 = 2; y2 = 1/);await row.locator('.item-menu > summary').click();
+ await p.getByLabel('Target y1',{exact:true}).fill('3');await p.getByRole('button',{name:'Оновити вибраний зріз',exact:true}).click();await ready(p);await curves(p,id,x=>((4*x-1)**2+(2*x)**2)/2);
+ await p.getByRole('button',{name:'Скасувати зміну списку',exact:true}).click();await ready(p);await curves(p,id,x=>10*x*x);
+ await p.getByRole('button',{name:'Повторити зміну списку',exact:true}).click();await ready(p);
+ const exported=p.getByRole('button',{name:'Експортувати демонстрацію',exact:true,includeHidden:true});await reveal(exported);const next=p.waitForEvent('download');await exported.click();const file=await next,bytes=await readFile(await file.path()),data=JSON.parse(bytes);assert.ok(data.requiredCapabilities.includes('network.parameter-slice.v1'));
+ const fresh=await h.open(t);await fresh.getByLabel('Файл .nnlab.json',{exact:true}).setInputFiles({name:'slice.nnlab.json',mimeType:'application/json',buffer:bytes});await ready(fresh);
+ assert.deepEqual((await snap(fresh)).document,(await snap(p)).document);await curves(fresh,id,x=>((4*x-1)**2+(2*x)**2)/2);
+ // Target update and activation update supersede held prior results; old delivery cannot restore an earlier curve.
+ await p.evaluate(()=>window.__hold=true);const activation=p.getByLabel('Активація шару 1',{exact:true});await reveal(activation);await activation.selectOption('sigmoid');await p.waitForFunction(()=>window.__delayed.length>0);
+ await reveal(parameter);await p.getByLabel('Target y1',{exact:true}).fill('2');await p.getByRole('button',{name:'Оновити вибраний зріз',exact:true}).click();
+ await p.evaluate(()=>{window.__hold=false;window.__delayed.splice(0).reverse().forEach(f=>f());});await ready(p);
+ const sigmoid=x=>1/(1+Math.exp(-x)),s2=sigmoid(1);await curves(p,id,x=>((2*sigmoid(2*x+1)-s2-1)**2+(sigmoid(2*x+1)+s2-2)**2)/2);
+ // UI creates a hidden-neuron curve from bias without changing inputs or other parameters.
+ await parameter.selectOption('c1-h1-bias');await result.selectOption('c1-h1');await p.getByRole('button',{name:'Додати параметричний зріз',exact:true}).click();await ready(p);const hidden=(await snap(p)).session.selectedItemId;await curves(p,hidden,x=>sigmoid(3+x));
+ await p.screenshot({path:join(h.artifacts,'parameter-mse-wide.png'),fullPage:true});await p.setViewportSize({width:390,height:844});await chooseTheme(p,'dark');await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));await ready(p);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await p.screenshot({path:join(h.artifacts,'parameter-mse-narrow.png'),fullPage:true});
+});

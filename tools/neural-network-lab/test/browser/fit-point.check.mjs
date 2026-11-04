@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -267,7 +268,7 @@ test('E2.9d.1: fit поточної окремої точки, accepted geometry
   await t.test('accepted screenshots, light/dark/narrow/resize, remount and disposed control cleanup', async t => {
     const page = await open(t);
     for (const theme of ['light', 'dark']) {
-      await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+      await chooseTheme(page,theme);
       for (const [layout, width, height] of [['desktop', 1366, 768], ['narrow', 390, 844], ['return', 1366, 768]]) {
         await page.setViewportSize({ width, height });
         await page.evaluate(viewport => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: '(100,200)', pointLabel: { text: 'Центр (100, 200)', visible: true }} : item) }), defaults);

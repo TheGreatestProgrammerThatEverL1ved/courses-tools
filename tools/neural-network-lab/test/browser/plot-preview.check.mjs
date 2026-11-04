@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pngPixels } from './painted-frame.mjs';
@@ -16,7 +17,7 @@ async function hintLayout(page) {
     const notice=document.querySelector('.plot-notice'), panel=hint.closest('.panel');
     const style=getComputedStyle(hint), stats=window.__plot.stats();
     return { hint:rect(hint), board:rect(board), notice:rect(notice), extent:[stats.width,stats.height],
-      text:hint.textContent, outside:!hint.closest('.plot-surface') && notice.contains(hint),
+      text:hint.closest('.plot-help').textContent, outside:!hint.closest('.plot-surface') && notice.contains(hint),
       visible:style.display!=='none' && style.visibility==='visible' && Number(style.opacity)>0,
       font:parseFloat(style.fontSize), color:style.color, background:getComputedStyle(panel).backgroundColor,
       hintOverflow:hint.scrollWidth>hint.clientWidth+1 || hint.scrollHeight>hint.clientHeight+1,
@@ -48,7 +49,7 @@ test('E2.7c preview: held real Worker, painted viewport frames and accepted swap
     if (narrow) {
       await page.setViewportSize({ width:390,height:844 });
     }
-    await page.getByRole('combobox', { name:'Тема',exact:true }).selectOption(theme);
+    await chooseTheme(page,theme);
     await page.evaluate(({ kind, narrow }) => {
       const s = window.__plot.store;
       s.replaceDocument({ ...s.getSnapshot().document, viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, items: (s.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: kind === 'point' ? '(2,4)' : 'x', pointLabel: { text: 'Preview P', visible: true }, curveLabel: { text: 'Preview C', visible: true }, pointStyle: { ...s.getSnapshot().document.items.find(i => i.kind === 'math').pointStyle, color: '#d81b60' }, curveStyle: { ...s.getSnapshot().document.items.find(i => i.kind === 'math').curveStyle, color: '#d81b60', width: 4 }} : item) });
@@ -219,7 +220,7 @@ test('E2.7c hint input: visibility keeps live pan; notice wheel and touch retain
     await page.waitForFunction(()=>window.__plot.store.getSnapshot().history.transactionActive && window.__delayed.length>0);
     const before=await plotSnapshot(page);
     for (const hidden of [true,false]) {
-      await page.locator('.plot-wheel-hint').evaluate((hint,hidden)=>{hint.hidden=hidden;},hidden); await frame(page);
+      await page.locator('.plot-wheel-hint').evaluate((hint,hidden)=>{hint.style.visibility=hidden?'hidden':'visible';},hidden); await frame(page);
       assert.deepEqual(await plotSnapshot(page),before,'hint appearance cannot resize, cancel, mutate history or submit');
     }
     await page.mouse.up();
@@ -229,7 +230,7 @@ test('E2.7c hint input: visibility keeps live pan; notice wheel and touch retain
     await page.locator('.plot-board').focus(); await page.keyboard.press('Tab');
     assert.equal(await page.locator('.plot-lock').evaluate(el=>el===document.activeElement),true);
     assert.ok(await page.locator('.plot-lock').evaluate(el=>parseFloat(getComputedStyle(el).outlineWidth)>=2));
-    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');await page.keyboard.press('Tab');
     assert.equal(await page.getByRole('button',{name:'Збільшити масштаб',exact:true}).evaluate(el=>el===document.activeElement),true);
     // Scroll the hint into view BEFORE the burst; no rect change during ownership.
     await page.locator('.plot-wheel-hint').scrollIntoViewIfNeeded();
@@ -274,11 +275,17 @@ test('E2.7c hint input: visibility keeps live pan; notice wheel and touch retain
     });
     assert.equal(hit.at,'plot-wheel-hint','pointer is physically over the instruction before native wheel');
     evidence.scenarios.push({name:'hint-direct-hit',hit});
+    // At the top edge, upward wheel proves the notice target without a
+    // compositor scroll changing hit-testing before main-thread delivery.
+    await frame(direct);await direct.mouse.wheel(0,-1);
+    await direct.waitForFunction(()=>window.__hintWheel.length>0);
+    const noticeEvents=await direct.evaluate(()=>window.__hintWheel);
+    assert.ok(noticeEvents.some(e=>e.notice&&!e.board&&!e.prevented),JSON.stringify(noticeEvents));
     const directScroll=await direct.evaluate(()=>scrollY); await direct.mouse.wheel(0,120);
     await direct.waitForFunction(old=>scrollY>old,directScroll);
     assert.deepEqual((await plotSnapshot(direct)).snapshot,directBefore);
     const directEvents=await direct.evaluate(()=>window.__hintWheel);
-    assert.ok(directEvents.some(e=>e.notice && !e.board && !e.prevented),JSON.stringify({hint,hit,directEvents}));
+    assert.ok(directEvents.every(e=>!e.prevented),JSON.stringify({hint,hit,directEvents}));
     evidence.scenarios.push({name:'hint-direct-wheel',directEvents});
     // A native touch beginning on the relocated instruction belongs to the page.
     await direct.locator('.plot-wheel-hint').scrollIntoViewIfNeeded();

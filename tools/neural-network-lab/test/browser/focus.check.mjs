@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -129,6 +130,8 @@ test('E1.5: modal, переходи між панелями й ізоляція 
           await page.keyboard.press('Tab'); await visibleFocus(nav(page, name));
         }
         await page.keyboard.press('Tab');
+        await focused(page.locator('.header-menu > summary').first());
+        await page.keyboard.press('Enter');await page.keyboard.press('Tab');
         await focused(page.getByRole('combobox', { name: 'Тема', exact: true }));
         await page.keyboard.press(theme === 'dark' ? 'End' : 'Home');
         if (theme === 'light') await page.keyboard.press('ArrowDown');
@@ -140,7 +143,7 @@ test('E1.5: modal, переходи між панелями й ізоляція 
           assert.equal(await panel.evaluate(element => element === document.activeElement), true, `Перехід до ${id}: ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 180))}`);
           await visibleFocus(panel);
           const box = await panel.boundingBox();
-          assert.ok(box.y >= 0 && box.y + box.height <= viewport.height + 1);
+          assert.ok(box.y >= 0 && box.y + box.height <= viewport.height + 1,JSON.stringify({id,viewport,box,scroll:await page.evaluate(()=>({y:scrollY,height:document.documentElement.scrollHeight}))}));
         }
         if (viewport.width < 960) assert.ok(await page.evaluate(() => scrollY > 0));
         await artifact(page, `focus-${theme}-panel-${viewport.width}.png`);
@@ -159,7 +162,7 @@ test('E1.5: modal, переходи між панелями й ізоляція 
   await t.test('production: дві теми, narrow/low viewport, фокус і доступна кнопка закриття', async t => {
     const page = await open(t);
     for (const theme of ['light', 'dark']) {
-      await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+      await chooseTheme(page,theme);
       for (const viewport of [{ width: 1366, height: 768 }, { width: 320, height: 640 }, { width: 960, height: 360 }, { width: 320, height: 240 }]) {
         await page.setViewportSize(viewport); await settle(page);
         await opener(page).press('Enter'); await visibleFocus(close(page));
@@ -279,7 +282,7 @@ test('E1.5: modal, переходи між панелями й ізоляція 
     const page = await open(t, fixture);
     await page.setViewportSize({ width: 320, height: 240 });
     for (const theme of ['light', 'dark']) {
-      await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+      await chooseTheme(page,theme);
       await page.evaluate(() => { window.__inspector = window.__fixture.mountInspectorFixture(true); });
       await page.getByRole('button', { name: 'Відкрити тестовий інспектор', exact: true }).press('Enter');
       await visibleFocus(close(page));

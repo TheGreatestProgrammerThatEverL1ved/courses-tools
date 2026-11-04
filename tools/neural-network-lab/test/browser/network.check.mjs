@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import { reveal, rowMenu, preset } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -68,7 +69,7 @@ test('package/P2: реальний UI → network Worker → renderer', {timeout
   await slider.scrollIntoViewIfNeeded();const box=await slider.boundingBox(),y=box.y+box.height/2;await page.mouse.move(box.x+box.width*.4,y);await page.mouse.down();await page.mouse.move(box.x+box.width*.7,y);await page.keyboard.press('Escape');await page.mouse.move(box.x+box.width*.9,y);await page.mouse.up();await current(page);assert.deepEqual((await snapshot(page)).document.network,before.document.network);
   await page.mouse.move(box.x+box.width*.4,y);await page.mouse.down();await page.mouse.move(box.x+box.width*.6,y);
   await page.evaluate(document=>window.__plot.store.replaceDocument(document),before.document);await page.mouse.move(box.x+box.width*.9,y);await page.mouse.up();await current(page);assert.deepEqual((await snapshot(page)).document.network,before.document.network);assert.equal((await snapshot(page)).history.transactionActive,false);
-  const network=(await snapshot(page)).document.network;await page.locator('.theme-control select').selectOption('dark');assert.deepEqual((await snapshot(page)).document.network,network);
+  const network=(await snapshot(page)).document.network;await chooseTheme(page,'dark');assert.deepEqual((await snapshot(page)).document.network,network);
   await page.setViewportSize({width:390,height:844});await current(page);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);assert.deepEqual((await snapshot(page)).document.network,network);
   await page.screenshot({path:join(h.artifacts,'network-narrow-dark.png'),fullPage:true});
   await page.getByText('Випадкові параметри',{exact:true}).click();await page.getByLabel('scale weights',{exact:true}).fill('0');await page.getByLabel('offset weights',{exact:true}).fill('-2');await page.getByRole('button',{name:'Рандомізувати параметри',exact:true}).click();await current(page);assert.ok((await snapshot(page)).document.network.layers.every(l=>l.neurons.every(neuron=>neuron.weights.every(w=>w.value===-2))));

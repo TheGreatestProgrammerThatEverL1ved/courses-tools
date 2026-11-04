@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -80,7 +81,7 @@ test('E2.2: продуктовий MathLive-редактор одного вир
     await page.keyboard.press('Escape');
     assert.equal(await page.evaluate(() => window.mathVirtualKeyboard.visible), false);
     for (const theme of ['light', 'dark']) {
-      await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+      await chooseTheme(page,theme);
       await screenshot(page, `editor-${theme}-desktop.png`);
     }
     await page.setViewportSize({ width: 390, height: 844 });
@@ -137,7 +138,7 @@ test('E2.2: продуктовий MathLive-редактор одного вир
       assert.equal(await source(page), edited);
       if (input === '1e3^2') {
         for (const theme of ['light', 'dark']) {
-          await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+          await chooseTheme(page,theme);
           await screenshot(page, `editor-scientific-${theme}.png`);
         }
       }
@@ -218,7 +219,7 @@ test('E2.2: продуктовий MathLive-редактор одного вир
         await assertRoot(input, [7, 0]);
         if (input === 'sqrt(1+sqrt(x^2))') {
           for (const theme of ['light', 'dark']) {
-            await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+            await chooseTheme(page,theme);
             await screenshot(page, `editor-root-${theme}.png`);
           }
         }
@@ -234,7 +235,7 @@ test('E2.2: продуктовий MathLive-редактор одного вир
     const draft = await source(page);
     const selection = await field(page).evaluate(element => element.selection);
     await page.getByRole('separator', { name: 'Функції', exact: true }).press('ArrowRight');
-    await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption('dark');
+    await chooseTheme(page,'dark');
     assert.equal(await source(page), draft);
     assert.deepEqual(await field(page).evaluate(element => element.selection), selection);
     await field(page).focus(); await page.keyboard.press('Control+A');

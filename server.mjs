@@ -101,7 +101,7 @@ if (import.meta.main) {
       process.exitCode = 1;
     });
     server.listen(port, '0.0.0.0', () => {
-      console.log(`Serving ${process.env.COURSE_TOOL || defaultTool} on port ${server.address().port}`);
+      console.log(`Serving ${process.env.COURSE_TOOL || defaultTool} on port ${server.address().port}: http://127.0.0.1:${server.address().port}`);
     });
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => server.close());
   } catch (error) {

@@ -1,7 +1,7 @@
 import { focusAndReveal } from './focus.ts';
 
 export function PanelNavigation() {
-  return <nav className="panel-navigation" aria-label="Перейти до панелі">
+  return <nav className="panel-navigation keyboard-navigation" aria-label="Перейти до панелі">
     {[
       ['functions', 'Функції'], ['graphs', 'Графіки'], ['network', 'Нейромережа'], ['controls', 'Пульт'],
     ].map(([id, title]) => <a key={id} href={`#${id}-panel`} onClick={event => {

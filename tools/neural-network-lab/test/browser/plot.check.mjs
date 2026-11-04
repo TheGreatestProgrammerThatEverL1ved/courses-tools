@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import { waitingPreview } from './plot-helpers.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -174,7 +175,7 @@ test('E2.7c: продуктовий renderer, числові координат�
       const resized = await publication(page);
       renderedPoint(await page.evaluate(() => window.__plot.stats()), resized.geometry, [2, 4]);
       for (const theme of ['light', 'dark']) {
-        await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+        await chooseTheme(page,theme);
         await page.waitForFunction(() => {
           const e = document.createElement('span'); e.style.color = 'var(--color-focus)'; document.body.append(e);
           const color = getComputedStyle(e).color; e.remove();
@@ -306,7 +307,7 @@ test('E2.7c: продуктовий renderer, числові координат�
       for (const [name, width, height, desktop] of [['desktop', 1366, 768, true], ['narrow', 390, 844, false], ['desktop-return', 1366, 768, true]]) {
         await page.setViewportSize({ width, height }); await page.waitForFunction(plotLayoutReady, { width, height, desktop, kind });
         for (const theme of ['light', 'dark']) {
-          await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+          await chooseTheme(page,theme);
           // Theme/previous visibility toggles may deliver a pending resize.
           // Require the current accepted geometry before inspecting hidden items.
           await page.waitForFunction(plotLayoutReady, { width, height, desktop, kind });
@@ -355,7 +356,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     for (const [layout, width, height, desktop] of [['desktop', 1366, 768, true], ['narrow', 390, 844, false]]) {
       await page.setViewportSize({ width, height });
       for (const theme of ['light', 'dark']) {
-        await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+        await chooseTheme(page,theme);
         // Start each scenario with empty document history; source is still owned by MathLive.
         await page.evaluate(() => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: 'x', visible: true, curveStyle: { color: 'theme', width: 2, opacity: 1, line: 'solid' }, pointStyle: { color: 'theme', size: 4, opacity: 1, marker: 'filled' }} : item) }));
         await finish(page);
@@ -644,7 +645,7 @@ test('E2.7c: продуктовий renderer, числові координат�
   await t.test('E2.9c.1: both themes, desktop/narrow/resize return, point/curve screenshots and lifecycle', async t => {
     const page = await open(t);
     for (const theme of ['light', 'dark']) {
-      await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+      await chooseTheme(page,theme);
       for (const kind of ['point', 'curve']) {
         await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: kind === 'point' ? '(2,4)' : 'x', pointLabel: { text: 'Pan P', visible: true }, curveLabel: { text: 'Pan C', visible: true }} : item) }), kind);
         for (const [layout, width, height] of [['desktop', 1366, 768], ['narrow', 390, 844], ['return', 1366, 768]]) {
@@ -811,7 +812,7 @@ test('E2.7c: продуктовий renderer, числові координат�
         assert.deepEqual((await plotSnapshot(page)).snapshot, beforeResize);
         for (const theme of ['light', 'dark']) {
           const beforeTheme = await plotSnapshot(page);
-          await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+          await chooseTheme(page,theme);
           assert.deepEqual((await plotSnapshot(page)).snapshot, beforeTheme.snapshot);
           assert.equal((await plotSnapshot(page)).requests, beforeTheme.requests);
           await minus.focus(); await minus.press('Enter'); await finish(page);
@@ -1016,7 +1017,7 @@ test('E2.7c: продуктовий renderer, числові координат�
         assert.deepEqual((await plotSnapshot(page)).snapshot, beforeResize);
         for (const theme of ['light', 'dark']) {
           const beforeTheme = await plotSnapshot(page);
-          await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+          await chooseTheme(page,theme);
           assert.deepEqual((await plotSnapshot(page)).snapshot, beforeTheme.snapshot);
           assert.equal((await plotSnapshot(page)).requests, beforeTheme.requests);
           await plus.focus(); await plus.press('Enter'); await finish(page);
@@ -1190,7 +1191,7 @@ test('E2.7c: продуктовий renderer, числові координат�
       await page.setViewportSize({ width, height }); await page.waitForFunction(plotLayoutReady, { width, height, desktop, kind: 'curve' });
       for (const theme of ['light', 'dark']) {
         const before = await plotSnapshot(page), traffic = await page.evaluate(() => window.__workerTraffic.map(w => w.requests));
-        await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme); await curveLabelGeometry(page, literal);
+        await chooseTheme(page,theme); await curveLabelGeometry(page, literal);
         assert.deepEqual((await plotSnapshot(page)).snapshot, before.snapshot);
         assert.deepEqual(await page.evaluate(() => window.__workerTraffic.map(w => w.requests)), traffic);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -1299,7 +1300,7 @@ test('E2.7c: продуктовий renderer, числові координат�
       await page.setViewportSize({ width, height }); await page.waitForFunction(plotLayoutReady, { width, height, desktop });
       for (const theme of ['light', 'dark']) {
         const before = await plotSnapshot(page), traffic = await page.evaluate(() => window.__workerTraffic.map(w => w.requests));
-        await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+        await chooseTheme(page,theme);
         await pointLabelGeometry(page, literal);
         assert.deepEqual((await plotSnapshot(page)).snapshot, before.snapshot);
         assert.deepEqual(await page.evaluate(() => window.__workerTraffic.map(w => w.requests)), traffic);
@@ -1381,7 +1382,7 @@ test('E2.7c: продуктовий renderer, числові координат�
       assert.equal(await controls.getByRole('alert').count(), 0);
       await marker.selectOption('open'); await settledPointStyle(page, 'rgb(51, 102, 153)');
       for (const theme of ['light', 'dark']) {
-        await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+        await chooseTheme(page,theme);
         now = await stable(); pointStyle(now.stats, now.snapshot.document.items.find(i => i.kind === 'math').pointStyle, 'rgb(51, 102, 153)');
         assert.equal(now.stats.points[0].fillOpacity, 0);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -1391,7 +1392,7 @@ test('E2.7c: продуктовий renderer, числові координат�
       }
       await mode.focus(); await page.keyboard.press('Home'); await page.keyboard.press('Enter');
       for (const theme of ['light', 'dark']) {
-        await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+        await chooseTheme(page,theme);
         const color = await themeColor(page); await settledPointStyle(page, color);
         now = await stable(); pointStyle(now.stats, now.snapshot.document.items.find(i => i.kind === 'math').pointStyle, color);
       }
@@ -1507,7 +1508,7 @@ test('E2.7c: продуктовий renderer, числові координат�
       await settledCurveStyle(page, 'rgb(199, 68, 64)');
       assert.equal(await controls.getByRole('alert').count(), 0);
       for (const theme of ['light', 'dark']) {
-        await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+        await chooseTheme(page,theme);
         const now = await stable(); curveStyle(now.stats, now.snapshot.document.items.find(i => i.kind === 'math').curveStyle, 'rgb(199, 68, 64)');
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
         await controls.scrollIntoViewIfNeeded();
@@ -1517,7 +1518,7 @@ test('E2.7c: продуктовий renderer, числові координат�
       // Theme color is a document choice; custom color never changes on theme switch.
       await colorMode.focus(); await page.keyboard.press('Home'); await page.keyboard.press('Enter');
       for (const theme of ['light', 'dark']) {
-        await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+        await chooseTheme(page,theme);
         const color = await themeColor(page);
         await settledCurveStyle(page, color);
         const now = await stable(); curveStyle(now.stats, now.snapshot.document.items.find(i => i.kind === 'math').curveStyle, color);
@@ -1671,7 +1672,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     renderedGeometry(await page.evaluate(() => window.__plot.stats()), resized.geometry.curves[0].result.value, resized.geometry.viewport);
     const requests = await page.evaluate(() => window.__workerTraffic.flatMap(w => w.requests).filter(m => m.type === 'evaluate').length);
     const beforeStyle = (await page.evaluate(() => window.__plot.stats())).curves[0].stroke;
-    await page.getByRole('combobox', { name: 'Тема' }).selectOption('dark');
+    await chooseTheme(page,'dark');
     await page.waitForFunction(stroke => window.__plot.stats().curves[0].stroke !== stroke, beforeStyle);
     assert.notEqual((await page.evaluate(() => window.__plot.stats())).curves[0].stroke, beforeStyle);
     const box = (await page.evaluate(() => window.__plot.stats())).box;
@@ -1724,7 +1725,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     for (const [name, width, height] of [['desktop', 1366, 768], ['narrow', 390, 844]]) {
       await page.setViewportSize({ width, height });
       for (const theme of ['light', 'dark']) {
-        await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme); await finish(page);
+        await chooseTheme(page,theme); await finish(page);
         await page.waitForTimeout(100);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
         await page.locator('#graphs-panel').scrollIntoViewIfNeeded();

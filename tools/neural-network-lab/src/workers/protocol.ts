@@ -1,4 +1,5 @@
-import { bindingExists } from '../network/bindings.ts';
+import { bindingValue } from '../network/compute.ts';
+import { bindingExists, bindingSource, isNetworkBinding, parameterEntries } from '../network/bindings.ts';
 import { isNetwork } from '../network/model.ts';
 import type { NetworkRequest, NetworkFrame } from '../network/compute.ts';
 import type { CalculatorDocument, CalculatorResult, CalculatorRow, CalculatorDiagnostic } from '../calculator/dependencies.ts';
@@ -309,9 +310,9 @@ export function freezeWire<T>(value: T): T {
 export function isNetworkRequest(value:unknown,rows:readonly unknown[]):value is NetworkRequest {
   if(!record(value)||!keys(value,['bindings'],['model'])||value.model!==undefined&&!isNetwork(value.model)||!Array.isArray(value.bindings)||value.bindings.length>DOCUMENT_LIMITS.maxRows)return false;
   const seen=new Set<string>();return value.bindings.every(entry=>{
-    if(!record(entry)||!keys(entry,['rowId','binding'])||!token(entry.rowId)||seen.has(entry.rowId)||!record(entry.binding)||!keys(entry.binding,['networkId','neuronId','quantity']))return false;
+    if(!record(entry)||!keys(entry,['rowId','binding'])||!token(entry.rowId)||seen.has(entry.rowId)||!isNetworkBinding(entry.binding))return false;
     seen.add(entry.rowId);const b=entry.binding;
-    return token(b.networkId)&&token(b.neuronId)&&['z','a'].includes(b.quantity as string)&&rows.some(row=>record(row)&&row.id===entry.rowId&&row.source===`network:${b.networkId}:${b.neuronId}:${b.quantity}`);
+    return rows.some(row=>record(row)&&row.id===entry.rowId&&row.source===bindingSource(b));
   });
 }
 export function isNetworkFrame(value:unknown):value is NetworkFrame {
@@ -325,8 +326,8 @@ export function networkFrameMatches(frame:NetworkFrame|undefined,request:Network
   if(!sameKeys(frame.formulas,request.bindings.map(b=>b.rowId))||Object.keys(frame.points).some(id=>!request.bindings.some(b=>b.rowId===id)))return false;
   if(!request.model)return frame.forward===null&&Object.keys(frame.points).length===0;
   if(!frame.forward||!sameKeys(frame.forward.inputs,request.model.inputs.map(i=>i.id))||!sameKeys(frame.forward.neurons,request.model.layers.flatMap(l=>l.neurons.map(n=>n.id)))||request.model.inputs.some(i=>!Object.is(frame.forward!.inputs[i.id],i.value)))return false;
-  const expected=request.bindings.filter(({binding})=>bindingExists(request.model,binding)&&frame.forward!.neurons[binding.neuronId]?.[binding.quantity].ok);
+  const expected=request.bindings.filter(({binding})=>bindingExists(request.model,binding)&&bindingValue(frame.forward!,binding).ok);
   if(!sameKeys(frame.points,expected.map(b=>b.rowId)))return false;
   const sweep=request.model.inputs.find(i=>i.id===request.model!.sweepInputId)!.value;
-  return expected.every(({rowId,binding})=>{const value=frame.forward!.neurons[binding.neuronId][binding.quantity];return value.ok&&Object.is(frame.points[rowId].coordinates[0],sweep)&&Object.is(frame.points[rowId].coordinates[1],value.value);});
+  return expected.every(({rowId,binding})=>{const value=bindingValue(frame.forward!,binding),argument=binding.parameterId?parameterEntries(request.model!).find(e=>e.parameter.id===binding.parameterId)!.parameter.value:sweep;return value.ok&&Object.is(frame.points[rowId].coordinates[0],argument)&&Object.is(frame.points[rowId].coordinates[1],value.value);});
 }

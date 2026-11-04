@@ -178,7 +178,7 @@ export function createDocumentStore(initialDocument: LabDocumentInput = createEm
     selectItem(id:ItemId|null):boolean {
       assertWritable();if(id!==null)requireItem(snapshot.document,id);
       const item=snapshot.document.items.find(i=>i.id===id),binding=item?.kind==='math'?item.binding:undefined;
-      const networkId=binding&&snapshot.document.network?.id===binding.networkId&&hasNetworkEntity(snapshot.document.network,binding.neuronId)?binding.neuronId:binding?null:snapshot.session.selectedNetworkId;
+      const networkId=binding&&snapshot.document.network?.id===binding.networkId&&hasNetworkEntity(snapshot.document.network,binding.parameterId??binding.neuronId??'')?(binding.parameterId??binding.neuronId!):binding?null:snapshot.session.selectedNetworkId;
       if(id===snapshot.session.selectedItemId&&networkId===snapshot.session.selectedNetworkId)return false;
       publish(snapshot.document,Object.freeze({...snapshot.session,selectedItemId:id,selectedNetworkId:networkId}),history,transaction);return true;
     },
@@ -186,7 +186,7 @@ export function createDocumentStore(initialDocument: LabDocumentInput = createEm
       assertWritable();if(id!==null&&(!snapshot.document.network||!hasNetworkEntity(snapshot.document.network,id)))throw Error('Об’єкт мережі відсутній.');
       if(id===snapshot.session.selectedNetworkId)return false;
       const owner=snapshot.document.network?.layers.flatMap(l=>l.neurons).find(n=>n.id===id||n.bias.id===id||n.weights.some(w=>w.id===id))?.id??id;
-      const item=snapshot.document.items.find(i=>i.kind==='math'&&i.binding?.networkId===snapshot.document.network?.id&&i.binding?.neuronId===owner);
+      const item=snapshot.document.items.find(i=>i.kind==='math'&&i.binding?.networkId===snapshot.document.network?.id&&i.binding?.parameterId===id)??snapshot.document.items.find(i=>i.kind==='math'&&!!i.binding&&i.binding.networkId===snapshot.document.network?.id&&!i.binding.parameterId&&i.binding.neuronId===owner);
       publish(snapshot.document,Object.freeze({...snapshot.session,selectedNetworkId:id,...(item?{selectedItemId:item.id}:{})}),history,transaction);return true;
     },
     // Налаштування UI не займають document history й не переривають чернетку/транзакцію.

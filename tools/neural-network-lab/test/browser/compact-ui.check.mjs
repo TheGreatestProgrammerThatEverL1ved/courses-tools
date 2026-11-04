@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {join} from 'node:path';
@@ -58,7 +59,7 @@ test('C1: компактні формули, згортаний пульт і в
   const before=await snapshot(page);await page.getByRole('button',{name:'1:1',exact:true}).click();assert.equal(await page.locator('.network-svg-scroll').getAttribute('data-network-scale'),'1');
   const node=page.getByRole('button',{name:'Нейрон y1',exact:true});await node.focus();await node.press('Enter');assert.equal(await node.getAttribute('aria-pressed'),'true');
   await page.getByRole('button',{name:'Вписати схему',exact:true}).click();await fit(page,true,true);assert.deepEqual((await snapshot(page)).document,before.document);assert.deepEqual((await snapshot(page)).history,before.history);
-  await page.locator('.theme-control select').selectOption('dark');await page.screenshot({path:join(h.artifacts,'large-network-dark.png'),fullPage:true});
+  await chooseTheme(page,'dark');await page.screenshot({path:join(h.artifacts,'large-network-dark.png'),fullPage:true});
  });
  await t.test('narrow pending frame keeps the plane fixed during a gesture and commits one Undo',async t=>{
   const page=await h.open(t,h.origin,true,{viewport:{width:390,height:844}});await load(page);
@@ -79,7 +80,7 @@ test('C1: компактні формули, згортаний пульт і в
   await page.getByLabel('Файл .nnlab.json',{exact:true}).setInputFiles(fixture);await page.waitForFunction(()=>document.querySelector('.network-diagram')?.getAttribute('aria-busy')==='false');
   const field=page.locator('math-field').first();await field.tap();await page.waitForFunction(()=>window.mathVirtualKeyboard.visible);
   const menu=page.locator('.calculator-item').first().locator('.item-menu > summary');await menu.tap();await page.waitForFunction(()=>!window.mathVirtualKeyboard.visible);assert.equal(await page.locator('.item-menu').first().evaluate(el=>el.open),true);
-  await menu.tap();await page.locator('.theme-control select').selectOption('dark');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await menu.tap();await chooseTheme(page,'dark');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.screenshot({path:join(h.artifacts,'compact-touch-dark.png'),fullPage:true});
  });
 });

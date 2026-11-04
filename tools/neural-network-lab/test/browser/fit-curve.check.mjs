@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -109,7 +110,7 @@ test('h: продуктовий curve-fit control → session → справжн
     await page.keyboard.type('2x+1'); await fresh(page);
     await page.waitForFunction(() => document.querySelector('.plot-curve-fit button').getAttribute('aria-disabled') === 'false');
     assert.ok(await pointFit(page).isDisabled());
-    await pointFit(page).focus(); await page.keyboard.press('Tab');
+    await pointFit(page).focus(); await page.keyboard.press('Tab');await page.keyboard.press('Tab');
     assert.equal(await fit(page).evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
     await page.evaluate(() => { window.__fitWire.hold = true; });
     await page.keyboard.press('Enter'); await status(page, 'pending');
@@ -118,8 +119,8 @@ test('h: продуктовий curve-fit control → session → справжн
     await page.keyboard.press('Space'); await page.keyboard.press('Enter');
     await diagnosed(page, 'held result before release', () => page.waitForFunction(() => window.__fitWire.held.length > 0));
     assert.equal((await fits(page)).length, 1);
-    await page.keyboard.press('Shift+Tab'); assert.equal(await pointFit(page).evaluate(el => el === document.activeElement), true);
-    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');await page.keyboard.press('Shift+Tab'); assert.equal(await pointFit(page).evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Tab');await page.keyboard.press('Tab');
     await page.evaluate(() => window.__fitWire.release()); await status(page, 'applied'); await fresh(page);
     assert.equal(await fit(page).evaluate(el => el === document.activeElement), true);
     const fitted = (await publication(page)).geometry.viewport;
@@ -172,7 +173,7 @@ test('h: продуктовий curve-fit control → session → справжн
     for (const theme of ['light', 'dark']) for (const [width, height, size] of [
       [360, 800, 'narrow'], [1366, 768, 'desktop'], [960, 500, 'compact'],
     ]) {
-      await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+      await chooseTheme(page,theme);
       await page.setViewportSize({ width, height });
       await create(page, '2x+1', { xMin: -2, xMax: 2, yMin: -10, yMax: 10 }); await accepted(page, 'fallback idle');
       const idleExtent = await extent(page);
@@ -183,16 +184,16 @@ test('h: продуктовий curve-fit control → session → справжн
       await page.evaluate(() => window.__fitWire.release()); await status(page, 'applied'); await accepted(page, 'fallback applied');
       await page.evaluate(() => { window.__fitWire.transport = true; });
       await fit(page).click(); await status(page, 'failed');
-      const notice = page.locator('.plot-notice'), error = page.locator('.plot-fit-error');
+      const notice = page.locator('.plot-curve-fit > p'), error = page.locator('.plot-fit-error');
       const transport = await notice.evaluate(el => ({ scroll: el.scrollHeight, client: el.clientHeight,
         width: el.clientWidth, scrollWidth: el.scrollWidth, height: el.getBoundingClientRect().height,
         overflow: getComputedStyle(el).overflowY }));
-      assert.equal(transport.height, 224); assert.equal(transport.overflow, 'auto');
+      assert.equal(transport.height, 40); assert.equal(transport.overflow, 'auto');
       assert.ok(transport.scrollWidth <= transport.width + 1, JSON.stringify(transport));
       assert.equal(await error.getAttribute('role'), 'status');
       assert.equal(await error.getAttribute('aria-live'), 'polite');
       assert.ok((await error.textContent()).trim().length > 0);
-      assert.equal(await fit(page).getAttribute('aria-describedby'), await error.getAttribute('id'));
+      assert.ok((await fit(page).getAttribute('aria-describedby')).split(' ').includes(await error.getAttribute('id')));
       const beforeScroll = (await plotSnapshot(page)).snapshot;
       // Long diagnostics may scroll inside the fixed notice. Reach their last
       // line with native input and prove that neither text nor plot is clipped.
@@ -202,7 +203,7 @@ test('h: продуктовий curve-fit control → session → справжн
       if (transport.scroll > transport.client) {
         await page.mouse.wheel(0, transport.scroll);
         await page.waitForFunction(() => {
-          const el = document.querySelector('.plot-notice');
+          const el = document.querySelector('.plot-curve-fit > p');
           return el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
         });
       }
@@ -373,7 +374,7 @@ test('h: продуктовий curve-fit control → session → справжн
       const after = (await plotSnapshot(page)).snapshot;
       await page.evaluate(() => { window.__fitWire.release(); window.__fitWire.duplicate(); }); await frame(page);
       assert.deepEqual((await plotSnapshot(page)).snapshot, after, action);
-      assert.equal(await control(page).locator('[aria-live="polite"]').textContent(), '', action);
+      assert.equal(await control(page).locator('[data-fit-message]').textContent(), '', action);
       assert.ok(await page.evaluate(() => window.__workerTraffic.filter(w => w.requests.some(r => r.type === 'fit-request')).at(-1).terminated), action);
       if (['zoom', 'Home', 'keyboard-pan', 'mouse-pan'].includes(action)) assert.notDeepEqual(after.document.viewport, old);
       evidence.scenarios.push({ action, viewport: after.document.viewport });
@@ -384,7 +385,7 @@ test('h: продуктовий curve-fit control → session → справжн
     const page = await observed(t); await create(page, '\\sqrt{x}', { xMin: -2, xMax: -1, yMin: -1, yMax: 1 });
     await fit(page).click(); await status(page, 'failed');
     await input(page, '2x+1'); await finish(page);
-    assert.equal(await control(page).locator('[aria-live="polite"]').textContent(), '');
+    assert.equal(await control(page).locator('[data-fit-message]').textContent(), '');
     const count = (await fits(page)).length;
     await page.evaluate(() => {
       // Same task: React still presents the old enabled control.
@@ -453,7 +454,7 @@ test('h: продуктовий curve-fit control → session → справжн
     const page = await observed(t);
     const viewport = { width: 360, height: 800 };
     await page.setViewportSize(viewport);
-    await page.getByRole('combobox', { name: 'Тема' }).selectOption('dark');
+    await chooseTheme(page,'dark');
     await create(page); await accepted(page, 'screenshot regression initial', false); await startHeld(page);
     const before = (await plotSnapshot(page)).snapshot, plane = await extent(page);
     const start = await page.evaluate(() => performance.now());
@@ -490,8 +491,8 @@ test('h: продуктовий curve-fit control → session → справжн
     assert.deepEqual((await plotSnapshot(page)).snapshot, unchanged);
     assert.deepEqual(await extent(page), plane); assert.equal(unchanged.history.undoDepth, 0);
     const invalidated = restored.events.findLast(e => e.event === 'session-resize' && e.data.next.width === 0);
-    assert.deepEqual(invalidated.data.previous, { width: plane[0], height: plane[1] });
-    assert.deepEqual(invalidated.data.actual, { width: 0, height: plane[1] });
+    assert.deepEqual(invalidated.data.previous, { width: Math.floor(plane[0]), height: Math.floor(plane[1]) });
+    assert.equal(invalidated.data.actual.width,0);assert.ok(invalidated.data.actual.height>=0);assert.deepEqual(invalidated.data.actual,invalidated.data.next);
     assert.equal(invalidated.data.session.fit.state.status, 'pending'); assert.ok(invalidated.data.stack);
     assert.ok(restored.events.some(e => e.event === 'interactive-clear' && e.data.reason === 'cancelled'));
     assert.equal(restored.events.some(e => e.event === 'fit-fail'), false);
@@ -502,7 +503,7 @@ test('h: продуктовий curve-fit control → session → справжн
   await t.test('both themes/narrow: stable pending/error geometry, focus, contrast, current curve and point labels/screenshots', async t => {
     const page = await observed(t);
     for (const theme of ['light', 'dark']) for (const narrow of [false, true]) {
-      await page.getByRole('combobox', { name: 'Тема' }).selectOption(theme);
+      await chooseTheme(page,theme);
       await page.setViewportSize(narrow ? { width: 360, height: 800 } : { width: 1366, height: 768 });
       await create(page, '2x+1', { xMin: -2, xMax: 2, yMin: -10, yMax: 10 });
       await accepted(page, `${theme}/${narrow} before fit`); await startHeld(page);

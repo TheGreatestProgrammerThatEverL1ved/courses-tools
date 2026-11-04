@@ -1,3 +1,4 @@
+import { HeaderMenu } from '../ui/HeaderMenu.tsx';
 import { FileControls } from '../persistence/FileControls.tsx';
 import { useEffect, useState } from 'react';
 import { startReadinessProbe } from '../workers/readiness.ts';
@@ -27,9 +28,8 @@ export function App({ store }: { store: DocumentStore }) {
       <header className="app-header">
         <h1>Neural Network Lab</h1>
         <PanelNavigation />
-        <div className="header-controls"><span className="app-brand">Courses Tools</span><ThemeControl /></div>
+        <div className="header-controls"><HeaderMenu label="Налаштування" icon="⚙"><ThemeControl /></HeaderMenu><FileControls store={store} /></div>
       </header>
-      <FileControls store={store} />
       <ReadinessNotice />
       <Workspace store={store} />
     </div>

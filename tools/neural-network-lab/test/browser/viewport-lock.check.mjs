@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
@@ -179,7 +180,7 @@ test('E2.9e: shared viewport lock, execution guards, allowed edits/history and l
     await currentPlot(page, 'point', 'initial point'); await lock(page).click();
     const before = (await plotSnapshot(page)).snapshot;
     for (const theme of ['light', 'dark']) {
-      await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+      await chooseTheme(page,theme);
       for (const [layout, width, height] of [['desktop', 1366, 768], ['narrow', 390, 844]]) {
         await page.setViewportSize({ width, height }); await currentPlot(page, 'point', `${theme} ${layout} locked`);
         const s = await plotSnapshot(page), p = await publication(page);

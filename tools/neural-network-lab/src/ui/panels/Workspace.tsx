@@ -1,4 +1,4 @@
-import { bindingExists, neuronLabel } from '../../network/bindings.ts';
+import { bindingExists, bindingLabel } from '../../network/bindings.ts';
 import { NetworkControls } from '../network/NetworkControls.tsx';
 import { NetworkDiagram } from '../network/NetworkDiagram.tsx';
 import { ParameterInspector } from '../network/ParameterInspector.tsx';
@@ -20,7 +20,7 @@ function Panel({ id, title, children, panelRef }: {
   id: string; title: string; children: ReactNode; panelRef?: RefObject<HTMLElement | null>;
 }) {
   return <section className={`panel panel-${id}`} id={`${id}-panel`} aria-labelledby={`${id}-title`} tabIndex={-1} ref={panelRef}>
-    <header className="panel-heading"><h2 id={`${id}-title`}>{title}</h2></header>
+    <h2 className="visually-hidden" id={`${id}-title`}>{title}</h2>
     <div className="panel-content">{children}</div>
   </section>;
 }
@@ -29,7 +29,7 @@ export function Workspace({ store }: { store: DocumentStore }) {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const selectedItem=snapshot.document.items.find(i=>i.id===snapshot.session.selectedItemId);
   const selectedNumber=snapshot.document.items.filter(i=>i.kind==='math').findIndex(i=>i.id===selectedItem?.id)+1;
-  const selectedLabel=selectedItem?.kind==='math'?(selectedItem.binding?bindingExists(snapshot.document.network,selectedItem.binding)?`${selectedItem.binding.quantity==='z'?'z · ':''}${neuronLabel(snapshot.document.network!,selectedItem.binding.neuronId)}(x)`:'missing-source':selectedItem.source):'';
+  const selectedLabel=selectedItem?.kind==='math'?(selectedItem.binding?bindingExists(snapshot.document.network,selectedItem.binding)?bindingLabel(snapshot.document.network!,selectedItem.binding):'missing-source':selectedItem.source):'';
   const { workspace: layout } = snapshot;
   const [calculation,setCalculation]=useState<PlotDisplay>();
   const element = useRef<HTMLElement>(null);
@@ -62,7 +62,7 @@ export function Workspace({ store }: { store: DocumentStore }) {
       Перетягніть межу або скористайтеся стрілками. Крок 10 пікселів, із Shift — 40.
       Home та End — граничні розміри. Escape скасовує перетягування.
     </p>
-    <Panel id="functions" title="Функції"><CalculatorList key={snapshot.versions.documentEpoch} store={store} snapshot={snapshot} calculation={calculation} /><p className="selected-style-target">{selectedNumber?`Вигляд рядка ${selectedNumber}: ${selectedLabel||"порожній"}`:"Оберіть формулу для налаштування вигляду"}</p><ExpressionVisibilityControls store={store} snapshot={snapshot} /><CurveStyleControls store={store} snapshot={snapshot} /><PointStyleControls store={store} snapshot={snapshot} /><ActivationHelp /></Panel>
+    <Panel id="functions" title="Функції"><CalculatorList key={snapshot.versions.documentEpoch} store={store} snapshot={snapshot} calculation={calculation} /><p className="selected-style-target visually-hidden">{selectedNumber?`Вигляд рядка ${selectedNumber}: ${selectedLabel||"порожній"}`:"Оберіть формулу для налаштування вигляду"}</p><ExpressionVisibilityControls store={store} snapshot={snapshot} /><CurveStyleControls store={store} snapshot={snapshot} /><PointStyleControls store={store} snapshot={snapshot} /><ActivationHelp /></Panel>
     <Splitter {...splitter} split="functions" />
     <Panel id="graphs" title="Графіки"><PlotPanel store={store} transactionActive={snapshot.history.transactionActive} onCalculation={setCalculation} /></Panel>
     <Splitter {...splitter} split="graphs" />

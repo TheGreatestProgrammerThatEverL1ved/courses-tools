@@ -2,7 +2,7 @@ import { ACTIVATIONS } from '../math/activations.ts';
 import type { Result, NumericPoint } from '../math/contract.ts';
 import { forward } from './forward.ts';
 import type { ForwardFrame } from './forward.ts';
-import { bindingExists, bindingFormula } from './bindings.ts';
+import { bindingExists, bindingFormula, parameterEntries } from './bindings.ts';
 import type { NetworkBinding } from './bindings.ts';
 import type { Network } from './model.ts';
 import type { NumericalCurve, SamplingRange, CurveEnclosure } from '../plot/sampling/contract.ts';
@@ -14,10 +14,18 @@ export function computeNetwork(request:NetworkRequest):NetworkFrame{
   for(const {rowId,binding} of request.bindings){
     if(!n||!bindingExists(n,binding)){formulas.set(rowId,'missing-source: джерело мережі видалено.');continue;}
     formulas.set(rowId,bindingFormula(n,binding));
-    const value=values!.neurons[binding.neuronId][binding.quantity];
-    if(value.ok)points.set(rowId,{kind:'point',coordinates:[n.inputs.find(i=>i.id===n.sweepInputId)!.value,value.value]});
+    const value=bindingValue(values!,binding);
+    if(value.ok)points.set(rowId,{kind:'point',coordinates:[binding.parameterId?parameterEntries(n).find(e=>e.parameter.id===binding.parameterId)!.parameter.value:n.inputs.find(i=>i.id===n.sweepInputId)!.value,value.value]});
   }
   return {networkId:n?.id??null,forward:values,formulas:Object.fromEntries(formulas),points:Object.fromEntries(points)};
+}
+export function bindingValue(frame:ForwardFrame,b:NetworkBinding):Result<number>{
+  if(b.quantity!=='loss')return frame.neurons[b.neuronId]?.[b.quantity]??{ok:false,diagnostic:{code:'domain-error',message:'missing-source'}};
+  let mse=0;
+  for(const target of b.targets){const value=frame.neurons[target.neuronId]?.a;if(!value?.ok)return value??{ok:false,diagnostic:{code:'domain-error',message:'missing-source'}};
+    const residual=value.value-target.value;mse+=(residual*residual)/b.targets.length;
+  }
+  return Number.isFinite(mse)?{ok:true,value:mse}:{ok:false,diagnostic:{code:'nonfinite-result',message:'Переповнення MSE.'}};
 }
 const unknown:SamplingRange=[-Infinity,Infinity];
 const widen=(lo:number,hi:number):SamplingRange=>{
@@ -35,15 +43,17 @@ const product=(a:SamplingRange,b:SamplingRange):SamplingRange=>{
  * Used by the same adaptive sampler as ordinary curves; no expanded helpers
  * occupy drawable slots and no source text becomes executable JS. */
 export function networkCurve(n:Network,b:NetworkBinding):NumericalCurve{
+  const validBinding=bindingExists(n,b);
   return {
-    evaluate(x):Result<number>{const value=forward(n,x).neurons[b.neuronId]?.[b.quantity];return value??{ok:false,diagnostic:{code:'domain-error',message:'missing-source'}};},
+    evaluate(x):Result<number>{if(!validBinding)return {ok:false,diagnostic:{code:'domain-error',message:'missing-source'}};return bindingValue(forward(n,b.parameterId?undefined:x,b.parameterId?{id:b.parameterId,value:x}:undefined),b);},
     enclose(xMin,xMax):CurveEnclosure{
       const values=new Map<string,{range:SamplingRange;slope:SamplingRange;valid:boolean}>();
-      for(const input of n.inputs)values.set(input.id,input.id===n.sweepInputId?{range:[xMin,xMax],slope:[1,1],valid:true}:{range:[input.value,input.value],slope:[0,0],valid:true});
+      for(const input of n.inputs)values.set(input.id,!b.parameterId&&input.id===n.sweepInputId?{range:[xMin,xMax],slope:[1,1],valid:true}:{range:[input.value,input.value],slope:[0,0],valid:true});
       for(const layer of n.layers)for(const neuron of layer.neurons){
         let range:SamplingRange=[0,0],slope:SamplingRange=[0,0],valid=true;
-        for(const w of neuron.weights){const prev=values.get(w.from)!;valid=valid&&prev.valid;range=add(range,scale(prev.range,w.value));slope=add(slope,scale(prev.slope,w.value));}
-        range=add(range,[neuron.bias.value,neuron.bias.value]);
+        for(const w of neuron.weights){const prev=values.get(w.from)!;valid=valid&&prev.valid;if(w.id===b.parameterId){range=add(range,product(prev.range,[xMin,xMax]));slope=add(slope,add(prev.range,product(prev.slope,[xMin,xMax])));}else{range=add(range,scale(prev.range,w.value));slope=add(slope,scale(prev.slope,w.value));}}
+        range=add(range,neuron.bias.id===b.parameterId?[xMin,xMax]:[neuron.bias.value,neuron.bias.value]);
+        if(neuron.bias.id===b.parameterId)slope=add(slope,[1,1]);
         if(!range.every(Number.isFinite))valid=false;
         if(neuron.id===b.neuronId&&b.quantity==='z')return {range,slope,domain:valid?'valid':'uncertain'};
         if(layer.activation==='relu'){
@@ -54,8 +64,17 @@ export function networkCurve(n:Network,b:NetworkBinding):NumericalCurve{
           const low=Math.min(derivative(range[0]),derivative(range[1])),high=range[0]<=0&&range[1]>=0?0.25:Math.max(derivative(range[0]),derivative(range[1]));
           slope=product(slope,widen(low,high));range=widen(sigmoid(range[0]),sigmoid(range[1]));
         }
-        if(neuron.id===b.neuronId)return {range,slope,domain:valid?'valid':'uncertain'};
+        if(b.quantity!=='loss'&&neuron.id===b.neuronId)return {range,slope,domain:valid?'valid':'uncertain'};
         values.set(neuron.id,{range,slope,valid});
+      }
+      if(b.quantity==='loss'){
+        let range:SamplingRange=[0,0],slope:SamplingRange=[0,0],valid=true;
+        for(const t of b.targets){const value=values.get(t.neuronId);if(!value)return {range:unknown,slope:unknown,domain:'uncertain'};
+          valid=valid&&value.valid;const residual=add(value.range,[-t.value,-t.value]);
+          const squared:SamplingRange=residual[0]<=0&&residual[1]>=0?[0,Math.max(residual[0]**2,residual[1]**2)]:[Math.min(residual[0]**2,residual[1]**2),Math.max(residual[0]**2,residual[1]**2)];
+          range=add(range,scale(widen(...squared),1/b.targets.length));slope=add(slope,scale(product(residual,value.slope),2/b.targets.length));
+        }
+        return {range,slope,domain:valid&&range.every(Number.isFinite)?'valid':'uncertain'};
       }
       return {range:unknown,slope:unknown,domain:'uncertain'};
     },

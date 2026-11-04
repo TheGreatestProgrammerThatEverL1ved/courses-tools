@@ -1,3 +1,5 @@
+import { reveal } from './disclosures.mjs';
+import { chooseTheme } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -7,7 +9,8 @@ import { createPlotHarness, input, finish, publication, currentPlot, renderedGeo
 async function planeFocus(page) {
   const host = page.getByRole('application', { name: 'Координатна площина графіка', exact: true });
   // The existing panel link focuses the section; Tab reaches its first control.
-  await page.getByRole('navigation', { name: 'Перейти до панелі' }).getByRole('link', { name: 'Графіки', exact: true }).click();
+  const link=page.getByRole('navigation', { name: 'Перейти до панелі' }).getByRole('link', { name: 'Графіки', exact: true });
+  await link.focus();await link.press('Enter');
   await page.keyboard.press('Tab');
   assert.equal(await host.evaluate(h => h === document.activeElement), true);
   assert.equal(await host.evaluate(h => h.matches(':focus-visible') && parseFloat(getComputedStyle(h).outlineWidth) >= 3), true);
@@ -117,9 +120,9 @@ test('E2.9c.2: keyboard pan, accepted geometry та lifecycle', { timeout: 18000
     await page.locator('math-field').click();
     await page.waitForFunction(() => document.querySelector('math-field').shadowRoot.activeElement?.matches('[part="keyboard-sink"]'));
     for (const key of ['ArrowLeft', 'ArrowRight', 'Shift+ArrowLeft']) await unchanged(() => page.keyboard.press(key));
-    for (const locator of [page.getByRole('button', { name: 'Початковий вид', exact: true }), page.getByRole('combobox', { name: 'Тема', exact: true }),
+    for (const locator of [page.getByRole('button', { name: 'Початковий вид', exact: true }), page.getByRole('combobox', { name: 'Тема', exact: true,includeHidden:true }),
       page.getByRole('separator', { name: 'Функції', exact: true }), page.getByRole('separator', { name: 'Графіки', exact: true }), page.getByRole('separator', { name: 'Нейромережа', exact: true })]) {
-      await locator.focus(); await unchanged(() => page.keyboard.press('ArrowLeft')); await unchanged(() => page.keyboard.press('Shift+ArrowRight'));
+      await reveal(locator);await locator.focus(); await unchanged(() => page.keyboard.press('ArrowLeft')); await unchanged(() => page.keyboard.press('Shift+ArrowRight'));
     }
     await page.locator('.point-style-controls summary').click();
     const text = page.locator('.point-style-controls input[type="text"]').last();
@@ -187,7 +190,7 @@ test('E2.9c.2: keyboard pan, accepted geometry та lifecycle', { timeout: 18000
   await t.test('E2.9c.2: accepted screenshots in both themes, narrow/resize/remount, focus and listener cleanup', async t => {
     const page = await open(t);
     for (const theme of ['light', 'dark']) {
-      await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+      await chooseTheme(page,theme);
       for (const kind of ['point', 'curve']) {
         await page.evaluate(kind => window.__plot.store.replaceDocument({ ...window.__plot.store.getSnapshot().document, viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 }, items: (window.__plot.store.getSnapshot().document).items.map((item, index) => index===0 ? {...item, source: kind === 'point' ? '(2,4)' : 'x', pointLabel: { text: 'Keyboard P', visible: true }, curveLabel: { text: 'Keyboard C', visible: true }} : item) }), kind);
         for (const [layout, width, height] of [['desktop', 1366, 768], ['narrow', 390, 844], ['return', 1366, 768]]) {

@@ -431,3 +431,22 @@ Common minimal trace peak **69/24/24 rows**, serialized scalar metadata **26 914
 Raw/manifests/two frozen trees/summary/PNG та preparation failures — `~/.local/state/courses-tools-preview-g1-light/`, основна серія `measured/`. Старі user JSON і G1/G2 архіви незмінні поза Git. Власні servers/browser/build resources закриваються через guaranteed cleanup; після фінального cleanup live processes/temporary builds перевіряються окремо.
 
 Фінальна звірка: обидва 118-file frozen manifests valid; runtime source drift 0 (лише названий offline summary update). 85 production/config/package files byte-identical reviewed базі, 729 локальних Markdown targets/anchors без помилок, syntax pilot .mjs/.js та diff whitespace пройшли. Власних live task processes/temporary physical builds немає; тимчасові логи після збереження прибрано. User JSON у repo та позарепозиторна копія мають незмінний SHA-256 `840d14767b365cbd18f48772a9592bbd3cd4cdc6e09212a80b2921157c5134ae`; до Git не додані.
+
+## C1: 200% reserve під контрольованою затримкою — no-go
+
+[Контракт перед реалізацією](METHOD.md#c1-bounded-reserve-із-контрольованою-доставкою-перед-реалізацією). Це нова скінченна перевірка необхідної умови безшовності, без повтору старих benchmark G1/G2/H/C/PC. Кандидат оптимістично має повний запас до початку руху: загальний span кожної осі ×2 і extent ×2, ті самі px/world, площа ×4. Один production scheduler/module Worker на arm, чинні sampling/transport budgets, result delivery +200 мс. Поточний B відтворено його алгоритмом exact-origin→clip; кандидат — таким самим replay зі справжньою розширеною Worker geometry. Це ізольований visual replay, а не інтеграція нового accepted consumer у App чи performance qualification.
+
+У двох arms однакові шість viewport-кроків, по PNG після rAF; незалежний X-union і raster red-column oracle збігаються в усіх **12 збережених кадрах**. Вони не оголошуються записом кожного проміжного кадру браузера. Одного painted контрприкладу достатньо для no-go:
+
+| Крок | B, red columns /800 | Reserve 200%, /800 |
+| --- | --- | --- |
+| Початковий вид | 800 | 800 |
+| Pan +0.4 world units | 640 | 800 |
+| Pan +0.8 | 480 | 800 |
+| Pan +1.2 | 320 | 720 |
+| Різкий pan +2.8 (1.4 початкового span) | 0 | **80** |
+| Різкий zoom-out ×4, X=[−4,4] | 200 | **400** |
+
+Пряма y=0 визначена на всьому видимому X: порожні колонки не є domain/offscreen gaps. Початковий B/резерв: **129/257 evaluations, 33/65 vertices**; geometry accounting нижче 2 000 000 на origin, без збільшення budgets. Elapsed із цього інструментованого replay не використовується як latency-порівняння. Зміна source на y=0.5 під час pending негайно очищує geometry; старий completion її не повертає, exact final має тільки y=0.5 в обох arms. Renderer screenshots переглянуто; raw/result/PNG — `~/.local/state/courses-tools-c1-coverage/`, поза Git. Відтворення: Node24 `node --test tools/neural-network-lab/experiments/preview-completed/c1-coverage/check.mjs`, потім `python3 tools/neural-network-lab/experiments/preview-completed/c1-coverage/raster.py` (Pillow).
+
+**Кандидат не пройшов необхідну умову; production B і затемнення/повідомлення stale залишені.** Поточний goal дозволяє цей fallback. Безшовність не заявлена, accepted/Fit/history/export не розширені новою authority. Наступне рішення щодо іншої стратегії preview потребує окремого review; історичні no-go та глобальний PERF/O-04 відкриті.

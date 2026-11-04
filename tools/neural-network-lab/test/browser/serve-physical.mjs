@@ -15,10 +15,10 @@ export async function servePhysical({ host = '127.0.0.1', port = 4173, scene = f
   artifacts = process.env.NNLAB_PHYSICAL_ARTIFACTS || join(process.env.XDG_DATA_HOME || join(homedir(), '.local/share'), 'courses-tools/nnlab-e29i-sessions') } = {}) {
   const temporary = await mkdtemp(join(tmpdir(), 'nnlab-physical-'));
   const token = randomBytes(24).toString('hex');
-  const demonstration=scene?await readFile(new URL('../fixtures/persistence/c1-demonstration.nnlab.json',import.meta.url)):undefined;
-  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
   let server;
   try {
+    const demonstration=scene?await readFile(new URL('../fixtures/persistence/c1-demonstration.nnlab.json',import.meta.url)):undefined;
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
     await mkdir(artifacts, { recursive: true });
     await build({ ...config, configFile: false, root: resolve(import.meta.dirname, 'physical-fixture'), logLevel: 'warn',
       plugins: [...config.plugins, ...vitePlugins, { name: 'physical-session', transformIndexHtml: () => [
@@ -54,16 +54,33 @@ export async function servePhysical({ host = '127.0.0.1', port = 4173, scene = f
       async close() { try {server.closeAllConnections(); await new Promise(resolve => server.close(resolve));}
         finally {await rm(temporary, { recursive: true, force: true });} } };
   } catch (error) {
-    server?.close(); await rm(temporary, { recursive: true, force: true }); throw error;
+    if(server){server.closeAllConnections();await new Promise(resolve=>server.close(()=>resolve()));}
+    await rm(temporary, { recursive: true, force: true }); throw error;
   }
 }
+/** Interface enumeration is advisory: a listening server still has a local URL. */
+export function physicalAddresses(host, port, interfaces = networkInterfaces) {
+  let warning='',addresses=[];
+  if(host==='0.0.0.0'||host==='::') {
+    try { addresses=Object.values(interfaces()).flat().filter(i=>i?.family==='IPv4'&&!i.internal).map(i=>i.address); }
+    catch { warning='Перелік мережевих інтерфейсів недоступний. LAN-адресу знайдіть у налаштуваннях мережі ОС або командою hostname -I; відкрийте http://<LAN-IP>:'+port+'.'; }
+    addresses=[host==='::'?'[::1]':'127.0.0.1',...addresses];
+  } else addresses=[host.includes(':')?`[${host}]`:host];
+  return {urls:[...new Set(addresses)].map(address=>`http://${address}:${port}`),warning};
+}
+export async function startPhysical(options={}, {interfaces=networkInterfaces,log=console.log}={}) {
+  const host=options.host??'127.0.0.1';
+  const harness=await servePhysical({...options,host});
+  try {
+    const {urls,warning}=physicalAddresses(host,harness.server.address().port,interfaces);
+    log(JSON.stringify({origin:harness.origin,head:harness.head,artifacts:harness.artifacts,urls}));
+    log(`Harness готовий: ${urls.join(' · ')}\nЗупинка: Ctrl+C. Записи: ${harness.artifacts}`);
+    if(warning)log(warning);
+    return harness;
+  }catch(error){await harness.close();throw error;}
+}
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const harness = await servePhysical({ host: process.env.NNLAB_PHYSICAL_HOST || '127.0.0.1',
+  const harness = await startPhysical({ host: process.env.NNLAB_PHYSICAL_HOST || '127.0.0.1',
     port: Number(process.env.NNLAB_PHYSICAL_PORT || 4173),scene:process.env.NNLAB_PHYSICAL_SCENE==='c1' });
-  const port=harness.server.address().port,host=process.env.NNLAB_PHYSICAL_HOST||'127.0.0.1';
-  const hosts=host==='0.0.0.0'?['localhost',...Object.values(networkInterfaces()).flat().filter(i=>i?.family==='IPv4'&&!i.internal).map(i=>i.address)]:[host];
-  const urls=[...new Set(hosts)].map(host=>`http://${host}:${port}`);
-  console.log(JSON.stringify({ origin: harness.origin, head: harness.head, artifacts: harness.artifacts, urls }));
-  console.log(`Harness готовий: ${urls.join(' · ')}\nЗупинка: Ctrl+C. Записи: ${harness.artifacts}`);
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { await harness.close(); process.exit(0); });
 }

@@ -6,7 +6,7 @@ import type { ResourceAsset } from '../resources/store.ts';
 export const FILE_FORMAT='courses-tools/neural-network-lab';
 export const SCHEMA_VERSION=1;
 export const MATH_SEMANTICS_VERSION=1;
-export const CAPABILITIES=Object.freeze(['calculator.items.v1','network.feedforward.v1','initialization.v1','resources.png.v1']);
+export const CAPABILITIES=Object.freeze(['calculator.items.v1','network.feedforward.v1','initialization.v1','resources.png.v1','network.parameter-slice.v1']);
 export const FILE_LIMITS=Object.freeze({maxFileBytes:32*1024*1024,maxResourceBytes:8*1024*1024,maxTotalResourceBytes:20*1024*1024,maxPixels:16_000_000,maxResources:128,maxNodes:400_000,maxDepth:96});
 export interface ResourceRecord {readonly id:string;readonly mediaType:'image/png';readonly byteLength:number;readonly sha256:string;readonly encoding:'base64';readonly data:string}
 export interface PortableWork {

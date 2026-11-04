@@ -89,16 +89,16 @@ export async function pointLabelGeometry(page, text) {
   assert.equal(await label.textContent(), text);
   const result = await label.evaluate(el => {
     const rect = el.getBoundingClientRect(), surface = el.closest('.plot-surface').getBoundingClientRect();
-    const marker = window.__plot.stats().points[0], style = getComputedStyle(el);
+    const renderer=window.__plot.stats(),marker = renderer.points[0], style = getComputedStyle(el);
     return { x: rect.x - surface.x, y: rect.y - surface.y, w: rect.width, h: rect.height,
-      sw: surface.width, sh: surface.height, marker, children: el.childElementCount,
+      sw: surface.width, sh: surface.height, rw:renderer.width,rh:renderer.height, marker, children: el.childElementCount,
       color: style.color, background: style.backgroundColor, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight };
   });
-  const { x, y, w, h, sw, sh, marker } = result, [sx, sy] = marker.screen, gap = marker.size + 8;
+  const { x, y, w, h, sw, sh, rw,rh, marker } = result, [sx, sy] = marker.screen, gap = marker.size + 8;
   assert.equal(result.children, 0, 'literal text node, no HTML elements');
   assert.ok(x >= 0 && y >= 0 && x + w <= sw + 1 && y + h <= sh + 1, JSON.stringify(result));
-  assert.ok(Math.abs((sx > sw / 2 ? sx - x - w : x - sx) - gap) < 1, JSON.stringify(result));
-  assert.ok(Math.abs((sy > sh / 2 ? sy - y - h : y - sy) - gap) < 1, JSON.stringify(result));
+  assert.ok(Math.abs((sx > rw / 2 ? sx - x - w : x - sx) - gap) < 1, JSON.stringify(result));
+  assert.ok(Math.abs((sy > rh / 2 ? sy - y - h : y - sy) - gap) < 1, JSON.stringify(result));
   assert.ok(result.scrollHeight <= result.clientHeight + 1, 'all label lines fit');
   const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(n => Number(n) / 255)
     .map(n => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4)

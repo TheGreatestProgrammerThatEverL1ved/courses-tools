@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import { reveal, preset } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -11,7 +12,7 @@ async function current(page){await page.waitForFunction(()=>{const s=window.__pl
 const picker=page=>page.getByLabel('Файл .nnlab.json',{exact:true});
 const title=page=>page.getByLabel('Назва роботи',{exact:true});
 async function importFile(page,buffer,name='сцена.nnlab.json'){await picker(page).setInputFiles({name,mimeType:'application/json',buffer});}
-async function download(page,button){const event=page.waitForEvent('download');await button.click();const file=await event;return {file,bytes:await readFile(await file.path())};}
+async function download(page,button){await reveal(button);const event=page.waitForEvent('download');await button.click();const file=await event;return {file,bytes:await readFile(await file.path())};}
 const png=await readFile(new URL('../fixtures/persistence/owned-pixels.png',import.meta.url));
 const record={id:'owned-pixels',mediaType:'image/png',encoding:'base64',byteLength:png.length,sha256:createHash('sha256').update(png).digest('hex'),data:png.toString('base64')};
 
@@ -19,16 +20,16 @@ test('package/P3: browser file roundtrip, isolated validation, atomic import and
  const h=await createPlotHarness(t,'package-p3',[],'persistence-fixture');
  await t.test('mixed scene → real download → clean context import → independent values/styles/IDs → edit → second roundtrip',async t=>{
   const page=await h.open(t);await page.evaluate(()=>window.__files.mixed());await current(page);const before=await snap(page);
-  const first=await download(page,page.getByRole('button',{name:'Експортувати демонстрацію',exact:true}));assert.equal(first.file.suggestedFilename(),'Урок P3.nnlab.json');const exported=JSON.parse(first.bytes.toString());assert.equal(exported.schemaVersion,1);assert.equal(exported.document.items.find(i=>i.source==='1+').source,'1+');assert.ok(exported.bindingStates.some(b=>b.status==='missing-source'));
+  const first=await download(page,page.getByRole('button',{name:'Експортувати демонстрацію',exact:true,includeHidden:true}));assert.equal(first.file.suggestedFilename(),'Урок P3.nnlab.json');const exported=JSON.parse(first.bytes.toString());assert.equal(exported.schemaVersion,1);assert.equal(exported.document.items.find(i=>i.source==='1+').source,'1+');assert.ok(exported.bindingStates.some(b=>b.status==='missing-source'));
   const clean=await h.open(t);await importFile(clean,first.bytes);await current(clean);const imported=await snap(clean);
   assert.deepEqual(imported.document,before.document);assert.deepEqual(imported.workspace,before.workspace);assert.deepEqual(imported.session,before.session);assert.equal(imported.work.title,'Урок P3');assert.equal(imported.versions.documentEpoch,1);assert.equal(imported.history.undoDepth,0);assert.equal(imported.history.redoDepth,0);
   const p=await publication(clean),n=imported.document.network,id=n.layers.at(-1).neurons[0].id;assert.ok(Math.abs(p.network.forward.neurons[id].a.value-.9866142981514305)<1e-8);
   const stats=await clean.evaluate(()=>window.__plot.stats());assert.ok(stats.points.some(p=>p.coordinates[0]===2&&p.coordinates[1]===4));assert.ok(stats.points.some(p=>Math.abs(p.coordinates[1]-.9866142981514305)<1e-8));assert.ok(stats.curves.some(c=>c.width===4&&c.visible==='hidden'));assert.equal(await clean.locator('.calculator-item img').count(),0);
   await reveal(clean.getByLabel('Точне значення x1',{exact:true}).first());await clean.getByLabel('Точне значення x1',{exact:true}).first().fill('4');await clean.getByLabel('Точне значення x1',{exact:true}).first().press('Enter');await current(clean);assert.ok(Math.abs((await publication(clean)).network.forward.neurons[id].a.value-.006692545022057739)<1e-8);
   const field=clean.locator('.calculator-item').filter({has:clean.locator('math-field')}).locator('math-field').first();await field.evaluate(f=>{f.setValue('a=3');f.dispatchEvent(new InputEvent('input',{bubbles:true}));});await current(clean);
-  await title(clean).fill('Продовження P3');await title(clean).press('Enter');const second=await download(clean,clean.getByRole('button',{name:'Експортувати демонстрацію',exact:true}));
+  await reveal(title(clean));await title(clean).fill('Продовження P3');await title(clean).press('Enter');const second=await download(clean,clean.getByRole('button',{name:'Експортувати демонстрацію',exact:true,includeHidden:true}));
   const again=await h.open(t);await importFile(again,second.bytes);await current(again);assert.deepEqual((await snap(again)).document,(await snap(clean)).document);assert.equal((await snap(again)).work.title,'Продовження P3');assert.ok((await again.evaluate(()=>window.__plot.stats())).points.some(p=>p.coordinates[0]===3&&p.coordinates[1]===9));
-  await again.screenshot({path:join(h.artifacts,'portable-light.png'),fullPage:true});await again.locator('.theme-control select').selectOption('dark');await again.setViewportSize({width:390,height:844});await current(again);assert.equal(await again.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await again.screenshot({path:join(h.artifacts,'portable-dark-narrow.png'),fullPage:true});
+  await again.screenshot({path:join(h.artifacts,'portable-light.png'),fullPage:true});await chooseTheme(again,'dark');await again.setViewportSize({width:390,height:844});await current(again);assert.equal(await again.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await again.screenshot({path:join(h.artifacts,'portable-dark-narrow.png'),fullPage:true});
  });
  await t.test('dirty-dialog export/cancel/replacement; picker cancel and malformed/unknown files preserve all live state',async t=>{
   const page=await h.open(t);await page.evaluate(()=>window.__files.mixed());await current(page);const json=await page.evaluate(()=>window.__files.file()),before=await snap(page);
@@ -43,7 +44,7 @@ test('package/P3: browser file roundtrip, isolated validation, atomic import and
  await t.test('PNG real Worker decode/hash/corruption guards, portable bytes, and URL cleanup after epoch',async t=>{
   const page=await h.open(t);await page.evaluate(()=>window.__files.mixed());await current(page);
   const decoded=await page.evaluate(record=>window.__files.resource(record),record);assert.deepEqual(decoded,{width:2,height:2,bytes:png.length});await current(page);
-  const saved=await download(page,page.getByRole('button',{name:'Експортувати демонстрацію',exact:true}));const data=JSON.parse(saved.bytes);assert.equal(data.resources[0].sha256,record.sha256);assert.deepEqual(Buffer.from(data.resources[0].data,'base64'),png);
+  const saved=await download(page,page.getByRole('button',{name:'Експортувати демонстрацію',exact:true,includeHidden:true}));const data=JSON.parse(saved.bytes);assert.equal(data.resources[0].sha256,record.sha256);assert.deepEqual(Buffer.from(data.resources[0].data,'base64'),png);
   const before=await snap(page),bad=structuredClone(data);bad.resources[0].sha256='0'.repeat(64);await importFile(page,Buffer.from(JSON.stringify(bad)));await page.getByRole('alert').filter({hasText:'SHA-256'}).waitFor();assert.deepEqual(await snap(page),before);
   const corrupt=structuredClone(data);const bytes=Buffer.from(png);bytes.fill(0,33);corrupt.resources[0].data=bytes.toString('base64');corrupt.resources[0].sha256=createHash('sha256').update(bytes).digest('hex');await importFile(page,Buffer.from(JSON.stringify(corrupt)));await page.getByRole('alert').filter({hasText:'декодувати'}).waitFor();assert.deepEqual(await snap(page),before);
   const fresh=await h.open(t);await importFile(fresh,saved.bytes);await current(fresh);assert.equal((await snap(fresh)).resources[0].sha256,record.sha256);const leases=await fresh.evaluate(()=>window.__files.leases());assert.equal(leases.count,1);assert.equal(leases.after,0);assert.equal(await fresh.evaluate(async url=>{try{await fetch(url);return true;}catch{return false;}},leases.url),false);
@@ -56,7 +57,7 @@ test('package/P3: browser file roundtrip, isolated validation, atomic import and
   await page.getByText('Випадкові параметри',{exact:true}).click();await page.getByLabel('Розподіл weights',{exact:true}).selectOption('normal');
   for(const [label,value] of [['scale weights','0'],['offset weights','-2'],['scale biases','0'],['offset biases','4']])await page.getByLabel(label,{exact:true}).fill(value);
   await page.getByRole('button',{name:'Рандомізувати параметри',exact:true}).click();await current(page);const before=await snap(page);assert.equal(before.document.initialization.weights.distribution,'normal');assert.ok(before.document.network.layers.every(l=>l.neurons.every(n=>n.bias.value===4&&n.weights.every(w=>w.value===-2))));
-  const file=await download(page,page.getByRole('button',{name:'Експортувати демонстрацію',exact:true}));const fresh=await h.open(t);await importFile(fresh,file.bytes);await current(fresh);assert.deepEqual((await snap(fresh)).document.network,before.document.network);assert.deepEqual((await snap(fresh)).document.initialization,before.document.initialization);
+  const file=await download(page,page.getByRole('button',{name:'Експортувати демонстрацію',exact:true,includeHidden:true}));const fresh=await h.open(t);await importFile(fresh,file.bytes);await current(fresh);assert.deepEqual((await snap(fresh)).document.network,before.document.network);assert.deepEqual((await snap(fresh)).document.initialization,before.document.initialization);
  });
  await t.test('real delayed validation: edits remain live, cancel/stale result and replace interrupt active gesture',async t=>{
   const page=await h.open(t);await page.evaluate(()=>window.__files.mixed());await current(page);const text=await page.evaluate(()=>window.__files.file());
@@ -76,7 +77,7 @@ test('package/P3: browser file roundtrip, isolated validation, atomic import and
 
  await t.test('production bundle exports/imports one editable network file with real module Worker',async t=>{
   const page=await h.open(t,h.productOrigin);await preset(page,'Контрольний приклад');await page.waitForFunction(()=>document.querySelector('[data-network-outputs]')?.textContent.includes('0.006692545'));
-  const saved=await download(page,page.getByRole('button',{name:'Експортувати демонстрацію',exact:true}));const raw=JSON.parse(saved.bytes);assert.equal(raw.document.network.layers[0].neurons[0].bias.value,-5);
+  const saved=await download(page,page.getByRole('button',{name:'Експортувати демонстрацію',exact:true,includeHidden:true}));const raw=JSON.parse(saved.bytes);assert.equal(raw.document.network.layers[0].neurons[0].bias.value,-5);
   const fresh=await h.open(t,h.productOrigin);await importFile(fresh,saved.bytes);await fresh.waitForFunction(()=>document.querySelector('[data-network-outputs]')?.textContent.includes('0.006692545'));await reveal(fresh.getByLabel('Точне значення x1',{exact:true}).first());await fresh.getByLabel('Точне значення x1',{exact:true}).first().fill('2');await fresh.getByLabel('Точне значення x1',{exact:true}).first().press('Enter');await fresh.waitForFunction(()=>document.querySelector('[data-network-outputs]')?.textContent.includes('0.986614298'));
   assert.ok(await fresh.evaluate(()=>window.__workerTraffic.some(w=>w.requests.some(r=>r.type==='import')&&w.responses.some(r=>r.type==='prepared'))));
  });

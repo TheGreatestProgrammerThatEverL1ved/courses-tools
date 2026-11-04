@@ -18,6 +18,7 @@ import { isViewport } from './sampling/contract.ts';
 import type { NumericPoint } from '../math/contract.ts';
 import { createCurveFitCommand } from './curve-fit-command.ts';
 import type { CurveFitSessionOptions } from './curve-fit-command.ts';
+import { transformViewport } from './viewport-transform.ts';
 import { fitPointViewport, zoomViewport } from './viewport.ts';
 import type { ZoomDirection } from './viewport.ts';
 import { createViewportLock } from './viewport-lock.ts';
@@ -154,6 +155,10 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   return {
     viewportLock,viewportGestures,
     zoom(direction:ZoomDirection,extent:Readonly<{width:number;height:number}>){if(disposed||viewportLock.getSnapshot()||store.getSnapshot().history.transactionActive)return false;return store.dispatch({type:'set-viewport',viewport:zoomViewport(store.getSnapshot().document.viewport,direction,extent)});},
+    zoomAxis(axis:'x'|'y',direction:ZoomDirection,extent:Readonly<{width:number;height:number}>){
+      if(disposed||viewportLock.getSnapshot()||store.getSnapshot().history.transactionActive)return false;
+      return store.dispatch({type:'set-viewport',viewport:transformViewport(store.getSnapshot().document.viewport,{u:.5,v:.5},{u:.5,v:.5},direction==='in'?.5:2,extent,axis)});
+    },
     home(){if(disposed||viewportLock.getSnapshot()||store.getSnapshot().history.transactionActive)return false;return store.dispatch({type:'set-viewport',viewport:defaultViewport});},
     canFitCurve:curveFit.canFit,fitCurve:curveFit.execute,getCurveFitSnapshot:curveFit.getSnapshot,subscribeCurveFit:curveFit.subscribe,cancelCurveFit:curveFit.cancel,
     canFitPoint:(extent:Readonly<{width:number;height:number}>)=>{const g=currentGeometry(extent);return !!g&&'kind' in g.value;},

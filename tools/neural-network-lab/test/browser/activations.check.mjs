@@ -1,3 +1,4 @@
+import { chooseTheme } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -112,7 +113,7 @@ test('E2.6: штатна довідка, MathLive source та справжній
     await cdp.detach();
     for (const width of [1366, 390, 320]) for (const theme of ['light', 'dark']) {
       await page.setViewportSize({ width, height: 900 });
-      await page.getByRole('combobox', { name: 'Тема', exact: true }).selectOption(theme);
+      await chooseTheme(page,theme);
       await summary.focus(); await page.keyboard.press('Space'); await page.keyboard.press('Space');
       assert.equal(await help.evaluate(el => el.open), true);
       const focus = await summary.evaluate(el => ({ visible: el.matches(':focus-visible'), outline: getComputedStyle(el).outlineWidth }));

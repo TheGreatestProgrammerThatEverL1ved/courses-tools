@@ -60,7 +60,7 @@ export function clientToViewportAnchor(client: Readonly<{ x: number; y: number }
  * All four bounds are checked before returning; RangeError is atomic failure.
  * Error envelope and exact-real interpretation: VIEWPORT_NAVIGATION_CONTRACT. */
 export function transformViewport(viewport: Viewport, initial: ViewportAnchor, current: ViewportAnchor,
-  scale: number, extent: RendererExtent): Viewport {
+  scale: number, extent: RendererExtent, selectedAxis?: 'x' | 'y'): Viewport {
   if (!viewport || !validExtent(extent) || !isViewport({ ...viewport, ...extent })
     || !validAnchor(initial) || !validAnchor(current) || !(scale > 0) || !Number.isFinite(scale)) throw invalid();
   if (scale === 1 && initial.u === current.u && initial.v === current.v) return viewport;
@@ -82,9 +82,19 @@ export function transformViewport(viewport: Viewport, initial: ViewportAnchor, c
     if (compare(scaleError, tolerance) > 0 || compare(anchorError, tolerance) > 0) throw invalid();
     return [low, high];
   }
-  const [xMin, xMax] = axis(viewport.xMin, viewport.xMax, initial.u, current.u);
-  const [yMin, yMax] = axis(viewport.yMin, viewport.yMax, initial.v, current.v);
+  const [xMin, xMax] = selectedAxis === 'y' ? [viewport.xMin, viewport.xMax] : axis(viewport.xMin, viewport.xMax, initial.u, current.u);
+  const [yMin, yMax] = selectedAxis === 'x' ? [viewport.yMin, viewport.yMax] : axis(viewport.yMin, viewport.yMax, initial.v, current.v);
   const candidate = { xMin, xMax, yMin, yMax };
   if (!isViewport({ ...candidate, ...extent })) throw invalid();
   return candidate;
+}
+
+/** Visible axes only; distances use CSS pixels, including fractional layout. */
+export function wheelAxis(viewport: Viewport, client: Readonly<{x:number;y:number}>, rect: ClientRect): 'x'|'y'|undefined {
+  if (![client.x,client.y,rect.left,rect.top,rect.width,rect.height].every(Number.isFinite)
+    || rect.width<=0 || rect.height<=0 || client.x<rect.left || client.x>rect.left+rect.width || client.y<rect.top || client.y>rect.top+rect.height) return;
+  const dx=viewport.yMin<=0&&viewport.yMax>=0 ? Math.abs(client.y-rect.top-viewport.yMax/(viewport.yMax-viewport.yMin)*rect.height) : Infinity;
+  const dy=viewport.xMin<=0&&viewport.xMax>=0 ? Math.abs(client.x-rect.left+viewport.xMin/(viewport.xMax-viewport.xMin)*rect.width) : Infinity;
+  if (Math.min(dx,dy)>12) return;
+  return dx<=dy?'x':'y';
 }

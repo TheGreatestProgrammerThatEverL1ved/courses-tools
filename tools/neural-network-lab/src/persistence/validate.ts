@@ -4,7 +4,7 @@ import { copyWorkspaceLayout } from '../state/workspace.ts';
 import type { WorkspaceLayout } from '../state/workspace.ts';
 import type { EditorSession } from '../state/store.ts';
 import type { NetworkBinding } from '../network/bindings.ts';
-import { bindingExists, bindingSource } from '../network/bindings.ts';
+import { bindingExists, bindingSource, isNetworkBinding } from '../network/bindings.ts';
 import { parameters } from '../network/model.ts';
 import { copyWork, copySelection } from './work.ts';
 import type { WorkMetadata } from './work.ts';
@@ -36,7 +36,7 @@ export function validateStructure(input:unknown):PortableWork {
    exact(item.curveStyle,['color','width','opacity','line']);exact(item.pointStyle,['color','size','opacity','marker']);
    exact(item.curveLabel,['text','visible']);exact(item.pointLabel,['text','visible']);
    if(item.slider!==undefined)exact(item.slider,['min','max','step']);
-   if(item.binding!==undefined){exact(item.binding,['networkId','neuronId','quantity']);need('network.feedforward.v1');if(item.source!==bindingSource(item.binding as unknown as NetworkBinding))throw Error('Source linked-рядка не відповідає binding.');}
+   if(item.binding!==undefined){if(!isNetworkBinding(item.binding))throw Error('Некоректна прив’язка мережі.');need('network.feedforward.v1');if(item.binding.parameterId)need('network.parameter-slice.v1');if(item.source!==bindingSource(item.binding as unknown as NetworkBinding))throw Error('Source linked-рядка не відповідає binding.');}
   }else if(item.kind==='folder')exact(item,['id','kind','parentId','text','collapsed']);
   else if(item.kind==='note')exact(item,['id','kind','parentId','text']);
   else throw Error('Непідтримуваний тип item.');

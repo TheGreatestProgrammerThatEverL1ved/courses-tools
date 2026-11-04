@@ -1,4 +1,5 @@
 import { createUuid } from '../ids.ts';
+import { isNetworkBinding, copyBinding } from '../network/bindings.ts';
 import type { NetworkBinding } from '../network/bindings.ts';
 import { copyCurveStyle, copyPointStyle, defaultCurveStyle, defaultPointStyle } from '../plot/styles.ts';
 import type { CurveStyle, PointStyle } from '../plot/styles.ts';
@@ -44,8 +45,8 @@ export function copyItems(input: readonly CalculatorItem[]): readonly Calculator
     if(item.kind==='math') {
       rows++;if(typeof item.source!=='string'||typeof item.visible!=='boolean')throw Error('Некоректний mathematical item.');
       length+=item.source.length;
-      if(item.binding&&(!['z','a'].includes(item.binding.quantity)||![item.binding.networkId,item.binding.neuronId].every(id=>typeof id==='string'&&id.length>0&&id.length<=128)))throw Error('Некоректна прив’язка мережі.');
-      return Object.freeze({...base,...(item.binding?{binding:Object.freeze({...item.binding})}:{}),kind:'math' as const,source:item.source,visible:item.visible,
+      if(item.binding&&!isNetworkBinding(item.binding))throw Error('Некоректна прив’язка мережі.');
+      return Object.freeze({...base,...(item.binding?{binding:copyBinding(item.binding)}:{}),kind:'math' as const,source:item.source,visible:item.visible,
         curveStyle:copyCurveStyle(item.curveStyle),pointStyle:copyPointStyle(item.pointStyle),
         curveLabel:copyCurveLabel(item.curveLabel),pointLabel:copyPointLabel(item.pointLabel),...(item.slider?{slider:copySlider(item.slider)}:{})});
     }

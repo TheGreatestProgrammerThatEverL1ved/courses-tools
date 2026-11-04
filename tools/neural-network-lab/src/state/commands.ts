@@ -4,7 +4,8 @@ import type { RandomSettings } from '../network/initialization.ts';
 import { copyNetwork, resizeNetwork, setNetworkValue, setNetworkSlider } from '../network/model.ts';
 import type { Network } from '../network/model.ts';
 import type { ActivationName } from '../math/activations.ts';
-import { bindingFormula } from '../network/bindings.ts';
+import type { NetworkBinding } from '../network/bindings.ts';
+import { bindingFormula, bindingSource } from '../network/bindings.ts';
 import { createMathItem } from './items.ts';
 import { scalarLiteral, scalarSource } from '../calculator/scalar-literal.ts';
 import { requireItem, requireMathItem, mathItems } from './items.ts';
@@ -24,6 +25,7 @@ export type DocumentCommand =
   | { readonly type: 'network-slider'; readonly id:string; readonly settings:SliderSettings }
   | { readonly type: 'network-activation'; readonly layerId:string; readonly activation:ActivationName }
   | { readonly type: 'network-sweep'; readonly id:string }
+  | { readonly type: 'set-binding'; readonly id:string; readonly binding:NetworkBinding }
   | { readonly type: 'copy-linked'; readonly id:string }
   | { readonly type: 'batch'; readonly commands:readonly DocumentCommand[] }
   | { readonly type: 'add'; readonly entity: NumericEntity }
@@ -66,6 +68,7 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
     case 'network-slider':network=setNetworkSlider(requireNetwork(),command.id,command.settings);break;
     case 'network-activation': {const n=requireNetwork();if(!n.layers.some(l=>l.id===command.layerId))throw Error('Шар відсутній.');network=copyNetwork({...n,layers:n.layers.map(l=>l.id===command.layerId?{...l,activation:command.activation}:l)});break;}
     case 'network-sweep':network=copyNetwork({...requireNetwork(),sweepInputId:command.id});break;
+    case 'set-binding': {const item=requireMathItem(document,command.id);if(!item.binding)throw Error('Потрібний linked-рядок.');patchMath(command.id,{binding:command.binding,source:bindingSource(command.binding)});break;}
     case 'copy-linked': {const item=requireMathItem(document,command.id);if(!item.binding)throw Error('Потрібний linked-рядок.');const source='y='+bindingFormula(requireNetwork(),item.binding,true);items=[...items,createMathItem(source)];break;}
     case 'batch':return command.commands.reduce((doc,next)=>applyCommand(doc,next),document);
     case 'add':

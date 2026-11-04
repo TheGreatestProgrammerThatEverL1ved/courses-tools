@@ -134,6 +134,7 @@ test('comprehensive session: setup switch, >1200 inputs, real geometry, failed-s
     await page.locator('#preparation > summary').click();
     await page.locator('#observations > summary').click();
     await page.locator('.plot-board').scrollIntoViewIfNeeded();
+    await page.locator('.plot-board').evaluate(el=>el.scrollIntoView({block:'start'}));
     const bar = await page.locator('#recorder-bar').boundingBox(); assert.equal(bar.y, 0);
     await page.screenshot({ path: '/tmp/nnlab-manual-narrow.png', fullPage: false });
     assert.deepEqual(errors, []);
@@ -194,7 +195,7 @@ test('C1 prepared scene on real insecure LAN: recorder, canonical file/epoch/his
   await page.locator('#start').click();await recording(page);assert.deepEqual(await page.evaluate(()=>window.__plot.store.getSnapshot().document),prepared);
   const input=page.getByLabel('Точне значення x1',{exact:true}).first();await reveal(input);await input.fill('4');await input.press('Enter');await page.waitForFunction(()=>document.querySelector('[data-output-id="c1-y1"]')?.textContent==='y1 = 12');
   const diagram=await page.locator('.network-svg-scroll').boundingBox();await page.mouse.move(diagram.x+diagram.width/2,diagram.y+diagram.height/2);await page.mouse.wheel(0,-600);await page.waitForFunction(()=>Number(document.querySelector('.network-svg-scroll')?.getAttribute('data-network-scale'))===2);
-  const next=page.waitForEvent('download');await page.getByRole('button',{name:'Експортувати демонстрацію',exact:true}).click();const exported=await next;const buffer=await readFile(await exported.path());
+  const next=page.waitForEvent('download');await reveal(page.getByRole('button',{name:'Експортувати демонстрацію',exact:true,includeHidden:true}));await page.getByRole('button',{name:'Експортувати демонстрацію',exact:true}).click();const exported=await next;const buffer=await readFile(await exported.path());
   await input.fill('-1');await input.press('Enter');const picker=page.getByLabel('Файл .nnlab.json',{exact:true});
   await picker.setInputFiles({name:'C1-export.nnlab.json',mimeType:'application/json',buffer});await page.getByRole('button',{name:'Скасувати',exact:true}).click();assert.equal(await input.inputValue(),'-1');
   await picker.setInputFiles({name:'C1-export.nnlab.json',mimeType:'application/json',buffer});await page.getByRole('button',{name:'Замінити',exact:true}).click();await page.waitForFunction(()=>window.__plot.store.getSnapshot().versions.documentEpoch===2);assert.equal(await input.inputValue(),'4');

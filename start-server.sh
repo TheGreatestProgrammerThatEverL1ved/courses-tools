@@ -27,4 +27,5 @@ printf 'Node.js %s\n' "$(node --version)"
 
 # Свіжа збірка всіх тулів; COURSE_TOOL і PORT читаються штатним сервером.
 npm run build
+printf 'Збірку підготовлено. Git HEAD: %s\n' "$(git rev-parse HEAD)"
 exec npm start

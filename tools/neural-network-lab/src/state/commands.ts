@@ -1,3 +1,8 @@
+import { copyNetwork, resizeNetwork, setNetworkValue, setNetworkSlider } from '../network/model.ts';
+import type { Network } from '../network/model.ts';
+import type { ActivationName } from '../math/activations.ts';
+import { bindingFormula } from '../network/bindings.ts';
+import { createMathItem } from './items.ts';
 import { scalarLiteral, scalarSource } from '../calculator/scalar-literal.ts';
 import { requireItem, requireMathItem, mathItems } from './items.ts';
 import type { CalculatorItem, MathItem, SliderSettings } from './items.ts';
@@ -9,6 +14,13 @@ import type { CurveStyle } from '../plot/styles.ts';
 import type { PointLabel } from '../plot/point-label.ts';
 
 export type DocumentCommand =
+  | { readonly type: 'set-network'; readonly network?: Network }
+  | { readonly type: 'resize-network'; readonly inputs:number; readonly hidden:readonly number[]; readonly outputs:number }
+  | { readonly type: 'network-value'; readonly id:string; readonly value:number }
+  | { readonly type: 'network-slider'; readonly id:string; readonly settings:SliderSettings }
+  | { readonly type: 'network-activation'; readonly layerId:string; readonly activation:ActivationName }
+  | { readonly type: 'network-sweep'; readonly id:string }
+  | { readonly type: 'copy-linked'; readonly id:string }
   | { readonly type: 'batch'; readonly commands:readonly DocumentCommand[] }
   | { readonly type: 'add'; readonly entity: NumericEntity }
   | { readonly type: 'delete'; readonly id: EntityId }
@@ -32,6 +44,8 @@ export type DocumentCommand =
 
 // Весь кандидат створюється/перевіряється до публікації; жодного запису в старий документ.
 export function applyCommand(document: LabDocument, command: DocumentCommand): LabDocument {
+  let network=document.network;
+  const requireNetwork=()=>{if(!network)throw Error('Мережу не створено.');return network;};
   let entities = document.entities;
   let viewport = document.viewport;
   let items=document.items;
@@ -41,6 +55,13 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
     items=items.map(i=>i.id===item.id?{...item,...patch}:i);
   }
   switch (command.type) {
+    case 'set-network':network=command.network?copyNetwork(command.network):undefined;break;
+    case 'resize-network':network=resizeNetwork(requireNetwork(),command.inputs,command.hidden,command.outputs);break;
+    case 'network-value':network=setNetworkValue(requireNetwork(),command.id,command.value);break;
+    case 'network-slider':network=setNetworkSlider(requireNetwork(),command.id,command.settings);break;
+    case 'network-activation': {const n=requireNetwork();if(!n.layers.some(l=>l.id===command.layerId))throw Error('Шар відсутній.');network=copyNetwork({...n,layers:n.layers.map(l=>l.id===command.layerId?{...l,activation:command.activation}:l)});break;}
+    case 'network-sweep':network=copyNetwork({...requireNetwork(),sweepInputId:command.id});break;
+    case 'copy-linked': {const item=requireMathItem(document,command.id);if(!item.binding)throw Error('Потрібний linked-рядок.');const source='y='+bindingFormula(requireNetwork(),item.binding,true);items=[...items,createMathItem(source)];break;}
     case 'batch':return command.commands.reduce((doc,next)=>applyCommand(doc,next),document);
     case 'add':
       entities = [...entities, command.entity];
@@ -115,6 +136,7 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
       items=command.ids.map(id=>requireItem(document,id));break;
     case 'update-item': {
       const item=requireItem(document,command.id);
+      if('source' in command.patch&&item.kind==='math'&&item.binding)throw Error('Жива формула змінюється через параметри моделі.');
       if('source' in command.patch&&item.kind!=='math'||('text' in command.patch&&item.kind==='math')||('collapsed' in command.patch&&item.kind!=='folder'))throw Error('Властивість не відповідає типу item.');
       items=items.map(i=>i.id===command.id?{...i,...command.patch} as CalculatorItem:i);break;
     }
@@ -130,5 +152,5 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
       throw new Error(`Невідома команда: ${String(unreachable)}`);
     }
   }
-  return copyDocument({ entities, viewport, items });
+  return copyDocument({ entities, viewport, items, network });
 }

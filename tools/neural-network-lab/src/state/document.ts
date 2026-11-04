@@ -1,3 +1,5 @@
+import { copyNetwork } from '../network/model.ts';
+import type { Network } from '../network/model.ts';
 import { copyItems, createMathItem, mathItems, PRIMARY_ITEM_ID } from './items.ts';
 import type { CalculatorItem } from './items.ts';
 import { defaultCurveLabel } from '../plot/curve-label.ts';
@@ -24,6 +26,7 @@ export type NumericEntity = Readonly<{
 export type Viewport = Readonly<{ xMin: number; xMax: number; yMin: number; yMax: number }>;
 export const defaultViewport: Viewport = Object.freeze({ xMin: -10, xMax: 10, yMin: -10, yMax: 10 });
 export type LabDocument = Readonly<{
+  network?: Network;
   entities: readonly NumericEntity[];
   items: readonly CalculatorItem[];
   viewport: Viewport;
@@ -35,7 +38,7 @@ export type LabDocument = Readonly<{
   curveLabel: CurveLabel;
 }>;
 
-export type LabDocumentInput = LabDocument | Omit<LabDocument,'items'> | Pick<LabDocument,'items'|'entities'|'viewport'>;
+export type LabDocumentInput = LabDocument | Omit<LabDocument,'items'> | Pick<LabDocument,'items'|'entities'|'viewport'|'network'>;
 
 export function createNumericEntity(
   data: Pick<NumericEntity, 'kind' | 'label' | 'value'>,
@@ -85,7 +88,7 @@ export function copyDocument(document: LabDocumentInput): LabDocument {
   if (![xMin, xMax, yMin, yMax].every(Number.isFinite) || xMin >= xMax || yMin >= yMax) {
     throw new Error('Область графіка потребує скінченних упорядкованих меж.');
   }
-  const result={entities:Object.freeze(entities),viewport:Object.freeze({xMin,xMax,yMin,yMax}),items};
+  const result={...('network' in document&&document.network?{network:copyNetwork(document.network)}:{}),entities:Object.freeze(entities),viewport:Object.freeze({xMin,xMax,yMin,yMax}),items};
   const first=()=>mathItems(result)[0];
   const views={expressionSource:()=>first()?.source??'',expressionVisible:()=>first()?.visible??true,
     curveStyle:()=>first()?.curveStyle??defaultCurveStyle,pointStyle:()=>first()?.pointStyle??defaultPointStyle,
@@ -114,11 +117,13 @@ export function compareDocuments(before: LabDocument, after: LabDocument) {
   };
   const viewport = (['xMin', 'xMax', 'yMin', 'yMax'] as const)
     .some(key => !Object.is(before.viewport[key], after.viewport[key]));
-  const changed = viewport || JSON.stringify(before.items)!==JSON.stringify(after.items)
+  const networkChanged=JSON.stringify(before.network)!==JSON.stringify(after.network);
+  const networkMath=(n:Network|undefined)=>n?{...n,inputs:n.inputs.map(i=>({id:i.id,value:i.id===n.sweepInputId?0:i.value})),layers:n.layers.map(l=>({...l,neurons:l.neurons.map(neuron=>({...neuron,bias:{id:neuron.bias.id,value:neuron.bias.value},weights:neuron.weights.map(w=>({id:w.id,from:w.from,value:w.value}))}))}))}:null;
+  const changed = networkChanged || viewport || JSON.stringify(before.items)!==JSON.stringify(after.items)
     || before.entities.length!==after.entities.length||after.entities.some((entity,index)=>{
       const old=before.entities[index];return old?.id!==entity.id||old.kind!==entity.kind||old.label!==entity.label||!Object.is(old.value,entity.value)||old.visible!==entity.visible;
     });
-  const projection=(d:LabDocument)=>mathItems(d).filter(i=>i.source.trim()).map(i=>[i.id,i.source]).sort((a,b)=>a[0].localeCompare(b[0]));
-  return { changed, math:JSON.stringify(projection(before))!==JSON.stringify(projection(after))||numericChanged('parameter'),input:numericChanged('input'),viewport };
+  const projection=(d:LabDocument)=>mathItems(d).filter(i=>i.source.trim()).map(i=>[i.id,i.source,i.binding] as const).sort((a,b)=>a[0].localeCompare(b[0]));
+  return { changed, math:JSON.stringify(networkMath(before.network))!==JSON.stringify(networkMath(after.network))||JSON.stringify(projection(before))!==JSON.stringify(projection(after))||numericChanged('parameter'),input:numericChanged('input')||before.network?.inputs.some(i=>i.id===before.network?.sweepInputId&&i.value!==after.network?.inputs.find(next=>next.id===i.id)?.value)===true,viewport };
 
 }

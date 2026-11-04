@@ -1,7 +1,7 @@
 import { drawableRows } from '../calculator/drawable.ts';
 import { PLOT_LIMITS } from '../plot/sampling/contract.ts';
 import {
-  COMPUTE_PROTOCOL_VERSION, freezeWire, isComputeResponse, isComputeSnapshot,
+  networkFrameMatches, COMPUTE_PROTOCOL_VERSION, freezeWire, isComputeResponse, isComputeSnapshot,
   isDocumentVersions, isWireData, sameComputation,
 } from './protocol.ts';
 import type { ComputationMetadata, ComputeRequest, ComputeSnapshot, DocumentVersions, PlotGeometry } from './protocol.ts';
@@ -18,6 +18,7 @@ export interface ComputationPublication {
   readonly sessionId: string;
   readonly result: CalculatorResult<CalculatorDocument>;
   readonly geometry?: PlotGeometry;
+  readonly network?: import('../network/compute.ts').NetworkFrame;
 }
 export type Completion = Readonly<{ status: 'current'; publication: ComputationPublication }>
   | Readonly<{ status: 'superseded' | 'cancelled' | 'restarted' | 'disposed'; metadata: ComputationMetadata }>
@@ -164,6 +165,7 @@ export function createComputationScheduler(options: SchedulerOptions = {}) {
         if (data.result.ok && (data.result.value.rows.length !== active.snapshot!.rows.length
           || data.result.value.rows.some((row, index) => row.id !== active!.snapshot!.rows[index].id
             || row.source !== active!.snapshot!.rows[index].source))) { fail('malformed-response'); return; }
+        if(!networkFrameMatches(data.network,active.snapshot!.network)){fail('malformed-response');return;}
         const plot = active.snapshot!.plot;
         const expected=plot?.automatic&&data.result.ok?drawableRows(data.result.value):plot?.curves??[];
         const overflow=!!plot?.automatic&&expected.length>PLOT_LIMITS.maxCurves;
@@ -180,7 +182,7 @@ export function createComputationScheduler(options: SchedulerOptions = {}) {
         active = undefined;
         if (done === target && !done.settled) {
           const publication = freezeWire({ metadata: done.metadata, sessionId: id, result: data.result,
-            ...(data.geometry ? { geometry: data.geometry } : {}) });
+            ...(data.geometry ? { geometry: data.geometry } : {}),...(data.network?{network:data.network}:{}) });
           previous = publication;
           target = undefined;
           settle(done, { status: 'current', publication });

@@ -1,3 +1,4 @@
+import { bindingExists, neuronLabel } from '../network/bindings.ts';
 import { useState } from 'react';
 import { createMathItem, createTextItem, requireItem } from '../state/index.ts';
 import type { DocumentStore, StoreSnapshot, CalculatorItem, MathItem } from '../state/index.ts';
@@ -61,7 +62,12 @@ export function CalculatorList({store,snapshot,calculation}:{store:DocumentStore
           <button type="button" disabled={snapshot.history.transactionActive} aria-label="Видалити item" onClick={()=>remove(item.id)}>×</button>
         </div>
         {item.kind==='math'?<>
-          <ExpressionEditor store={store} source={item.source} itemId={item.id} index={number} pasteMany={sources=>paste(item.id,sources)} addRow={()=>add('math',item.id)} />
+          {item.binding?<div className="linked-expression">
+            <p>Джерело: {bindingExists(snapshot.document.network,item.binding)?neuronLabel(snapshot.document.network!,item.binding.neuronId):'missing-source'} · {item.binding.quantity}. Жива формула змінюється через параметри моделі.</p>
+            <details><summary>Ідентифікатори джерела</summary>Мережа {item.binding.networkId}; нейрон {item.binding.neuronId}</details>
+            <output data-linked-formula={item.id}>{calculation?.phase==='waiting'?'Оновлюється — попередня формула: ':''}{calculation?.network?.formulas[item.id]??'Очікування формули…'}</output>
+            <button type="button" disabled={snapshot.history.transactionActive} onClick={()=>perform(()=>{store.dispatch({type:'copy-linked',id:item.id});})}>Створити незалежну копію</button>
+          </div>:<ExpressionEditor store={store} source={item.source} itemId={item.id} index={number} pasteMany={sources=>paste(item.id,sources)} addRow={()=>add('math',item.id)} />}
           <output className="row-result" data-result-id={item.id} aria-live="polite">{!item.source.trim()?'Порожній рядок':calculation?.phase==='waiting'?'Обчислення…':plotError?`${plotError.code}: ${plotError.message}`:result?result.result.ok?result.result.value.kind==='scalar'?`= ${result.result.value.value}`:result.result.value.kind==='point'?`(${result.result.value.coordinates.join(', ')})`:result.kind==='curve'?'Явна крива':`Функція ${result.symbol}(${result.parameters.join(', ')})`:`${result.result.diagnostic.code}: ${result.result.diagnostic.message}`:calculation?.calculation&&!calculation.calculation.ok?calculation.calculation.diagnostic.message:'Очікування обчислення…'}</output>
           {result&&!result.result.ok&&result.result.diagnostic.rowIds?.length?<p className="row-error">Залежні/конфліктні рядки: {result.result.diagnostic.rowIds.map(id=>{const position=items.findIndex(i=>i.id===id);return position<0?id:position+1;}).join(', ')}</p>:null}
           <ScalarSlider item={item as MathItem} store={store} snapshot={snapshot} result={result} />

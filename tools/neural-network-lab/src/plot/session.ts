@@ -1,3 +1,5 @@
+import { bindingExists, bindingSource } from '../network/bindings.ts';
+import type { NetworkRequest, NetworkFrame } from '../network/compute.ts';
 import { pointInViewport } from './preview.ts';
 import { projectPreview } from './preview.ts';
 import type { PlotPreview } from './preview.ts';
@@ -23,6 +25,7 @@ import { createViewportGesture } from './viewport-gesture.ts';
 
 export const EDITOR_CURVE_ID = 'editor-expression';
 export interface PlotDisplay {
+  network?: NetworkFrame;
   visible: boolean; style: CurveStyle; pointStyle: PointStyle; pointLabel: PointLabel; curveLabel: CurveLabel;
   phase: 'empty' | 'waiting' | 'ready' | 'partial' | 'domain' | 'error'; message: string;
   viewport?: PlotViewport; curve?: SampledCurve; preview?: PlotPreview; point?: NumericPoint;
@@ -47,11 +50,14 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   const presentationKey=()=>JSON.stringify([mathItems(store.getSnapshot().document).map(i=>[i.id,presentation(i)]),store.getSnapshot().session.selectedItemId]);
   let previewBase:{compatibility:string;geometry:ReadonlyMap<string,PlotPreview>}|undefined;
   let accepted:{key:string;publication:ComputationPublication}|undefined;
+  let staleNetwork:{epoch:number;frame:NetworkFrame;bases:ReadonlyMap<string,PlotPreview>}|undefined;
   const target=()=>{
-    const s=store.getSnapshot(),rows=mathItems(s.document).filter(i=>i.source.trim()).map(({id,source})=>({id,source})).sort((a,b)=>a.id.localeCompare(b.id));
+    const s=store.getSnapshot(),items=mathItems(s.document),rows=items.filter(i=>i.binding||i.source.trim()).map(({id,source,binding})=>({id,source:binding?bindingSource(binding):source})).sort((a,b)=>a.id.localeCompare(b.id));
+    const bindings=items.flatMap(i=>i.binding?[{rowId:i.id,binding:i.binding}]:[]);
+    const network:NetworkRequest|undefined=s.document.network||bindings.length?{...(s.document.network?{model:s.document.network}:{}),bindings}:undefined;
     const viewport={...s.document.viewport,width,height},selected=mathItems(s.document).find(i=>i.id===s.session.selectedItemId);
-    return {rows,source:selected?.source??'',selected,versions:s.versions,viewport,
-      key:JSON.stringify([rows,s.versions,viewport]),compatibility:JSON.stringify([rows,s.versions.documentEpoch,s.versions.mathRevision,s.versions.inputRevision,width,height])};
+    return {rows,network,hasWork:!!rows.length||!!network,source:selected?.source??'',selected,versions:s.versions,viewport,
+      key:JSON.stringify([rows,network,s.versions,viewport]),compatibility:JSON.stringify([rows,network,s.versions.documentEpoch,s.versions.mathRevision,s.versions.inputRevision,width,height])};
   };
   const curveFit=createCurveFitCommand(store,currentCurve,fitOptions?.createFitScheduler);
   const viewportGestures=createViewportGesture(store,viewportLock,curveFit.cancel);
@@ -60,7 +66,9 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     if(disposed)return;
     const current=target(),byId=new Map(next.plots?.map(p=>[p.id,p])??[]);
     const plots=mathItems(store.getSnapshot().document).flatMap(item=>{
-      const old=byId.get(item.id);return old?[{...old,...presentation(item)}]:[];
+      const old=byId.get(item.id);if(!old)return [];
+      const curve={...old,...presentation(item)},point=item.binding&&bindingExists(store.getSnapshot().document.network,item.binding)?next.network?.points[item.id]:undefined;
+      return point?[curve,{...curve,id:item.id+':current',curve:undefined,preview:undefined,point}]:[curve];
     });
     const selected=plots.find(p=>p.id===current.selected?.id),view=current.selected?presentation(current.selected):defaults;
     lastDisplay={...next,...view,curve:selected?.curve,point:selected?.point,preview:selected?.preview,plots};
@@ -85,6 +93,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       plots.push({...defaults,id:row.id,source:row.source,viewport:current.viewport,phase:partial?'partial':domain?'domain':'ready',message:'',...('kind' in value?{point:value}:{curve:value})});
     }
     previewBase={compatibility:current.compatibility,geometry:bases};accepted={key,publication};
+    staleNetwork=publication.network?{epoch:current.versions.documentEpoch,frame:publication.network,bases:new Map([...bases].filter(([id])=>current.network?.bindings.some(b=>b.rowId===id)))}:undefined;
     const selected=geometry.curves.find(r=>r.id===current.selected?.id),selectedError=selected&&!selected.result.ok?selected.result.diagnostic:undefined;
     const plotErrors=Object.fromEntries(geometry.curves.flatMap(r=>r.result.ok?[]:[[r.id,r.result.diagnostic]]));
     const failures=publication.result.value.rows.filter(r=>!r.result.ok),partial=plots.some(p=>p.phase==='partial'),domain=plots.length===1&&plots[0].phase==='domain';
@@ -93,13 +102,13 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     const failedPoint=failures.some(row=>row.id===current.selected?.id&&row.kind==='point');
     const selectedPlot=plots.find(plot=>plot.id===current.selected?.id);
     const offscreenPoint=selectedPlot?.point&&!pointInViewport(selectedPlot.point,current.viewport);
-    show({...defaults,phase:diagnostic?(diagnostic.code==='domain-error'&&!failedPoint?'domain':'error'):partial||failures.length||Object.keys(plotErrors).length?'partial':domain?'domain':'ready',viewport:current.viewport,plots,calculation:publication.result,plotErrors,
+    show({...defaults,phase:diagnostic?(diagnostic.code==='domain-error'&&!failedPoint?'domain':'error'):partial||failures.length||Object.keys(plotErrors).length?'partial':domain?'domain':'ready',viewport:current.viewport,plots,calculation:publication.result,plotErrors,network:publication.network,
       message:diagnostic?.message??(offscreenPoint?'Точка поза видимою областю. Оберіть fit точки, щоб побачити її.':partial?'Криву побудовано частково: залишилися неуточнені ділянки або вичерпано бюджет.':domain?'Вираз не визначений у цій області.':plots.length?'Графіки й точки побудовано.':'Обчислення рядків завершено; у видимій області немає побудов.')});
   }
   function submit(){
-    frame=undefined;if(disposed)return;const current=target();if(!current.rows.length||!isViewport(current.viewport))return;
+    frame=undefined;if(disposed)return;const current=target();if(!current.hasWork||!isViewport(current.viewport))return;
     const generation=acceptanceGeneration;submittedKey=current.key;
-    const ticket=scheduler.submit({rows:current.rows,plot:{curves:[],automatic:true,viewport:current.viewport}},current.versions);
+    const ticket=scheduler.submit({rows:current.rows,...(current.network?{network:current.network}:{}),plot:{curves:[],automatic:true,viewport:current.viewport}},current.versions);
     void ticket.completion.then(result=>{if(result.status==='current')accept(result.publication,current.key,generation);});
   }
   function refresh(){
@@ -107,14 +116,15 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     const current=target();
     if(wanted===current.key){if(lastDisplay&&lastPresentation!==presentationKey())show(lastDisplay);return;}
     const generation=++refreshGeneration,live=()=>!disposed&&generation===refreshGeneration;wanted=current.key;
-    if(previewBase?.compatibility!==current.compatibility||!current.rows.length||!isViewport(current.viewport))revoke();
+    if(staleNetwork&&(staleNetwork.epoch!==current.versions.documentEpoch||staleNetwork.frame.networkId!==current.network?.model?.id))staleNetwork=undefined;
+    if(previewBase?.compatibility!==current.compatibility||!current.hasWork||!isViewport(current.viewport))revoke();
     accepted=undefined;if(frame!==undefined)clock.cancel(frame);frame=undefined;
-    if(!current.rows.length){scheduler.cancel();if(live())show({...defaults,phase:'empty',message:'Введіть вираз у панелі «Функції».',viewport:isViewport(current.viewport)?current.viewport:undefined,plots:[]});}
+    if(!current.hasWork){scheduler.cancel();if(live())show({...defaults,phase:'empty',message:'Введіть вираз у панелі «Функції».',viewport:isViewport(current.viewport)?current.viewport:undefined,plots:[]});}
     else if(!isViewport(current.viewport)){scheduler.cancel();if(live())show({...defaults,phase:'error',message:width&&height?'Область графіка або розмір панелі поза допустимими межами.':'Очікування розміру панелі.',plots:[]});}
     else {
       const plots:PlotItemDisplay[]=[];
-      for(const row of current.rows){const base=previewBase?.geometry.get(row.id);if(base)plots.push({...defaults,...row,phase:'waiting',message:'',viewport:current.viewport,preview:projectPreview(base,current.viewport)});}
-      show({...defaults,phase:'waiting',message:plots.length?'Обчислення графіка… Показано попередню геометрію в поточному виді; нові ділянки ще не побудовано.':'Обчислення графіка…',viewport:current.viewport,plots});
+      for(const row of current.rows){const binding=current.network?.bindings.find(b=>b.rowId===row.id)?.binding;const base=previewBase?.geometry.get(row.id)??(binding&&bindingExists(current.network?.model,binding)?staleNetwork?.bases.get(row.id):undefined);if(base)plots.push({...defaults,...row,phase:'waiting',message:'',viewport:current.viewport,preview:projectPreview(base,current.viewport)});}
+      show({...defaults,network:staleNetwork?.frame,phase:'waiting',message:plots.length?'Обчислення графіка… Показано попередню геометрію в поточному виді; нові ділянки ще не побудовано.':'Оновлюється: попередній кадр мережі не є результатом нових параметрів.',viewport:current.viewport,plots});
       if(live())frame=clock.request(submit);
     }
   }
@@ -126,7 +136,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     return row?.result.ok?{current,publication:accepted.publication,value:row.result.value}:undefined;
   }
   function currentCurve(){
-    if(!fitOptions)return;const selected=currentGeometry(fitOptions.readExtent());if(!selected||'kind' in selected.value)return;
+    if(!fitOptions||target().selected?.binding)return;const selected=currentGeometry(fitOptions.readExtent());if(!selected||'kind' in selected.value)return;
     const {current,publication}=selected;
     return {key:current.key+'|'+current.selected!.id,publication,versions:current.versions,
       snapshot:{curve:{id:current.selected!.id,source:current.selected!.source},rows:current.rows,viewport:{...store.getSnapshot().document.viewport},extent:{width,height},interval:{xMin:current.viewport.xMin,xMax:current.viewport.xMax}}};
@@ -138,7 +148,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     const failure=state.phase==='error'&&submittedKey===current.key&&(!state.metadata||Object.entries(current.versions).every(([k,v])=>state.metadata![k as keyof typeof current.versions]===v));
     if(!lifecycle&&state.phase!=='error')return;revoke(state.phase!=='waiting');
     if(state.phase==='idle'||state.phase==='cancelled'){submittedKey='';if(frame!==undefined)clock.cancel(frame);frame=undefined;}
-    if(current.rows.length&&isViewport(current.viewport))show({...defaults,phase:failure?'error':'waiting',message:failure?'Не вдалося виконати фонові обчислення. Повторіть спробу.':state.phase==='waiting'?'Відновлення фонових обчислень…':'Обчислення графіка…',viewport:current.viewport,plots:[]});
+    if(current.hasWork&&isViewport(current.viewport))show({...defaults,phase:failure?'error':'waiting',message:failure?'Не вдалося виконати фонові обчислення. Повторіть спробу.':state.phase==='waiting'?'Відновлення фонових обчислень…':'Обчислення графіка…',viewport:current.viewport,plots:[]});
   });
   const unsubscribe=store.subscribe(refresh);refresh();
   return {
@@ -150,6 +160,6 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     fitPoint(extent:Readonly<{width:number;height:number}>){const g=currentGeometry(extent);if(!g||!('kind' in g.value))return false;return store.dispatch({type:'set-viewport',viewport:fitPointViewport(store.getSnapshot().document.viewport,g.value.coordinates,extent)});},
     resize(w:number,h:number){if(disposed)return;if(width!==Math.floor(w)||height!==Math.floor(h))viewportGestures.cancel();if(disposed)return;width=Math.floor(w);height=Math.floor(h);refresh();},
     retry(){if(disposed)return;const generation=++refreshGeneration;curveFit.restart();if(disposed||generation!==refreshGeneration)return;revoke();scheduler.restart();if(disposed||generation!==refreshGeneration)return;wanted='';refresh();},
-    dispose(){if(disposed)return;disposed=true;revoke();viewportGestures.dispose();unsubscribeLock();curveFit.dispose();if(frame!==undefined)clock.cancel(frame);unsubscribe();unsubscribeScheduler();scheduler.dispose();},
+    dispose(){if(disposed)return;disposed=true;staleNetwork=undefined;revoke();viewportGestures.dispose();unsubscribeLock();curveFit.dispose();if(frame!==undefined)clock.cancel(frame);unsubscribe();unsubscribeScheduler();scheduler.dispose();},
   };
 }

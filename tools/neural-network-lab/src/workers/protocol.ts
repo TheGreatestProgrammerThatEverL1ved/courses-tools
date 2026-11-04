@@ -1,3 +1,6 @@
+import { bindingExists } from '../network/bindings.ts';
+import { isNetwork } from '../network/model.ts';
+import type { NetworkRequest, NetworkFrame } from '../network/compute.ts';
 import type { CalculatorDocument, CalculatorResult, CalculatorRow, CalculatorDiagnostic } from '../calculator/dependencies.ts';
 import { DOCUMENT_LIMITS } from '../calculator/limits.ts';
 import type { DocumentBudget } from '../calculator/limits.ts';
@@ -38,7 +41,7 @@ export interface PlotGeometry {
   // Existing plot input slots can hold a sampled curve or an atomic point.
   readonly curves: readonly (CalculatorRow & { readonly result: CalculatorResult<SampledCurve | NumericPoint> })[];
 }
-export interface ComputeSnapshot { readonly rows: readonly CalculatorRow[]; readonly budget?: DocumentBudget; readonly plot?: PlotSnapshot }
+export interface ComputeSnapshot { readonly network?:NetworkRequest; readonly rows: readonly CalculatorRow[]; readonly budget?: DocumentBudget; readonly plot?: PlotSnapshot }
 export type ComputeInit = Readonly<{ type: 'init'; protocol: 1; sessionId: string }>;
 export type ComputeRequest = ComputationMetadata & Readonly<{
   type: 'evaluate'; sessionId: string; snapshot: ComputeSnapshot;
@@ -47,7 +50,7 @@ export type ComputeCancel = ComputationMetadata & Readonly<{ type: 'cancel'; ses
 export type ComputeInput = ComputeInit | ComputeRequest | ComputeCancel;
 export type ComputeResponse = Readonly<{ type: 'ready'; protocol: 1; sessionId: string }>
   | (ComputationMetadata & Readonly<{
-    type: 'result'; sessionId: string; result: CalculatorResult<CalculatorDocument>; geometry?: PlotGeometry;
+    type: 'result'; sessionId: string; result: CalculatorResult<CalculatorDocument>; geometry?: PlotGeometry; network?:NetworkFrame;
   }>)
   | (ComputationMetadata & Readonly<{ type: 'cancelled'; sessionId: string }>)
   | Readonly<{ type: 'fault'; sessionId: string; code: 'protocol-error' }>
@@ -125,8 +128,9 @@ export function sameComputation(left: ComputationMetadata, right: ComputationMet
 const metadataKeys = ['documentEpoch', 'mathRevision', 'inputRevision', 'viewportRevision', 'requestId'];
 
 export function isComputeSnapshot(value: unknown): value is ComputeSnapshot {
-  if (!isWireData(value) || !record(value) || !keys(value, ['rows'], ['budget', 'plot'])
+  if (!isWireData(value) || !record(value) || !keys(value, ['rows'], ['budget', 'plot', 'network'])
     || !Array.isArray(value.rows) || value.rows.length > DOCUMENT_LIMITS.maxRows) return false;
+  if(value.network!==undefined&&!isNetworkRequest(value.network,value.rows))return false;
   let length = 0;
   for (const row of value.rows) {
     if (!record(row) || !keys(row, ['id', 'source']) || !token(row.id) || !text(row.source)) return false;
@@ -287,7 +291,8 @@ export function isComputeResponse(value: unknown): value is ComputeResponse {
   if (value.type === 'fault') return value.code === 'protocol-error'
     ? keys(value, ['type', 'sessionId', 'code'])
     : value.code === 'runtime-error' && keys(value, ['type', 'sessionId', 'code', ...metadataKeys]) && isComputationMetadata(value);
-  return value.type === 'result' && keys(value, ['type', 'sessionId', 'result', ...metadataKeys], ['geometry'])
+  return value.type === 'result' && keys(value, ['type', 'sessionId', 'result', ...metadataKeys], ['geometry','network'])
+    && (value.network===undefined||isNetworkFrame(value.network))
     && result(value.result, calculatorDocument)
     && (value.geometry === undefined || isPlotGeometry(value.geometry)) && isComputationMetadata(value);
 }
@@ -299,4 +304,29 @@ export function freezeWire<T>(value: T): T {
     Object.freeze(value);
   }
   return value;
+}
+
+export function isNetworkRequest(value:unknown,rows:readonly unknown[]):value is NetworkRequest {
+  if(!record(value)||!keys(value,['bindings'],['model'])||value.model!==undefined&&!isNetwork(value.model)||!Array.isArray(value.bindings)||value.bindings.length>DOCUMENT_LIMITS.maxRows)return false;
+  const seen=new Set<string>();return value.bindings.every(entry=>{
+    if(!record(entry)||!keys(entry,['rowId','binding'])||!token(entry.rowId)||seen.has(entry.rowId)||!record(entry.binding)||!keys(entry.binding,['networkId','neuronId','quantity']))return false;
+    seen.add(entry.rowId);const b=entry.binding;
+    return token(b.networkId)&&token(b.neuronId)&&['z','a'].includes(b.quantity as string)&&rows.some(row=>record(row)&&row.id===entry.rowId&&row.source===`network:${b.networkId}:${b.neuronId}:${b.quantity}`);
+  });
+}
+export function isNetworkFrame(value:unknown):value is NetworkFrame {
+  if(!record(value)||!keys(value,['networkId','forward','formulas','points'])||value.networkId!==null&&!token(value.networkId)||!record(value.formulas)||!Object.values(value.formulas).every(text)||!record(value.points)||!Object.values(value.points).every(numericPoint))return false;
+  if(value.forward===null)return value.networkId===null;
+  return token(value.networkId)&&record(value.forward)&&keys(value.forward,['inputs','neurons'])&&record(value.forward.inputs)&&Object.values(value.forward.inputs).every(n=>typeof n==='number'&&Number.isFinite(n))&&record(value.forward.neurons)&&Object.values(value.forward.neurons).every(n=>record(n)&&keys(n,['z','a'])&&['z','a'].every(k=>result(n[k],v=>typeof v==='number'&&Number.isFinite(v))));
+}
+export function networkFrameMatches(frame:NetworkFrame|undefined,request:NetworkRequest|undefined):boolean {
+  if(!request)return frame===undefined;if(!frame||frame.networkId!==(request.model?.id??null))return false;
+  const sameKeys=(value:object,ids:readonly string[])=>Object.keys(value).sort().join('|')===[...ids].sort().join('|');
+  if(!sameKeys(frame.formulas,request.bindings.map(b=>b.rowId))||Object.keys(frame.points).some(id=>!request.bindings.some(b=>b.rowId===id)))return false;
+  if(!request.model)return frame.forward===null&&Object.keys(frame.points).length===0;
+  if(!frame.forward||!sameKeys(frame.forward.inputs,request.model.inputs.map(i=>i.id))||!sameKeys(frame.forward.neurons,request.model.layers.flatMap(l=>l.neurons.map(n=>n.id)))||request.model.inputs.some(i=>!Object.is(frame.forward!.inputs[i.id],i.value)))return false;
+  const expected=request.bindings.filter(({binding})=>bindingExists(request.model,binding)&&frame.forward!.neurons[binding.neuronId]?.[binding.quantity].ok);
+  if(!sameKeys(frame.points,expected.map(b=>b.rowId)))return false;
+  const sweep=request.model.inputs.find(i=>i.id===request.model!.sweepInputId)!.value;
+  return expected.every(({rowId,binding})=>{const value=frame.forward!.neurons[binding.neuronId][binding.quantity];return value.ok&&Object.is(frame.points[rowId].coordinates[0],sweep)&&Object.is(frame.points[rowId].coordinates[1],value.value);});
 }

@@ -7,6 +7,12 @@
 
 Звичайний explicit `plot.curves` API збережено для незалежних regressions. Product session надсилає повний документ у `rows` та `plot:{automatic:true,curves:[],viewport}`. Worker виконує один shared dependency/runtime; той самий sampling meter обмежує всі побудови. Результат має `geometry.automatic:true`, точні ID/source успішних drawable rows і чинні limits/viewport. Понад 8 drawable rows дають весь mathematical result плюс порожню geometry та явний `operation-budget`; scheduler відхиляє мовчазне пропускання, дублювання, чужі slots або вигадану cap-діагностику. Підготовчі помилки також доходять до відповідних UI-рядків. Числовий source слайдера — єдине значення змінної; presentation не надсилається у Worker.
 
+## Атомарна група мережі package/P2
+
+Необов’язковий `snapshot.network = {model?, bindings:[{rowId,binding}]}` передає повний DAG окремо від calculator rows. Тільки явно додані linked rows займають drawable slots; dependencies не губляться й cap 8 не піднято. Для linked rows Worker використовує forward та interval/secant propagation через DAG і той самий numerical sampler, без expanded helper rows.
+
+Одна `publication.network` містить networkId, поточний forward, live formulas та markers за item ID; вона публікується разом із result/geometry. Runtime guards та scheduler перевіряють відповідність network/forward/source IDs, поточних inputs і marker→forward, крім чинних session/request/epoch/revision fences. Попередній мережевий frame має явний waiting-стан; sources, видалені з поточної моделі, та інший epoch не отримують попередньої геометрії. [Перевірки й межі](../../docs/P2_RESULTS.md).
+
 ## API й відповідальність власника
 
 ```ts

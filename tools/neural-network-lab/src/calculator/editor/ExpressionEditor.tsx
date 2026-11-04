@@ -199,8 +199,7 @@ export function ExpressionEditor({ store, source, itemId='editor-expression', in
       keyboardDismissed.current = !opening;
       fieldRef.current?.focus();
       if (opening) window.mathVirtualKeyboard.show(); else window.mathVirtualKeyboard.hide();
-    }}>Клавіатура</button>
-    <p className="expression-help">Enter: ввід; Ctrl+Enter: новий рядок; Esc: вихід; Tab: далі.</p>
+    }}>⌨</button>
     {message && <p className="expression-message" role="alert">{message}</p>}
   </div>;
 }

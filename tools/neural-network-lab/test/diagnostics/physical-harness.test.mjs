@@ -1,3 +1,4 @@
+import { reveal } from '../browser/disclosures.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
@@ -191,12 +192,12 @@ test('C1 prepared scene on real insecure LAN: recorder, canonical file/epoch/his
   await page.screenshot({path:'/tmp/nnlab-c1-prepared-wide.png',fullPage:false});
   const scene=await(await fetch(origin+'/c1.nnlab.json')).json();assert.deepEqual(prepared,scene.document);
   await page.locator('#start').click();await recording(page);assert.deepEqual(await page.evaluate(()=>window.__plot.store.getSnapshot().document),prepared);
-  const input=page.getByLabel('Точне значення x1',{exact:true}).first();await input.fill('4');await input.press('Enter');await page.waitForFunction(()=>document.querySelector('[data-output-id="c1-y1"]')?.textContent==='y1 = 12');
+  const input=page.getByLabel('Точне значення x1',{exact:true}).first();await reveal(input);await input.fill('4');await input.press('Enter');await page.waitForFunction(()=>document.querySelector('[data-output-id="c1-y1"]')?.textContent==='y1 = 12');
   const next=page.waitForEvent('download');await page.getByRole('button',{name:'Експортувати демонстрацію',exact:true}).click();const exported=await next;const buffer=await readFile(await exported.path());
   await input.fill('-1');await input.press('Enter');const picker=page.getByLabel('Файл .nnlab.json',{exact:true});
   await picker.setInputFiles({name:'C1-export.nnlab.json',mimeType:'application/json',buffer});await page.getByRole('button',{name:'Скасувати',exact:true}).click();assert.equal(await input.inputValue(),'-1');
   await picker.setInputFiles({name:'C1-export.nnlab.json',mimeType:'application/json',buffer});await page.getByRole('button',{name:'Замінити',exact:true}).click();await page.waitForFunction(()=>window.__plot.store.getSnapshot().versions.documentEpoch===2);assert.equal(await input.inputValue(),'4');
-  const slider=page.getByRole('slider',{name:'Слайдер x1',exact:true}).first();await slider.focus();await slider.press('ArrowLeft');assert.equal(await input.inputValue(),'3.75');await page.getByRole('button',{name:'Скасувати зміну списку',exact:true}).click();assert.equal(await input.inputValue(),'4');
+  await reveal(input);const slider=page.getByRole('slider',{name:'Слайдер x1',exact:true}).first();await slider.focus();await slider.press('ArrowLeft');assert.equal(await input.inputValue(),'3.75');await page.getByRole('button',{name:'Скасувати зміну списку',exact:true}).click();assert.equal(await input.inputValue(),'4');
   await page.locator('#stop').click();await page.locator('#notes').fill('AUTOMATED C1 PLUMBING ONLY');await page.locator('[name="coverage"][value="calculator-network-file"]').check();await page.locator('#save').click();await page.locator('#record-status').filter({hasText:'Збережено локально:'}).waitFor();
   const names=await readdir(h.artifacts);assert.equal(names.length,1);const report=JSON.parse(await readFile(join(h.artifacts,names[0]),'utf8'));assert.equal(report.build,h.head);assert.equal('token'in report,false);assert.deepEqual(report.dropped,{events:0,states:0,canonical:0});assert.equal(report.reason,'operator');
   assert.deepEqual(report.initialDemonstration.document,prepared);assert.deepEqual(report.finalDemonstration.document,JSON.parse(buffer).document);

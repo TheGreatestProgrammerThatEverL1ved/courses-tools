@@ -198,3 +198,68 @@ html:has(.inspector[open]) { overflow: hidden; }
 .file-dirty { min-inline-size: 160px; }
 .file-status-row { flex-basis: 100%; height: 42px; display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .5rem; }
 .file-status-row p { max-height: 42px; overflow: auto; line-height: 1.3; }
+
+/* The primary view is the formula. Optional information stays in disclosures. */
+.calculator-list { gap: 6px; }
+.calculator-item { position: relative; gap: 4px; padding: 6px; }
+.item-formula { display: flex; align-items: start; gap: 2px; min-width: 0; padding-inline-end: 30px; }
+.item-formula .expression-editor { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0,1fr) 28px; gap: 3px; align-items: start; }
+.expression-editor .expression-line { min-width: 0; gap: 4px; }
+.expression-editor .expression-message { grid-column: 1 / -1; }
+.expression-editor .keypad-toggle { width: 28px; min-height: 44px; padding: 0; font-size: 18px; border: 0; background: transparent; }
+.item-formula .row-visibility { flex: none; width: 24px; padding: 0; min-height: 44px; font-size: 24px; background: transparent; border: 0; }
+.row-visibility[aria-pressed=false] { opacity: .65; }
+.linked-source { flex: 1; display: block; min-width: 0; min-height: 44px !important; overflow-wrap: anywhere; text-align: start; padding: 7px; color: var(--color-text); background: transparent; font-family: ui-monospace, monospace; }
+.linked-source .expression-number { font: 12px system-ui; margin-inline-end: 5px; }
+.linked-badge { color: var(--color-text-muted); font: 12px system-ui; }
+.item-menu > summary { position: absolute; inset-block-start: 6px; inset-inline-end: 3px; width: 30px; min-height: 44px; padding-block: 8px; list-style: none; text-align: center; cursor: pointer; border-radius: 3px; font-size: 20px; }
+.item-menu > summary::-webkit-details-marker { display: none; }
+.item-menu > summary:hover { background: var(--color-hover); }
+.item-menu > summary:focus-visible, .control-section > summary:focus-visible, .calculator-help > summary:focus-visible, .network-legend > summary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
+.item-menu-content { display: grid; gap: 8px; margin-block: 44px 6px; padding: 8px; border: 1px solid var(--color-border); border-radius: 3px; background: var(--color-background); }
+.row-result:empty { display: none; }
+.row-result { padding-inline-start: 30px; }
+.calculator-item > label { padding-inline-end: 30px; }
+.calculator-help > summary, .network-legend > summary { cursor: pointer; padding-block: 6px; min-height: 32px; font-size: 12px; color: var(--color-text-muted); }
+.calculator-help p { margin-block: 4px 8px; line-height: 1.5; }
+.control-section { min-width: 0; border-bottom: 1px solid var(--color-divider); font-size: 13px; }
+.control-section > summary { cursor: pointer; padding: 10px 4px; min-height: 40px; font-weight: 600; }
+.control-section > summary[aria-disabled=true] { opacity: .65; cursor: default; }
+.control-section-content { padding: 0 4px 10px; }
+.control-section p { margin-block: 6px; line-height: 1.45; }
+.network-controls { gap: 0; }
+.network-controls fieldset, .parameter-inspector fieldset { margin: 0; padding: 6px 0; border: 0; }
+.network-controls input:not([type=range]):not([type=checkbox]), .network-number input:not([type=range]) { color: var(--color-control-text); background: var(--color-control); border: 1px solid var(--color-control-border); padding: 5px; border-radius: 3px; font: inherit; }
+.network-number { gap: 4px; }
+.network-number > label:first-child { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.network-number > label:first-child input { width: 100px; }
+.network-range { font-size: 11px; color: var(--color-text-muted); }
+.parameter-inspector { gap: 6px; }
+.parameter-inspector h3 { margin: 0; font-size: 14px; }
+.neuron-calculation, .control-explanation, .network-presets { font-size: 12px; overflow-wrap: anywhere; }
+.neuron-calculation > summary, .control-explanation > summary, .network-presets > summary { cursor: pointer; min-height: 32px; padding-block: 6px; }
+.network-legend p { font-size: 12px; margin-block: 4px; line-height: 1.4; }
+.network-outputs { font-size: 13px; margin-block-start: 8px; }
+.selected-style-target { font-size: 12px; font-weight: 600; margin: 12px 0 8px; padding-top: 10px; border-top: 1px solid var(--color-border); overflow-wrap: anywhere; }
+.scalar-slider { grid-template-columns: minmax(0,1fr) 70px; align-items: center; margin-inline-start: 30px; }
+.scalar-slider > output, .calculator-item:has(.scalar-slider) > .row-result { display: none; }
+.scalar-slider > details, .scalar-slider > p { grid-column: 1 / -1; font-size: 12px; }
+.scalar-slider > details > summary { cursor: pointer; min-height: 28px; padding-block: 4px; color: var(--color-text-muted); }
+.scalar-slider .scalar-exact input { font-size: 13px; }
+.panel-network .panel-content { flex: 1; display: flex; flex-direction: column; }
+.network-diagram { flex: 1; display: flex; flex-direction: column; min-height: 160px; min-width: 0; }
+.network-svg-scroll { flex: 1 1 120px; min-height: 0; }
+.network-svg-scroll svg { display: block; }
+.network-legend, .network-scale, .network-outputs { flex: none; }
+.network-scale { display: flex; gap: 4px; padding-block: 4px; }
+.network-scale button { font-size: 11px; min-height: 28px; padding: 3px 6px; color: var(--color-control-text); background: var(--color-control); border: 1px solid var(--color-control-border); }
+.network-scale button[aria-pressed=true] { background: var(--color-focus-surface); border-color: var(--color-focus); }
+@media (max-width: 959px) {
+  .network-svg-scroll { flex: none; }
+  .network-svg-scroll:is([data-fit-width=true],[data-fit-height=true]) { height: min(50dvh,360px); }
+}
+/* The native context menu remains available by right-click/long press/keyboard. */
+.expression-field::part(menu-toggle) { display: none; }
+.expression-field::part(virtual-keyboard-toggle) { min-width: 28px; min-height: 28px; width: 28px; height: 28px; margin: 0; }
+.expression-field { padding: 4px; border: 0; background: transparent; }
+@media (pointer: coarse) { .expression-field::part(virtual-keyboard-toggle) { min-width: 44px; min-height: 44px; } }

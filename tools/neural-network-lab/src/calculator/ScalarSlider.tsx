@@ -54,14 +54,14 @@ export function ScalarSlider({item,store,snapshot,result}:{item:MathItem;store:D
     try{store.dispatch({type:'set-item-value',id:item.id,value});setEditing(false);setError('');}catch(e){setError((e as Error).message);}
   }
   return <div className="scalar-slider" data-slider-item={item.id}>
-    <label>Значення {literal.head}<input type="range" aria-label={`Слайдер ${literal.head}`} min={settings.min} max={settings.max} step={settings.step} value={literal.value}
+    <label className="scalar-range"><span className="visually-hidden">Значення {literal.head}</span><input type="range" aria-label={`Слайдер ${literal.head}`} min={settings.min} max={settings.max} step={settings.step} value={literal.value}
       disabled={snapshot.history.transactionActive&&!gesture.current||unavailable}
       onPointerDown={event=>{suppressed.current=false;try{if(begin()){pointer.current=event.pointerId;event.currentTarget.setPointerCapture(event.pointerId);}}catch(e){setError((e as Error).message);end(false);}}}
       onChange={event=>change(event.target.valueAsNumber)} onPointerUp={event=>{try{end(!suppressed.current);}catch(e){setError((e as Error).message);end(false);}pointer.current=null;if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);}}
       onPointerCancel={()=>{end(false);pointer.current=null;}} onLostPointerCapture={()=>{end(false);pointer.current=null;}}
       onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();end(false);}else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(event.key)){if(suppressed.current&&event.repeat){event.preventDefault();return;}if(pointer.current===null&&!event.repeat)suppressed.current=false;if(begin())heldKey.current=event.key;}}}
       onKeyUp={event=>{if(event.key!==heldKey.current)return;try{end(!suppressed.current);}catch(e){setError((e as Error).message);end(false);}heldKey.current=null;suppressed.current=false;}} onBlur={()=>{try{end(true);}catch(e){setError((e as Error).message);end(false);}}} /></label><output>{literal.value}</output>
-    <label>Точне значення {literal.head}<input type="text" inputMode="decimal" value={editing?draft:String(literal.value)} disabled={snapshot.history.transactionActive||unavailable}
+    <label className="scalar-exact"><span className="visually-hidden">Точне значення {literal.head}</span><input type="text" inputMode="decimal" value={editing?draft:String(literal.value)} disabled={snapshot.history.transactionActive||unavailable}
       onFocus={()=>{draftSource.current=item.source;setDraft(String(literal.value));setEditing(true);}}
       onChange={event=>{if(!editing){draftSource.current=item.source;setEditing(true);}setDraft(event.target.value);}}
       onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();exact();}else if(event.key==='Escape'){event.preventDefault();setEditing(false);setError('');}}}

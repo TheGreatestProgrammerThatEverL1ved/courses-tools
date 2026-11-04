@@ -1,3 +1,4 @@
+import { reveal, rowMenu, preset } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {join} from 'node:path';
@@ -8,7 +9,7 @@ async function edit(field,source){await field.evaluate((f,s)=>{f.setValue(s);f.d
 async function current(page){await page.waitForFunction(()=>{const s=window.__plot.store.getSnapshot(),p=window.__workerTraffic.flatMap(w=>w.responses).filter(r=>r.type==='result').at(-1);return p&&Object.keys(s.versions).every(k=>p[k]===s.versions[k])&&['ready','partial','domain','error'].includes(document.querySelector('.plot-panel').dataset.phase);});}
 async function scene(page,text){await paste(page.locator('math-field').first(),text);await current(page);}
 async function state(page){return page.evaluate(()=>({snapshot:window.__plot.store.getSnapshot(),stats:window.__plot.stats(),requests:window.__workerTraffic.flatMap(w=>w.requests).filter(r=>r.type==='evaluate').length}));}
-async function pick(page,i){await rows(page).nth(i).getByRole('button',{name:/Обрати рядок/}).click();}
+async function pick(page,i){await rowMenu(rows(page).nth(i));await rows(page).nth(i).getByRole('button',{name:/Обрати рядок/}).click();}
 
 test('package/P1: список → MathLive → shared Worker → numeric renderer', {timeout:180000},async t=>{
  const h=await createPlotHarness(t,'package-p1');
@@ -50,17 +51,17 @@ test('package/P1: список → MathLive → shared Worker → numeric render
  });
  await t.test('f(3)=9, reorder, delete/Undo, conflicts/cycles local, independent rows',async t=>{
   const page=await h.open(t);await scene(page,'f(x)=x^2\nf(3)\n7');assert.equal(await rows(page).nth(1).locator('.row-result').textContent(),'= 9');
-  const before=await state(page);await rows(page).nth(1).getByLabel('Перемістити item вище',{exact:true}).click();assert.equal((await state(page)).requests,before.requests);assert.equal(await rows(page).nth(0).locator('.row-result').textContent(),'= 9');
-  await rows(page).nth(1).getByLabel('Видалити item',{exact:true}).click();await current(page);assert.match(await rows(page).nth(0).locator('.row-result').textContent(),/ambiguous-call-or-product/);assert.equal(await rows(page).nth(1).locator('.row-result').textContent(),'= 7');
+  const before=await state(page);await rowMenu(rows(page).nth(1));await rows(page).nth(1).getByLabel('Перемістити item вище',{exact:true}).click();assert.equal((await state(page)).requests,before.requests);assert.equal(await rows(page).nth(0).locator('.row-result').textContent(),'= 9');
+  await rowMenu(rows(page).nth(1));await rows(page).nth(1).getByLabel('Видалити item',{exact:true}).click();await current(page);assert.match(await rows(page).nth(0).locator('.row-result').textContent(),/ambiguous-call-or-product/);assert.equal(await rows(page).nth(1).locator('.row-result').textContent(),'= 7');
   await page.getByRole('button',{name:'Скасувати зміну списку',exact:true}).click();await current(page);assert.equal(await rows(page).first().locator('.row-result').textContent(),'= 9');
-  await rows(page).nth(1).getByLabel('Дублювати item',{exact:true}).click();await current(page);assert.match(await rows(page).nth(1).locator('.row-result').textContent(),/duplicate-definition/);assert.equal(await rows(page).last().locator('.row-result').textContent(),'= 7');
+  await rowMenu(rows(page).nth(1));await rows(page).nth(1).getByLabel('Дублювати item',{exact:true}).click();await current(page);assert.match(await rows(page).nth(1).locator('.row-result').textContent(),/duplicate-definition/);assert.equal(await rows(page).last().locator('.row-result').textContent(),'= 7');
   await edit(rows(page).nth(1).locator('math-field'),'a=b');await edit(rows(page).nth(2).locator('math-field'),'b=a');await current(page);assert.match(await rows(page).nth(1).locator('.row-result').textContent(),/cyclic-dependency/);assert.equal(await rows(page).last().locator('.row-result').textContent(),'= 7');
  });
  await t.test('list/folders/notes/copy/paste atomicity and native MathLive focus across rows',async t=>{
   const page=await h.open(t);await scene(page,'x\nx+1');let before=await state(page);await paste(rows(page).first().locator('math-field'),'2\n1+');assert.deepEqual((await state(page)).snapshot.document,before.snapshot.document);assert.equal(await rows(page).count(),2);
   await paste(rows(page).first().locator('math-field'),'2\n3');await current(page);assert.equal(await rows(page).count(),4);await page.getByRole('button',{name:'Скасувати зміну списку',exact:true}).click();await current(page);assert.equal(await rows(page).count(),2);
   await page.getByRole('button',{name:'Додати папку',exact:true}).click();await page.getByLabel('Назва папки',{exact:true}).fill('Приклад');await page.getByRole('button',{name:'Додати нотатку',exact:true}).click();await page.getByLabel('Текст нотатки',{exact:true}).fill('<img src=x onerror=alert(1)>');assert.equal(await page.locator('.calculator-item img').count(),0);
-  const folder=(await state(page)).snapshot.document.items.find(i=>i.kind==='folder');await rows(page).first().getByLabel('Папка item',{exact:true}).selectOption(folder.id);await page.getByRole('button',{name:'Згорнути папку',exact:true}).click();assert.equal(await rows(page).first().isVisible(),false);await page.getByRole('button',{name:'Розгорнути папку',exact:true}).click();assert.equal(await rows(page).first().isVisible(),true);
+  const folder=(await state(page)).snapshot.document.items.find(i=>i.kind==='folder');await rowMenu(rows(page).first());await rows(page).first().getByLabel('Папка item',{exact:true}).selectOption(folder.id);await page.getByRole('button',{name:'Згорнути папку',exact:true}).click();await rows(page).first().waitFor({state:'hidden'});assert.equal(await rows(page).first().isVisible(),false);await page.getByRole('button',{name:'Розгорнути папку',exact:true}).click();assert.equal(await rows(page).first().isVisible(),true);
   await rows(page).first().locator('math-field').focus();await page.keyboard.press('Tab');await page.waitForFunction(()=>document.activeElement?.classList.contains('keypad-toggle'));assert.equal(await rows(page).first().getByRole('button',{name:'Математична клавіатура',exact:true}).evaluate(e=>document.activeElement===e),true);
   await rows(page).last().locator('math-field').focus();await page.keyboard.press('Control+Enter');assert.equal(await rows(page).count(),3);await page.waitForFunction(()=>document.activeElement?.tagName==='MATH-FIELD');
  });
@@ -71,7 +72,7 @@ test('package/P1: список → MathLive → shared Worker → numeric render
  });
  await t.test('B/stale/ABA/delete/recovery/dispose: no resurrection across full document',async t=>{
   const page=await h.open(t,h.origin,true);await scene(page,'f(x)=x^2\ng(x)=2x+1\n(2,4)');const ids=(await state(page)).snapshot.document.items.map(i=>i.id);
-  await page.evaluate(()=>window.__hold=true);await edit(rows(page).nth(1).locator('math-field'),'g(x)=3x');await page.waitForFunction(()=>window.__delayed.length>0);await rows(page).nth(1).getByLabel('Видалити item',{exact:true}).click();
+  await page.evaluate(()=>window.__hold=true);await edit(rows(page).nth(1).locator('math-field'),'g(x)=3x');await page.waitForFunction(()=>window.__delayed.length>0);await rowMenu(rows(page).nth(1));await rows(page).nth(1).getByLabel('Видалити item',{exact:true}).click();
   await page.evaluate(()=>{window.__hold=false;window.__delayed.splice(0).reverse().forEach(deliver=>{deliver();deliver();});});await current(page);assert.equal((await state(page)).stats.curves.some(c=>c.itemId===ids[1]),false);
   await page.evaluate(()=>{const s=window.__plot.store;s.setItemSource(s.getSnapshot().document.items[0].id,'x');s.setItemSource(s.getSnapshot().document.items[0].id,'f(x)=x^2');});await current(page);assert.equal((await state(page)).snapshot.document.items.length,2);
   await page.evaluate(()=>window.__plot.unmount());assert.equal(await page.locator('math-field').count(),0);assert.equal(await page.evaluate(()=>window.__plot.stats().active),0);await page.evaluate(()=>window.__plot.mount());await current(page);await page.waitForFunction(()=>window.__plot.stats().points.length===1);assert.equal((await state(page)).stats.points.length,1);
@@ -84,7 +85,7 @@ test('package/P1: список → MathLive → shared Worker → numeric render
    assert.equal(await page.evaluate(()=>window.mathVirtualKeyboard.visible),true,`touch row ${index}`);
    assert.equal(await field.evaluate(f=>f.hasFocus()),true);
   }
-  const before=(await state(page)).snapshot.document.items;await rows(page).first().getByLabel('Копіювати item',{exact:true}).tap();
+  const before=(await state(page)).snapshot.document.items;await rowMenu(rows(page).first());await rows(page).first().getByLabel('Копіювати item',{exact:true}).tap();
   assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),before[0].source);
   assert.deepEqual((await state(page)).snapshot.document.items,before);
  });

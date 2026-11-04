@@ -101,7 +101,7 @@ test('E2.2 touchscreen: життєвий цикл MathLive-клавіатури'
       assert.ok((await page.evaluate(() => window.__keyboardTransitions)).every(visible => !visible));
       assert.equal(await field(page).evaluate(el => el.hasFocus()), true);
       await field(page).tap(); await keyboard(page, true); // fresh tap while still focused
-      await page.locator('.expression-help').tap();
+      await page.locator('.calculator-help > summary').tap();
       await keyboard(page, false);
       await page.clock.runFor(1000);
       assert.equal(await field(page).evaluate(el => el.hasFocus()), false);
@@ -122,7 +122,7 @@ test('E2.2 touchscreen: життєвий цикл MathLive-клавіатури'
       await page.keyboard.press('Enter');
       assert.equal(await field(page).evaluate(el => el.hasFocus()), true);
       assert.equal(await page.evaluate(() => window.mathVirtualKeyboard.visible), true);
-      await page.locator('.expression-help').tap(); await keyboard(page, false);
+      await page.locator('.calculator-help > summary').tap(); await keyboard(page, false);
       await page.clock.runFor(1000);
       assert.equal(await field(page).evaluate(el => el.hasFocus()), false);
     }
@@ -150,9 +150,9 @@ test('E2.2 touchscreen: життєвий цикл MathLive-клавіатури'
     await page.keyboard.press('Shift+Tab');
     await page.waitForFunction(() => document.activeElement?.tagName === 'MATH-FIELD');
     await page.keyboard.press('Shift+Tab');
-    await page.waitForFunction(() => document.activeElement?.matches('[aria-label="Видалити item"]'));
+    await page.waitForFunction(() => document.activeElement?.matches('[aria-label="Показувати рядок 1 на графіку"]'));
     await page.clock.runFor(1000);
-    assert.equal(await page.evaluate(() => document.activeElement?.matches('[aria-label="Видалити item"]')), true);
+    assert.equal(await page.evaluate(() => document.activeElement?.matches('[aria-label="Показувати рядок 1 на графіку"]')), true);
     await page.evaluate(() => window.__plot.store.setExpressionSource('x^2'));
     await page.waitForFunction(() => document.querySelector('math-field').value === 'x^2');
   });
@@ -169,7 +169,7 @@ test('E2.2 touchscreen: життєвий цикл MathLive-клавіатури'
     await keyboard(page, true);
     assert.equal(await field(page).evaluate(el => el === document.activeElement && el.hasFocus()), true);
     await page.keyboard.press('Shift+Tab'); await page.clock.runFor(1000);
-    assert.equal(await page.evaluate(() => document.activeElement?.matches('[aria-label="Видалити item"]')), true);
+    assert.equal(await page.evaluate(() => document.activeElement?.matches('[aria-label="Показувати рядок 1 на графіку"]')), true);
     assert.equal(await page.evaluate(() => window.mathVirtualKeyboard.visible), false);
   });
 

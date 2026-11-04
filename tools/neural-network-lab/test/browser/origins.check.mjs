@@ -1,3 +1,4 @@
+import { reveal, rowMenu, preset } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {once} from 'node:events';
@@ -27,21 +28,22 @@ test('P3 HTTP/LAN origin: CSPRNG IDs, media-free files and explicit PNG capabili
  await t.test('actual non-local HTTP startup → add/duplicate → network resize → export/clean import/edit with stable IDs',async child=>{
   const page=await open(child,lan);assert.deepEqual(evidence.origins.at(-1),{origin:lan,secure:false,randomUUID:'undefined',getRandomValues:'function',subtle:'undefined'});
   await field(page,0,'x+1');await page.getByRole('button',{name:'Додати вираз',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('math-field').length===2);await field(page,1,'k=2');
-  await page.locator('.calculator-item').first().getByRole('button',{name:'Дублювати item',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('math-field').length===3);
+  await rowMenu(page.locator('.calculator-item').first());await page.locator('.calculator-item').first().getByRole('button',{name:'Дублювати item',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('math-field').length===3);
   await page.getByRole('button',{name:'Додати папку',exact:true}).click();await page.getByRole('button',{name:'Додати нотатку',exact:true}).click();
-  await page.getByRole('button',{name:'Створити 1–2–1',exact:true}).click();const initial=(await exported(page)).data;
+  await preset(page,'Створити 1–2–1');const initial=(await exported(page)).data;
   assert.match(initial.metadata.documentId,uuid);assert.equal(initial.document.items.length,6);assert.equal(new Set(ids(initial.document)).size,ids(initial.document).length);
   for(const id of ids(initial.document))if(id!=='editor-expression')assert.match(id,uuid);
   for(const [name,value] of [['Кількість входів','2'],['Приховані шари','2'],['Кількість виходів','2']])await page.getByLabel(name,{exact:true}).fill(value);
   await page.getByRole('button',{name:'Застосувати архітектуру',exact:true}).click();
+  await reveal(page.getByLabel('Активація шару 1',{exact:true}));
   for(const index of [1,2])await page.getByLabel(`Активація шару ${index}`,{exact:true}).selectOption('identity');
-  for(const [index,value] of [[1,'2'],[2,'3']]){const input=page.getByLabel(`Точне значення x${index}`,{exact:true}).first();await input.fill(value);await input.press('Enter');}
+  for(const [index,value] of [[1,'2'],[2,'3']]){const input=page.getByLabel(`Точне значення x${index}`,{exact:true}).first();await reveal(input);await input.fill(value);await input.press('Enter');}
   await page.waitForFunction(()=>{const outputs=[...document.querySelectorAll('[data-network-outputs] output')];return outputs.length===2&&outputs.every(o=>o.textContent.endsWith(' = 10'));});
   await page.getByLabel('Назва роботи',{exact:true}).fill('LAN C1');await page.getByLabel('Назва роботи',{exact:true}).press('Enter');const saved=await exported(page),n=saved.data.document.network;
   assert.equal(n.id,initial.document.network.id);assert.equal(n.inputs[0].id,initial.document.network.inputs[0].id);assert.equal(n.layers.at(-1).neurons[0].id,initial.document.network.layers.at(-1).neurons[0].id);assert.equal(n.inputs.length,2);assert.equal(n.layers.at(-1).neurons.length,2);
   const fresh=await open(child,lan);await picker(fresh).setInputFiles({name:'LAN.nnlab.json',mimeType:'application/json',buffer:saved.bytes});await fresh.getByRole('status').filter({hasText:'Демонстрацію відкрито.'}).waitFor();const restored=await exported(fresh);
   assert.deepEqual(restored.data.document,saved.data.document);assert.deepEqual(restored.data.metadata,saved.data.metadata);assert.deepEqual(restored.data.workspace,saved.data.workspace);assert.deepEqual(ids(restored.data.document),ids(saved.data.document));
-  const input=fresh.getByLabel('Точне значення x1',{exact:true}).first();await input.fill('4');await input.press('Enter');await fresh.waitForFunction(()=>{const outputs=[...document.querySelectorAll('[data-network-outputs] output')];return outputs.length===2&&outputs.every(o=>o.textContent.endsWith(' = 14'));});
+  const input=fresh.getByLabel('Точне значення x1',{exact:true}).first();await reveal(input);await input.fill('4');await input.press('Enter');await fresh.waitForFunction(()=>{const outputs=[...document.querySelectorAll('[data-network-outputs] output')];return outputs.length===2&&outputs.every(o=>o.textContent.endsWith(' = 14'));});
   const edited=(await exported(fresh)).data;assert.equal(edited.document.network.inputs[0].value,4);assert.deepEqual(ids(edited.document),ids(saved.data.document));assert.equal(edited.metadata.documentId,saved.data.metadata.documentId);
  });
  await t.test('insecure PNG import reports missing SHA-256 capability without replacement; same PNG roundtrips on secure localhost',async child=>{

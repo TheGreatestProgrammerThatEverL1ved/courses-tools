@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { DocumentStore, StoreSnapshot } from '../../state/store.ts';
 import { createMathItem } from '../../state/items.ts';
 import { createNetwork } from '../../network/model.ts';
@@ -19,7 +19,10 @@ export function addLinked(store:DocumentStore,binding:NetworkBinding){
 export function NetworkControls({store,snapshot}:{store:DocumentStore;snapshot:StoreSnapshot}){
   const n=snapshot.document.network,[error,setError]=useState('');
   const [shape,setShape]=useState<{inputs:string;hidden:string;outputs:string}|null>(null);
-  const [specs,setSpecs]=useState({weights:{distribution:'uniform',scale:'1',offset:'0'},biases:{distribution:'uniform',scale:'1',offset:'0'}});
+  const settings=snapshot.document.initialization;
+  const asDraft=()=>({weights:{...settings.weights,scale:String(settings.weights.scale),offset:String(settings.weights.offset)},biases:{...settings.biases,scale:String(settings.biases.scale),offset:String(settings.biases.offset)}});
+  const [specs,setSpecs]=useState(asDraft);
+  useEffect(()=>setSpecs(asDraft()),[settings.weights.distribution,settings.weights.scale,settings.weights.offset,settings.biases.distribution,settings.biases.scale,settings.biases.offset,snapshot.versions.documentEpoch]);
   const disabled=snapshot.history.transactionActive;
   function perform(action:()=>void){try{action();setError('');}catch(e){setError((e as Error).message);}}
   function preset(hidden:readonly number[],teaching=false){perform(()=>{
@@ -60,12 +63,12 @@ export function NetworkControls({store,snapshot}:{store:DocumentStore;snapshot:S
         })} />{neuronLabel(n,neuron.id)}</label>;})}
       </fieldset>
       <details><summary>Випадкові параметри</summary><fieldset disabled={disabled}>
-        {(['weights','biases'] as const).map(kind=><div key={kind}><h3>{kind}</h3><label>Розподіл<select aria-label={`Розподіл ${kind}`} value={specs[kind].distribution} onChange={e=>setSpecs({...specs,[kind]:{...specs[kind],distribution:e.target.value}})}><option value="uniform">Uniform [−1,1)</option><option value="normal">Normal (0,1)</option></select></label>
+        {(['weights','biases'] as const).map(kind=><div key={kind}><h3>{kind}</h3><label>Розподіл<select aria-label={`Розподіл ${kind}`} value={specs[kind].distribution} onChange={e=>setSpecs({...specs,[kind]:{...specs[kind],distribution:e.target.value as RandomSpec['distribution']}})}><option value="uniform">Uniform [−1,1)</option><option value="normal">Normal (0,1)</option></select></label>
           {(['scale','offset'] as const).map(key=><label key={key}>{key}<input aria-label={`${key} ${kind}`} value={specs[kind][key]} onChange={e=>setSpecs({...specs,[kind]:{...specs[kind],[key]:e.target.value}})} /></label>)}</div>)}
         <p>Нове значення = offset + scale × вибірка. Входи та активації зберігаються.</p>
         <button onClick={()=>perform(()=>{const settings={} as Record<'weights'|'biases',RandomSpec>;
           for(const kind of ['weights','biases'] as const){const scale=numericLiteral(specs[kind].scale),offset=numericLiteral(specs[kind].offset);if(scale===undefined||offset===undefined)throw Error('Введіть скінченні scale й offset.');settings[kind]={distribution:specs[kind].distribution as RandomSpec['distribution'],scale,offset};}
-          store.dispatch({type:'set-network',network:randomize(n,settings as RandomSettings)});
+          store.dispatch({type:'batch',commands:[{type:'network-initialization',settings:settings as RandomSettings},{type:'set-network',network:randomize(n,settings as RandomSettings)}]});
         })}>Рандомізувати параметри</button>
       </fieldset></details>
     </>}

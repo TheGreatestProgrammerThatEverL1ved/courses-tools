@@ -3,13 +3,13 @@
 Публічний API — [index.ts](index.ts); ядро не залежить від React. [Тести](../../test/unit/store.test.ts) перевіряють спільну роботу команд, history, selectors і метаданих Worker через цей вхід.
 ## Підтримані дані
 
-`LabDocument` містить єдиний авторитетний `items` зі stable IDs, числові записи `NumericEntity` (`parameter`/`input`) та прямокутний `viewport`. Mathematical item зберігає source, незалежні стилі/підписи/видимість і необов'язкові статичні bounds слайдера; папка й нотатка — буквальний текст. `parentId` посилається лише на папку, без циклів. Копіювання на межі store ізолює mutable вхідні дані. Необов’язкова `network` P2 зберігає модель, параметри та sweep-input; схема переносного файла належить P3. `NumericEntity.label` не є математичним символом.
+`LabDocument` містить єдиний авторитетний `items` зі stable IDs, числові записи `NumericEntity` (`parameter`/`input`) та прямокутний `viewport`. Mathematical item зберігає source, незалежні стилі/підписи/видимість і необов'язкові статичні bounds слайдера; папка й нотатка — буквальний текст. `parentId` посилається лише на папку, без циклів. Копіювання на межі store ізолює mutable вхідні дані. Необов’язкова `network` P2 зберігає модель, параметри та sweep-input; canonical `initialization` зберігає прийняті RandomSettings; [файловий формат P3](../../docs/FILE_FORMAT.md) переносить ці дані. `NumericEntity.label` не є математичним символом.
 
-Старі single-row construction patches нормалізуються один раз у `copyDocument()`. `expressionSource`/`expressionVisible`/styles/labels на snapshot — non-enumerable read views першого math item, без незалежного збереження. JSON/structuredClone містять `items`, `entities`, `viewport` та необов’язкову `network`; нові споживачі читають items за ID. `setItemSource(id,source)` зберігає native MathLive undo; `setExpressionSource()` — сумісний alias першого math item. `selectItem()`/`selectMathItem()` працюють з окремим `session.selectedItemId`.
+Старі single-row construction patches нормалізуються один раз у `copyDocument()`. `expressionSource`/`expressionVisible`/styles/labels на snapshot — non-enumerable read views першого math item, без незалежного збереження. JSON/structuredClone містять `items`, `entities`, `viewport`, `initialization` та необов’язкову `network`; нові споживачі читають items за ID. `setItemSource(id,source)` зберігає native MathLive undo; `setExpressionSource()` — сумісний alias першого math item. `selectItem()`/`selectMathItem()` працюють з окремим `session.selectedItemId`.
 
 `createNumericEntity({ kind, label, value })` створює UUID один раз; порядок, значення, назва й history його не генерують заново. `createEmptyDocument()` задає один порожній mathematical item `editor-expression`, порожній список числових сутностей та область `[-10, 10] × [-10, 10]` зі спільного frozen `defaultViewport`. Це також ціль кнопки [«Початковий вид» E2.9b](../plot/README.md#початковий-вид-e29b), яка використовує чинну `set-viewport`/history/no-op без окремої команди. Store копіює вхідні дані й повертає глибоко незмінні snapshots (`readonly` і `Object.freeze`), не заморожуючи об'єкти caller.
 
-`StoreSnapshot` відділяє авторитетний `document`, службові `versions`, `session` (selection і одна активна числова чернетка), `workspace` (бажані пропорції панелей) та стан history. Обчислених значень, кривих, кешів і задач Worker у документі немає; scheduler реалізовано окремо від store в E2.5–E2.7c. Selection зараз є станом сесії; відновлення вибору в переносному документі належить E5 разом із рештою STATE-01.
+`StoreSnapshot` відділяє авторитетний `document`, службові `versions`, `session` (selection і одна активна числова чернетка), `workspace` (бажані пропорції панелей) та стан history. Обчислених значень, кривих, кешів і задач Worker у документі немає; scheduler реалізовано окремо від store в E2.5–E2.7c. `work` містить stable documentId і назву, `resources` — immutable Blob assets без object URLs. Selection/workspace входять у переносний стан P3.
 ## API
 
 | Виклик | Поведінка |
@@ -23,7 +23,9 @@
 | `dispatch(command)` | `add`, `delete`, `set-values`, `rename`, `set-visible`, `reorder`, `set-viewport`, `set-curve-style`, `set-point-style`, `set-expression-visible`, `set-point-label`, `set-curve-label`. `set-values` атомарно змінює кілька записів. `reorder.ids` — точна перестановка всіх ID. |
 | `beginTransaction()` → `updateTransaction(command)` → `commitTransaction()` / `cancelTransaction()` | Один жест, описаний нижче. |
 | `undo()` / `redo()` | Попередні/наступні дані з новими службовими ревізіями. |
-| `replaceDocument(document)` | Внутрішня атомарна заміна, новий epoch і початкова history; без файлів та UI імпорту. |
+| `replaceDocument(document)` | Внутрішній wrapper: новий epoch, нова work metadata, порожні resources/selection/history; поточний workspace зберігається. |
+| `replaceWork({document,workspace,work,resources,selection})` | Повна validation перед однією атомарною публікацією, новий epoch і порожня history, припинення старої транзакції. |
+| `setWorkTitle(title)` | Валідована назва без математичної ревізії чи document undo-запису. |
 | `select(id \| null)` | Вибір існуючої сутності або очищення selection, без undo-запису. |
 | `setNumericDraft(id, text)` / `commitNumericDraft()` / `cancelNumericDraft()` | Текст окремо від останнього коректного значення. |
 
@@ -80,11 +82,11 @@ Selection не є undo-дією: звичайні зміни й undo/redo збе
 
 `StoreSnapshot.workspace: WorkspaceLayout` — частина того самого store, окрема від `LabDocument.viewport` та сесії числового вводу. `columns` — три додатні частки із сумою 1 (функції, графіки, права колонка); `networkRatio` — частка висоти мережі у правій колонці, строго між 0 та 1. Початкові значення: `[0.22, 0.5, 0.28]` і `0.58`. Об'єкт і tuple копіюються та заморожуються. Некоректний макет відхиляється до публікації; повтор того самого значення — no-op.
 
-**Політика history:** `setWorkspaceLayout` змінює лише `workspace`, зберігаючи посилання на `document`, `session` і `versions`. Resize не створює undo-записів, не обрізає redo і не перериває математичну транзакцію. Undo/redo та commit/cancel математичної транзакції не повертають старих розмірів панелей. `replaceDocument` також зберігає поточне компонування; API заміни workspace під час майбутнього імпорту належить E5. Перевірки політики — у [workspace.test.ts](../../test/unit/workspace.test.ts) та [браузерному fixture](../../test/browser/workspace.check.mjs).
+**Політика history:** `setWorkspaceLayout` змінює лише `workspace`, зберігаючи посилання на `document`, `session` і `versions`. Resize не створює undo-записів, не обрізає redo і не перериває математичну транзакцію. Undo/redo та commit/cancel математичної транзакції не повертають старих розмірів панелей. `replaceDocument` також зберігає поточне компонування; `replaceWork` P3 відновлює переданий workspace атомарно з усією демонстрацією. Перевірки політики — у [workspace.test.ts](../../test/unit/workspace.test.ts) та [браузерному fixture](../../test/browser/workspace.check.mjs).
 
 UI відображає бажані пропорції з мінімальними розмірами, не записуючи тимчасову проєкцію назад у store. Перехід на вузький екран не змінює workspace. Явний resize записує нові пропорції; Escape, `pointercancel`, втрата захоплення, зміна розміру робочої області під час жесту чи unmount повертають пропорції початку жесту. Це локальне скасування UI, а не document undo-транзакція. Поведінка клавіш і розміри описані в [README тулу](../../README.md#робочий-простір-e13).
 
-Зберігаються лише налаштування поточної сесії в пам'яті. Серіалізація workspace, відновлення після перезавантаження та згортання панелей не реалізовані. E1.3 покриває компонування в межах STATE-01, а не повний переносний стан демонстрації.
+Workspace живе в пам’яті та переноситься у файлі P3. Автовідновлення після перезавантаження та згортання панелей не реалізовані. E1.3 покриває компонування; повний перенос наявних типів додає P3.
 ## Стиль кривої E2.8b
 
 `LabDocument.curveStyle` — обов'язкові валідовані/скопійовані/frozen дані одного виразу. Точна схема, defaults та допустимі межі визначені в [plot/styles.ts](../plot/styles.ts) і описані в [контракті renderer](../plot/README.md#статичний-стиль-явної-кривої-e28b). `createEmptyDocument` задає типовий стиль. Некоректний стиль у команді або `replaceDocument` відхиляється до публікації документа, history, версій чи session.
@@ -117,10 +119,18 @@ UI відображає бажані пропорції з мінімальни�
 
 `dispatch({ type: 'set-curve-label', label })` атомарно копіює й заморожує дані до публікації; невалідні create/replace/command не змінюють snapshot, history, session або versions. Повтор text/visible — no-op зі збереженням snapshot/redo/підписок. Зміни підпису проходять спільну document history, включно з чергуванням із підписом точки, стилями й видимістю. Undo/redo зберігає найновіший MathLive-source та не змінює його власної history. Label-only дії зберігають об’єкт mathematical versions, геометрію й стилі.
 
-Під час активної числової транзакції звичайний dispatch відхиляється, controls вимкнені; numeric update/commit/cancel та undo/redo застосовують чинний спільний порядок. Source/крива/точка переходи не скидають жодного підпису. Файлова схема/persistence E5 не додається. [State/history tests](../../test/unit/curve-labels.test.ts), [session tests](../../test/unit/plot-renderer.test.ts).
+Під час активної числової транзакції звичайний dispatch відхиляється, controls вимкнені; numeric update/commit/cancel та undo/redo застосовують чинний спільний порядок. Source/крива/точка переходи не скидають жодного підпису. Цей підкрок E2.8f не додавав файлової схеми; поточний перенос реалізовано в [P3](../../docs/FILE_FORMAT.md). [State/history tests](../../test/unit/curve-labels.test.ts), [session tests](../../test/unit/plot-renderer.test.ts).
 
 ## Мережа package/P2
 
 `set-network`, `resize-network`, `network-value`, `network-slider`, `network-activation`, `network-sweep` та `copy-linked` використовують ту саму document history й token-owned транзакції. `MathItem.binding` зберігає network/neuron IDs і quantity z/a; source живого рядка не редагується через MathLive. `selectNetwork()` і `selectItem()` узгоджують `session.selectedNetworkId` із linked selection, включно з повторним вибором активного рядка після ребра. Видалений source не переприв'язується. Сама selection не є математичною зміною.
 
 Зміна sweep-input value збільшує inputRevision; fixed inputs, architecture, parameters, activations або вибір sweep-input — mathRevision. Slider bounds/step є presentation/document history. Повна політика resize та linked-copy — у [P2_RESULTS](../../docs/P2_RESULTS.md#реалізований-контракт); обчислені frame залишаються поза документом.
+
+## Межа epoch і файловий стан P3
+
+`network-initialization` — валідована document-команда без mathRevision; UI атомарно поєднує її з фактичними randomized параметрами. Незавершені поля distribution/scale/offset локальні. Import зберігає actual values без нового draw.
+
+File controller тримає primitive savepoint stamp поза document/history, keyed by store; remount UI не робить правки clean й не утримує bytes старих ресурсів. Dirty охоплює всі переносні поля. Export захоплює одну coherent snapshot; пізніші правки залишаються dirty.
+
+Новий epoch перемонтовує editors/parameter controls, скидає native MathLive undo/local drafts і припиняє старі transactions/jobs. Queued editor saves мають epoch fence; range updates потребують owned pointer/keyboard transaction. `replaceWork` не публікує проміжний workspace, resources чи selection. Невдала structural validation зберігає попередній snapshot і gesture. Формат/resource guards і compatibility мають одне основне місце — [FILE_FORMAT](../../docs/FILE_FORMAT.md).

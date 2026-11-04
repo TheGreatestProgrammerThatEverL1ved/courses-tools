@@ -1,0 +1,80 @@
+{
+  "format": "courses-tools/neural-network-lab",
+  "schemaVersion": 1,
+  "mathSemanticsVersion": 1,
+  "requiredCapabilities": [
+    "calculator.items.v1",
+    "initialization.v1"
+  ],
+  "metadata": {
+    "documentId": "golden-work",
+    "title": "Незалежний v1 fixture"
+  },
+  "document": {
+    "entities": [],
+    "items": [
+      {
+        "id": "golden-math",
+        "kind": "math",
+        "parentId": null,
+        "source": "2x-3",
+        "visible": true,
+        "curveStyle": {
+          "color": "#123456",
+          "width": 3,
+          "opacity": 0.75,
+          "line": "dashed"
+        },
+        "pointStyle": {
+          "color": "theme",
+          "size": 4,
+          "opacity": 1,
+          "marker": "filled"
+        },
+        "curveLabel": {
+          "text": "Пряма",
+          "visible": true
+        },
+        "pointLabel": {
+          "text": "",
+          "visible": false
+        }
+      }
+    ],
+    "viewport": {
+      "xMin": -2,
+      "xMax": 4,
+      "yMin": -5,
+      "yMax": 8
+    },
+    "initialization": {
+      "weights": {
+        "distribution": "normal",
+        "scale": 2,
+        "offset": -3
+      },
+      "biases": {
+        "distribution": "uniform",
+        "scale": 0,
+        "offset": 4
+      }
+    }
+  },
+  "selection": {
+    "selectedItemId": "golden-math",
+    "selectedEntityId": null,
+    "selectedNetworkId": null,
+    "numericDraft": null
+  },
+  "workspace": {
+    "columns": [
+      0.3,
+      0.4,
+      0.3
+    ],
+    "networkRatio": 0.5
+  },
+  "bindingStates": [],
+  "resourceIds": [],
+  "resources": []
+}

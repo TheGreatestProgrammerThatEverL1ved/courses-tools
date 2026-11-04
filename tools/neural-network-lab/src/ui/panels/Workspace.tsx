@@ -58,7 +58,7 @@ export function Workspace({ store }: { store: DocumentStore }) {
       Перетягніть межу або скористайтеся стрілками. Крок 10 пікселів, із Shift — 40.
       Home та End — граничні розміри. Escape скасовує перетягування.
     </p>
-    <Panel id="functions" title="Функції"><CalculatorList store={store} snapshot={snapshot} calculation={calculation} /><ExpressionVisibilityControls store={store} snapshot={snapshot} /><CurveStyleControls store={store} snapshot={snapshot} /><PointStyleControls store={store} snapshot={snapshot} /><ActivationHelp /></Panel>
+    <Panel id="functions" title="Функції"><CalculatorList key={snapshot.versions.documentEpoch} store={store} snapshot={snapshot} calculation={calculation} /><ExpressionVisibilityControls store={store} snapshot={snapshot} /><CurveStyleControls store={store} snapshot={snapshot} /><PointStyleControls store={store} snapshot={snapshot} /><ActivationHelp /></Panel>
     <Splitter {...splitter} split="functions" />
     <Panel id="graphs" title="Графіки"><PlotPanel store={store} transactionActive={snapshot.history.transactionActive} onCalculation={setCalculation} /></Panel>
     <Splitter {...splitter} split="graphs" />
@@ -69,11 +69,11 @@ export function Workspace({ store }: { store: DocumentStore }) {
           onClick={event => setInspectorOpener(event.currentTarget)}>Відкрити інспектор</button>
       </Panel>
       <Splitter {...splitter} split="network" />
-      <Panel id="controls" title="Пульт"><NetworkControls store={store} snapshot={snapshot} /><ParameterInspector store={store} snapshot={snapshot} calculation={calculation} /></Panel>
+      <Panel id="controls" title="Пульт"><NetworkControls key={`network-controls-${snapshot.versions.documentEpoch}`} store={store} snapshot={snapshot} /><ParameterInspector key={`parameter-inspector-${snapshot.versions.documentEpoch}`} store={store} snapshot={snapshot} calculation={calculation} /></Panel>
     </div>
     {inspectorOpener && <Inspector title="Інспектор" returnFocus={inspectorOpener} fallbackFocus={networkPanel}
       onClose={() => setInspectorOpener(null)}>
-      <ParameterInspector store={store} snapshot={snapshot} calculation={calculation} />
+      <ParameterInspector key={`parameter-inspector-${snapshot.versions.documentEpoch}`} store={store} snapshot={snapshot} calculation={calculation} />
     </Inspector>}
   </main>;
 }

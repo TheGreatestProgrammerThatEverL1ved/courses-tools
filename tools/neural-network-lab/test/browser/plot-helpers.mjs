@@ -219,7 +219,7 @@ export async function currentPlot(page, kind, step) {
 }
 
 // Кожен виклик має власні build, servers, browser, page stores і каталог артефактів.
-export async function createPlotHarness(t, name, fixturePlugins = []) {
+export async function createPlotHarness(t, name, fixturePlugins = [], fixtureRoot = 'plot-fixture') {
   const artifacts = resolve(process.env.NNLAB_ARTIFACTS || '/tmp/nnlab-e28a/browser', name);
   const temporary = await mkdtemp(join(tmpdir(), `nnlab-${name}-`));
   let server, production, browser;
@@ -244,7 +244,7 @@ export async function createPlotHarness(t, name, fixturePlugins = []) {
     assert.deepEqual(evidence.cleanup.serversListening, [false, false]);
   });
   await mkdir(artifacts, { recursive: true });
-  await build({ ...config, plugins: [...config.plugins, ...fixturePlugins], configFile: false, root: resolve(import.meta.dirname, 'plot-fixture'), logLevel: 'warn',
+  await build({ ...config, plugins: [...config.plugins, ...fixturePlugins], configFile: false, root: resolve(import.meta.dirname, fixtureRoot), logLevel: 'warn',
     build: { ...config.build, outDir: join(temporary, 'fixture/dist'), emptyOutDir: true } });
   server = await createToolServer({ tool: 'fixture', toolsDirectory: temporary }); server.listen(0, '127.0.0.1'); await once(server, 'listening');
   production = await createToolServer({ tool: 'neural-network-lab' }); production.listen(0, '127.0.0.1'); await once(production, 'listening');
@@ -273,7 +273,12 @@ export async function createPlotHarness(t, name, fixturePlugins = []) {
         removeEventListener(type, listener, options) { super.removeEventListener(type, this.bound?.get(listener) ?? listener, options); this.bound?.delete(listener); }
       };
     });
-    await page.goto(url); await page.locator('math-field').waitFor();
+    await page.goto(url);
+    try { await page.locator('math-field').waitFor(); }
+    catch(error){
+      const diagnostic=await Promise.race([page.evaluate(()=>({url:location.href,body:document.body.innerHTML.slice(0,1800),scripts:[...document.scripts].map(s=>s.src)})).catch(e=>({unavailable:e.message})),new Promise(resolve=>setTimeout(()=>resolve({unavailable:'observation deadline'}),1000))]);
+      error.message+=`\nStartup diagnostic ${JSON.stringify({errors,...diagnostic})}`;throw error;
+    }
     return page;
   }
   return { artifacts, browser, evidence, open, origin, productOrigin };

@@ -1,3 +1,7 @@
+import { copyAssets } from '../resources/store.ts';
+import type { ResourceAsset } from '../resources/store.ts';
+import { copyWork, copySelection, newWork } from '../persistence/work.ts';
+import type { WorkMetadata } from '../persistence/work.ts';
 import { hasNetworkEntity } from '../network/model.ts';
 import { mathItems, requireItem, requireMathItem, preserveItemSources } from './items.ts';
 import type { ItemId } from './items.ts';
@@ -20,6 +24,8 @@ export type EditorSession = Readonly<{
 }>;
 export type StoreSnapshot = Readonly<{
   document: LabDocument;
+  work: WorkMetadata;
+  resources: readonly ResourceAsset[];
   versions: DocumentVersions;
   session: EditorSession;
   workspace: WorkspaceLayout;
@@ -74,7 +80,7 @@ export function createDocumentStore(initialDocument: LabDocumentInput = createEm
   const listeners = new Set<Listener>();
   const initial=copyDocument(initialDocument);
   let snapshot: StoreSnapshot = Object.freeze({
-    document: initial,
+    document: initial, work:newWork(),resources:Object.freeze([]),
     versions: Object.freeze({ documentEpoch: 0, mathRevision: 0, inputRevision: 0, viewportRevision: 0 }),
     session: emptySession(initial),
     workspace: defaultWorkspaceLayout,
@@ -95,9 +101,10 @@ export function createDocumentStore(initialDocument: LabDocumentInput = createEm
     nextTransaction: Transaction | null,
     versions = advanceVersions(snapshot.versions, snapshot.document, document),
     workspace = snapshot.workspace,
+    work = snapshot.work, resources = snapshot.resources,
   ) {
     const next = Object.freeze({
-      document, versions, session, workspace,
+      document, versions, session, workspace, work, resources,
       history: Object.freeze({
         undoDepth: nextHistory.past.length, redoDepth: nextHistory.future.length,
         transactionActive: nextTransaction !== null,
@@ -148,6 +155,14 @@ export function createDocumentStore(initialDocument: LabDocumentInput = createEm
       if(!compareDocuments(snapshot.document,document).changed)return false;
       publish(document,snapshot.session,history,transaction);return true;
     }
+
+  function replaceWork(input:{document:LabDocumentInput;workspace:WorkspaceLayout;work:WorkMetadata;resources:readonly ResourceAsset[];selection?:EditorSession}):void {
+    assertWritable();
+    const document=copyDocument(input.document),workspace=copyWorkspaceLayout(input.workspace),work=copyWork(input.work),resources=copyAssets(input.resources);
+    const session=input.selection?copySelection(document,input.selection):emptySession(document);
+    const versions=Object.freeze({documentEpoch:increment(snapshot.versions.documentEpoch),mathRevision:0,inputRevision:0,viewportRevision:0});
+    publish(document,session,emptyHistory(),null,versions,workspace,work,resources);
+  }
 
   return {
     getSnapshot: (): StoreSnapshot => snapshot,
@@ -217,14 +232,12 @@ export function createDocumentStore(initialDocument: LabDocumentInput = createEm
     undo: (): boolean => navigate('undo'),
     redo: (): boolean => navigate('redo'),
     replaceDocument(document: LabDocumentInput): void {
-      assertWritable();
-      const candidate = copyDocument(document);
-      const versions = Object.freeze({
-        documentEpoch: increment(snapshot.versions.documentEpoch),
-        mathRevision: 0, inputRevision: 0, viewportRevision: 0,
-      });
-      // Успішна заміна завершує також відкритий жест. Валідація вище — до commit.
-      publish(candidate, emptySession(candidate), emptyHistory(), null, versions);
+      replaceWork({document,workspace:snapshot.workspace,work:newWork(),resources:[]});
+    },
+    replaceWork,
+    setWorkTitle(title:string):boolean {
+      assertWritable();const work=copyWork({...snapshot.work,title});if(work.title===snapshot.work.title)return false;
+      publish(snapshot.document,snapshot.session,history,transaction,snapshot.versions,snapshot.workspace,work);return true;
     },
     select(id: EntityId | null): boolean {
       assertWritable();

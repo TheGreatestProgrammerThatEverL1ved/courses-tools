@@ -9,7 +9,7 @@ const initial=(sources:string[])=>({...createEmptyDocument(),items:sources.map((
 
 test('package/P1: canonical clone, stable IDs, independent presentation, reorder and deep-copy isolation',()=>{
  const input=initial(['f(x)=x^2','f(3)','(2,4)']),store=createDocumentStore(input),start=store.getSnapshot();
- assert.deepEqual(Object.keys(start.document).sort(),['entities','items','viewport']);
+ assert.deepEqual(Object.keys(start.document).sort(),['entities','initialization','items','viewport']);
  assert.deepEqual(structuredClone(start.document),JSON.parse(JSON.stringify(start.document)));
  store.dispatch({type:'set-curve-style',id:'r0',style:{color:'#ff0000',width:4,opacity:0.5,line:'dashed'}});
  store.dispatch({type:'set-expression-visible',id:'r0',visible:false});

@@ -25,12 +25,14 @@
       <label>Тривалість <select id="duration"><option value="120000">2 хвилини</option><option value="300000" selected>5 хвилин</option><option value="600000">10 хвилин</option></select></label>
       <input id="scenario" type="hidden" value="E2.9i-comprehensive">
     </fieldset>
-    <p>Орієнтири: навігація точки й кривої; Undo/Redo; блокування виду; сторінка, controls і редактор; жести вашого пристрою. Порядок довільний, точні координати та паузи не потрібні.</p>
+    <p>Орієнтири C1: кілька формул зі спільними змінними; мережа, параметри й linked-криві; export/open/edit; Undo/Redo й скасування; навігація точки/кривої, блокування виду та жести вашого пристрою. Порядок довільний, точні координати та паузи не потрібні.</p>
   </details>
   <p id="record-status" role="status">Готово до комплексного тесту. Записи зберігаються лише за вашою дією.</p>
   <details id="observations"><summary>Спостереження після сеансу</summary>
     <p>Позначте теми, які спробували. Це опис покриття, а не автоматичне «пройдено».</p>
     <div id="coverage">
+      <label><input type="checkbox" name="coverage" value="calculator-network-file"> Калькулятор, мережа та переносний файл</label>
+      <label><input type="checkbox" name="coverage" value="parameters-bindings"> Параметри, активації, linked/copy та зріз</label>
       <label><input type="checkbox" name="coverage" value="navigation"> Навігація точки/кривої</label>
       <label><input type="checkbox" name="coverage" value="history"> Undo/Redo</label>
       <label><input type="checkbox" name="coverage" value="lock-page-editor"> Lock, сторінка та редактор</label>

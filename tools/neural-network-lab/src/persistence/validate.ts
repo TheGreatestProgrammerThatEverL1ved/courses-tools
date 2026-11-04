@@ -1,0 +1,72 @@
+import { copyDocument } from '../state/document.ts';
+import type { LabDocument } from '../state/document.ts';
+import { copyWorkspaceLayout } from '../state/workspace.ts';
+import type { WorkspaceLayout } from '../state/workspace.ts';
+import type { EditorSession } from '../state/store.ts';
+import type { NetworkBinding } from '../network/bindings.ts';
+import { bindingExists, bindingSource } from '../network/bindings.ts';
+import { parameters } from '../network/model.ts';
+import { copyWork, copySelection } from './work.ts';
+import type { WorkMetadata } from './work.ts';
+import { assertPortableData, exact, FILE_FORMAT, SCHEMA_VERSION, MATH_SEMANTICS_VERSION, CAPABILITIES, FILE_LIMITS } from './schema.ts';
+import type { PortableWork } from './schema.ts';
+
+/** Structural validation deliberately does not require source to parse: invalid
+ * mathematical drafts are data and receive isolated runtime diagnostics later. */
+export function validateStructure(input:unknown):PortableWork {
+ assertPortableData(input);
+ exact(input,['format','schemaVersion','mathSemanticsVersion','requiredCapabilities','metadata','document','selection','workspace','bindingStates','resourceIds','resources']);
+ if(input.format!==FILE_FORMAT)throw Error('Невідомий формат файла.');
+ if(input.schemaVersion!==SCHEMA_VERSION)throw Error(`Непідтримувана schemaVersion: ${String(input.schemaVersion)}.`);
+ if(input.mathSemanticsVersion!==MATH_SEMANTICS_VERSION)throw Error('Непідтримувана mathSemanticsVersion.');
+ if(!Array.isArray(input.requiredCapabilities)||input.requiredCapabilities.some(c=>typeof c!=='string'||!CAPABILITIES.includes(c))||new Set(input.requiredCapabilities).size!==input.requiredCapabilities.length)throw Error('Невідома або повторена обов’язкова capability.');
+ const need=(c:string)=>{if(!(input.requiredCapabilities as string[]).includes(c))throw Error(`Відсутня обов’язкова capability ${c}.`);};
+ need('calculator.items.v1');need('initialization.v1');
+ exact(input.metadata,['documentId','title']);copyWork(input.metadata as unknown as WorkMetadata);
+ exact(input.document,['entities','items','viewport','initialization'],['network']);
+ const d=input.document;
+ if(!Array.isArray(d.entities)||!Array.isArray(d.items))throw Error('Потрібні entities та items.');
+ exact(d.viewport,['xMin','xMax','yMin','yMax']);exact(d.initialization,['weights','biases']);
+ for(const s of [d.initialization.weights,d.initialization.biases])exact(s,['distribution','scale','offset']);
+ for(const entity of d.entities)exact(entity,['id','kind','label','value','visible']);
+ for(const item of d.items){
+  if(!item||typeof item!=='object')throw Error('Некоректний item.');
+  if(item.kind==='math'){
+   exact(item,['id','kind','parentId','source','visible','curveStyle','pointStyle','curveLabel','pointLabel'],['binding','slider']);
+   exact(item.curveStyle,['color','width','opacity','line']);exact(item.pointStyle,['color','size','opacity','marker']);
+   exact(item.curveLabel,['text','visible']);exact(item.pointLabel,['text','visible']);
+   if(item.slider!==undefined)exact(item.slider,['min','max','step']);
+   if(item.binding!==undefined){exact(item.binding,['networkId','neuronId','quantity']);need('network.feedforward.v1');if(item.source!==bindingSource(item.binding as unknown as NetworkBinding))throw Error('Source linked-рядка не відповідає binding.');}
+  }else if(item.kind==='folder')exact(item,['id','kind','parentId','text','collapsed']);
+  else if(item.kind==='note')exact(item,['id','kind','parentId','text']);
+  else throw Error('Непідтримуваний тип item.');
+ }
+ if(d.network!==undefined){
+  need('network.feedforward.v1');exact(d.network,['id','inputs','layers','sweepInputId']);
+  if(!Array.isArray(d.network.inputs)||!Array.isArray(d.network.layers))throw Error('Некоректна мережа.');
+  const parameter=(p:unknown,weight=false)=>{exact(p,weight?['id','value','slider','from']:['id','value','slider']);exact(p.slider,['min','max','step']);};
+  d.network.inputs.forEach(p=>parameter(p));
+  for(const layer of d.network.layers){exact(layer,['id','activation','neurons']);if(!Array.isArray(layer.neurons))throw Error('Потрібні нейрони.');for(const n of layer.neurons){exact(n,['id','bias','weights']);parameter(n.bias);if(!Array.isArray(n.weights))throw Error('Потрібні ваги.');n.weights.forEach(w=>parameter(w,true));}}
+ }
+ const document=copyDocument(d as unknown as LabDocument);
+ exact(input.workspace,['columns','networkRatio']);copyWorkspaceLayout(input.workspace as unknown as WorkspaceLayout);
+ exact(input.selection,['selectedEntityId','selectedItemId','selectedNetworkId','numericDraft']);
+ if(input.selection.numericDraft!==null)exact(input.selection.numericDraft,['entityId','text']);
+ copySelection(document,input.selection as unknown as EditorSession);
+ const ids=new Set<string>();const unique=(id:unknown)=>{if(typeof id!=='string'||!id.trim()||id.length>128||ids.has(id))throw Error('ID мають бути непорожніми й унікальними.');ids.add(id);};
+ document.entities.forEach(e=>unique(e.id));document.items.forEach(i=>unique(i.id));
+ if(document.network){const n=document.network;unique(n.id);parameters(n).forEach(p=>unique(p.id));for(const l of n.layers){unique(l.id);l.neurons.forEach(neuron=>unique(neuron.id));}}
+ if(!Array.isArray(input.bindingStates))throw Error('Потрібний стан bindings.');
+ const states=new Map<string,string>();for(const state of input.bindingStates){exact(state,['itemId','status']);if(typeof state.itemId!=='string'||states.has(state.itemId)||!['live','missing-source'].includes(state.status as string))throw Error('Некоректний стан binding.');states.set(state.itemId,state.status as string);}
+ const linked=document.items.filter(i=>i.kind==='math'&&i.binding);
+ if(states.size!==linked.length||linked.some(i=>i.kind==='math'&&states.get(i.id)!==(bindingExists(document.network,i.binding!)?'live':'missing-source')))throw Error('Binding відсутній без явного missing-source або status не відповідає джерелу.');
+ if(!Array.isArray(input.resourceIds)||!Array.isArray(input.resources)||input.resources.length>FILE_LIMITS.maxResources||input.resourceIds.length!==input.resources.length)throw Error('Некоректний manifest ресурсів.');
+ const resourceIds=new Set<string>();let bytes=0;
+ for(const asset of input.resources){exact(asset,['id','mediaType','byteLength','sha256','encoding','data']);unique(asset.id);
+  if(asset.mediaType!=='image/png'||asset.encoding!=='base64'||typeof asset.data!=='string'||!Number.isSafeInteger(asset.byteLength)||!(Number(asset.byteLength)>0&&Number(asset.byteLength)<=FILE_LIMITS.maxResourceBytes)||typeof asset.sha256!=='string'||!/^[a-f0-9]{64}$/.test(asset.sha256))throw Error('Непідтримуваний або пошкоджений PNG ресурс.');
+  resourceIds.add(asset.id as string);bytes+=asset.byteLength as number;
+ }
+ if(bytes>FILE_LIMITS.maxTotalResourceBytes||new Set(input.resourceIds).size!==input.resourceIds.length||input.resourceIds.some(id=>typeof id!=='string'||!resourceIds.has(id)))throw Error('Відсутній ресурс або перевищено сумарний бюджет байтів.');
+ if(input.resources.length)need('resources.png.v1');
+ return input as unknown as PortableWork;
+}

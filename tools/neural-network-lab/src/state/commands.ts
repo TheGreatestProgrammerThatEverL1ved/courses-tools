@@ -1,3 +1,5 @@
+import { copyRandomSettings } from '../network/initialization.ts';
+import type { RandomSettings } from '../network/initialization.ts';
 import { copyNetwork, resizeNetwork, setNetworkValue, setNetworkSlider } from '../network/model.ts';
 import type { Network } from '../network/model.ts';
 import type { ActivationName } from '../math/activations.ts';
@@ -14,6 +16,7 @@ import type { CurveStyle } from '../plot/styles.ts';
 import type { PointLabel } from '../plot/point-label.ts';
 
 export type DocumentCommand =
+  | { readonly type: 'network-initialization'; readonly settings:RandomSettings }
   | { readonly type: 'set-network'; readonly network?: Network }
   | { readonly type: 'resize-network'; readonly inputs:number; readonly hidden:readonly number[]; readonly outputs:number }
   | { readonly type: 'network-value'; readonly id:string; readonly value:number }
@@ -44,7 +47,7 @@ export type DocumentCommand =
 
 // Весь кандидат створюється/перевіряється до публікації; жодного запису в старий документ.
 export function applyCommand(document: LabDocument, command: DocumentCommand): LabDocument {
-  let network=document.network;
+  let network=document.network,initialization=document.initialization;
   const requireNetwork=()=>{if(!network)throw Error('Мережу не створено.');return network;};
   let entities = document.entities;
   let viewport = document.viewport;
@@ -55,6 +58,7 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
     items=items.map(i=>i.id===item.id?{...item,...patch}:i);
   }
   switch (command.type) {
+    case 'network-initialization':initialization=copyRandomSettings(command.settings);break;
     case 'set-network':network=command.network?copyNetwork(command.network):undefined;break;
     case 'resize-network':network=resizeNetwork(requireNetwork(),command.inputs,command.hidden,command.outputs);break;
     case 'network-value':network=setNetworkValue(requireNetwork(),command.id,command.value);break;
@@ -152,5 +156,5 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
       throw new Error(`Невідома команда: ${String(unreachable)}`);
     }
   }
-  return copyDocument({ entities, viewport, items, network });
+  return copyDocument({ entities, viewport, items, network, initialization });
 }

@@ -1,8 +1,8 @@
 import { copyNetwork, createNetwork } from './model.ts';
 import type { Network, Parameter } from './model.ts';
-export interface RandomSpec { readonly distribution:'uniform'|'normal'; readonly scale:number; readonly offset:number }
-export interface RandomSettings { readonly weights:RandomSpec; readonly biases:RandomSpec }
-export const defaultRandomSettings:RandomSettings={weights:{distribution:'uniform',scale:1,offset:0},biases:{distribution:'uniform',scale:1,offset:0}};
+import type { RandomSettings, RandomSpec } from './initialization.ts';
+export type { RandomSpec, RandomSettings } from './initialization.ts';
+export { defaultRandomSettings } from './initialization.ts';
 export function randomize(network:Network,settings:RandomSettings,random:()=>number=Math.random):Network{
   for(const spec of [settings.weights,settings.biases])if(!['uniform','normal'].includes(spec.distribution)||!Number.isFinite(spec.scale)||spec.scale<0||!Number.isFinite(spec.offset))throw Error('Розподіл потребує скінченних scale ≥ 0 та offset.');
   const draw=()=>{const value=random();if(!(value>=0&&value<1))throw Error('Некоректне випадкове джерело.');return value;};

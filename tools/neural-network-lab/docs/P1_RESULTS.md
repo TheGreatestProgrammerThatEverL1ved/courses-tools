@@ -37,7 +37,7 @@ C1 відбувається **після P3**, одним комплексним
 <a id="reviewer-gate-e3ed1fe"></a>
 ## Історичний незалежний gate e3ed1fe: архів перевірено в P3
 
-03.11.2026 користувач надав `courses-tools-p1-review-e3ed1fe.zip` поза Git. SHA-256 архіву `a36fa5fc2f0dab9f95bc5608d428131788bfe5633927a8f8d41fd1e758c5de0b`; усі 7 файлів manifest перевірено за розміром і SHA-256, розбіжностей немає. Прочитано REVIEW, повний reporter output, failure-index, typed diagnostic constant `20-30` та підсумки трьох quiet-прогонів. Архів і користувацькі записи збережено без змін; raw logs/dumps не комітяться.
+03.11.2026 користувач надав `courses-tools-p1-review-e3ed1fe.zip` поза Git. SHA-256 архіву `a36fa5fc2f0dab9f95bc5608d428131788bfe5633927a8f8d41fd1e758c5de0b`; усі 7 файлів manifest перевірено за розміром і SHA-256, розбіжностей немає. Прочитано REVIEW, повний reporter output, failure-index, typed diagnostic constant `20-30` та підсумки трьох quiet-прогонів. На той момент архів і користувацькі записи збережено без змін; raw logs/dumps не комітяться. 04.11.2026 тимчасовий reviewer ZIP видалено за прямим дорученням користувача після перенесення висновків; фізичні записи та native archives збережено.
 
 Reviewer-середовище: Node **24.22.1**, Chrome for Testing headless shell **153.0.8010.12**, Linux **6.18.57 x86_64**, `availableParallelism=8`, `cpu.max=800000 100000`, `memory.max=8589934592`. Команда: `NNLAB_CHROMIUM=/tmp/p1-verified-chrome/chrome-headless-shell-linux64/chrome-headless-shell NNLAB_ARTIFACTS=/tmp/p1-review-final-artifacts npm run test:browser -w @courses-tools/neural-network-lab`. Підсумок reporter: **139 pass / 94 fail / 8 cancelled**, 241 зареєстрований результат, 371133.23 ms, exit 1. Цей невдалий gate не замінено авторськими або quiet pass.
 

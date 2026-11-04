@@ -1,3 +1,4 @@
+import { createUuid } from '../ids.ts';
 import type { NetworkBinding } from '../network/bindings.ts';
 import { copyCurveStyle, copyPointStyle, defaultCurveStyle, defaultPointStyle } from '../plot/styles.ts';
 import type { CurveStyle, PointStyle } from '../plot/styles.ts';
@@ -21,12 +22,12 @@ export interface FolderItem extends ItemBase { readonly kind: 'folder'; readonly
 export interface NoteItem extends ItemBase { readonly kind: 'note'; readonly text: string }
 export type CalculatorItem = MathItem | FolderItem | NoteItem;
 export const PRIMARY_ITEM_ID = 'editor-expression';
-export function createMathItem(source = '', id: ItemId = crypto.randomUUID(), parentId: ItemId | null = null): MathItem {
+export function createMathItem(source = '', id: ItemId = createUuid(), parentId: ItemId | null = null): MathItem {
   return Object.freeze({ id, parentId, kind: 'math', source, visible: true,
     curveStyle: defaultCurveStyle, pointStyle: defaultPointStyle, curveLabel: defaultCurveLabel, pointLabel: defaultPointLabel });
 }
 export function createTextItem(kind: 'folder' | 'note', text = '', parentId: ItemId | null = null): FolderItem | NoteItem {
-  return Object.freeze({ id: crypto.randomUUID(), parentId, kind, text, ...(kind === 'folder' ? { collapsed: false } : {}) }) as FolderItem | NoteItem;
+  return Object.freeze({ id: createUuid(), parentId, kind, text, ...(kind === 'folder' ? { collapsed: false } : {}) }) as FolderItem | NoteItem;
 }
 export function copySlider(s: SliderSettings): SliderSettings {
   if (![s.min,s.max,s.step].every(Number.isFinite) || !(s.min<s.max) || !(s.step>0)

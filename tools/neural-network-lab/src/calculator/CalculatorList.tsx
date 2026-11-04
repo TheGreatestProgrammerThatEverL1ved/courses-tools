@@ -1,5 +1,5 @@
 import { bindingExists, neuronLabel } from '../network/bindings.ts';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { createMathItem, createTextItem, requireItem } from '../state/index.ts';
 import type { DocumentStore, StoreSnapshot, CalculatorItem, MathItem } from '../state/index.ts';
 import type { PlotDisplay } from '../plot/session.ts';
@@ -9,9 +9,14 @@ import { selectCanUndo, selectCanRedo } from '../state/index.ts';
 
 export function CalculatorList({store,snapshot,calculation}:{store:DocumentStore;snapshot:StoreSnapshot;calculation?:PlotDisplay}){
   const [error,setError]=useState('');const items=snapshot.document.items,active=snapshot.session.selectedItemId;
-  const rows=calculation?.calculation?.ok?calculation.calculation.value.rows:[];
+  // Pending frames must retain the previous result's layout. A temporary status
+  // line here would move a narrow page's plot and cancel its active gesture.
+  const accepted=useRef<PlotDisplay|undefined>(undefined);
+  useLayoutEffect(()=>{if(calculation?.phase!=='waiting')accepted.current=calculation;},[calculation]);
+  const display=calculation?.phase==='waiting'?accepted.current:calculation;
+  const rows=display?.calculation?.ok?display.calculation.value.rows:[];
   const results=new Map(rows.map(r=>[r.id,r]));
-  function focus(id:string){requestAnimationFrame(()=>{const row=document.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"]`);(row?.querySelector<HTMLElement>('math-field,textarea,button')??document.querySelector<HTMLElement>('[data-add-math]'))?.focus();});}
+  function focus(id:string){requestAnimationFrame(()=>{const row=document.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"]`);(row?.querySelector<HTMLElement>('math-field,textarea')??row?.querySelector<HTMLElement>('.item-formula button,summary')??document.querySelector<HTMLElement>('[data-add-math]'))?.focus();});}
   function perform(action:()=>void){try{action();setError('');}catch(e){setError((e as Error).message);}}
   function add(kind:'math'|'folder'|'note',afterId?:string){perform(()=>{
     const parent=afterId?requireItem(store.getSnapshot().document,afterId).parentId:null;
@@ -47,12 +52,15 @@ export function CalculatorList({store,snapshot,calculation}:{store:DocumentStore
       <button type="button" aria-label="Скасувати зміну списку" disabled={!selectCanUndo(snapshot)} onClick={()=>store.undo()}>↶</button>
       <button type="button" aria-label="Повторити зміну списку" disabled={!selectCanRedo(snapshot)} onClick={()=>store.redo()}>↷</button>
     </div>
-    <p className="calculator-help">Спільні змінні та функції доступні в усіх рядках незалежно від порядку. Для fit оберіть потрібний рядок.</p>
+    <details className="calculator-help"><summary>Введення й керування</summary><p>Введіть формулу, наприклад f(x)=x^2. Enter завершує ввід; Ctrl+Enter додає рядок; Esc виходить; Tab переходить далі. Спільні змінні та функції доступні в усіх рядках. Кольоровий кружок перемикає рисунок, ⋯ відкриває дії рядка. Для fit і стилів оберіть формулу.</p></details>
     {items.map((item,index)=>{
-      const {depth,hidden}=ancestors(item),number=item.kind==='math'?mathIndex++:0,result=results.get(item.id),plotError=calculation?.plotErrors?.[item.id];
+      const {depth,hidden}=ancestors(item),number=item.kind==='math'?mathIndex++:0,result=results.get(item.id),plotError=display?.plotErrors?.[item.id];
       return <section key={item.id} data-item-id={item.id} data-item-kind={item.kind} data-selected={active===item.id} hidden={hidden}
         style={{marginInlineStart:depth*12}} className="calculator-item" aria-label={item.kind==='math'?`Рядок ${number+1}`:item.kind==='folder'?'Папка':'Нотатка'}
         onFocusCapture={()=>{if(store.getSnapshot().session.selectedItemId!==item.id)store.selectItem(item.id);}}>
+        <details className="item-menu">
+          <summary aria-label={`Дії ${item.kind==='math'?`рядка ${number+1}`:item.kind==='folder'?'папки':'нотатки'}`} title="Дії рядка" onClick={event=>{if(snapshot.history.transactionActive)event.preventDefault();}}>⋯</summary>
+          <div className="item-menu-content">
         <div className="item-actions">
           <button type="button" aria-pressed={active===item.id} onClick={()=>store.selectItem(item.id)}>Обрати {item.kind==='math'?`рядок ${number+1}`:item.kind==='folder'?'папку':'нотатку'}</button>
           <button type="button" disabled={snapshot.history.transactionActive} aria-label="Дублювати item" onClick={()=>duplicate(item.id)}>⧉</button>
@@ -61,15 +69,29 @@ export function CalculatorList({store,snapshot,calculation}:{store:DocumentStore
           <button type="button" disabled={snapshot.history.transactionActive||index===items.length-1} aria-label="Перемістити item нижче" onClick={()=>move(item.id,1)}>↓</button>
           <button type="button" disabled={snapshot.history.transactionActive} aria-label="Видалити item" onClick={()=>remove(item.id)}>×</button>
         </div>
-        {item.kind==='math'?<>
-          {item.binding?<div className="linked-expression">
-            <p>Джерело: {bindingExists(snapshot.document.network,item.binding)?neuronLabel(snapshot.document.network!,item.binding.neuronId):'missing-source'} · {item.binding.quantity}. Жива формула змінюється через параметри моделі.</p>
+        <label className="item-parent">Папка item<select aria-label="Папка item" value={item.parentId??''} disabled={snapshot.history.transactionActive}
+          onChange={event=>perform(()=>{store.dispatch({type:'update-item',id:item.id,patch:{parentId:event.target.value||null}});})}>
+          <option value="">Поза папками</option>{items.filter(i=>i.kind==='folder'&&i.id!==item.id).map(folder=><option key={folder.id} value={folder.id}>{folder.kind==='folder'?folder.text||'Без назви':''}</option>)}
+        </select></label>
+          {item.kind==='math'&&item.binding&&<div className="linked-expression">
+            <p>Жива формула мережі. Редагуйте параметри в пульті.</p>
             <details><summary>Ідентифікатори джерела</summary>Мережа {item.binding.networkId}; нейрон {item.binding.neuronId}</details>
             <output data-linked-formula={item.id}>{calculation?.phase==='waiting'?'Оновлюється — попередня формула: ':''}{calculation?.network?.formulas[item.id]??'Очікування формули…'}</output>
             <button type="button" disabled={snapshot.history.transactionActive} onClick={()=>perform(()=>{store.dispatch({type:'copy-linked',id:item.id});})}>Створити незалежну копію</button>
-          </div>:<ExpressionEditor store={store} source={item.source} itemId={item.id} index={number} pasteMany={sources=>paste(item.id,sources)} addRow={()=>add('math',item.id)} />}
-          <output className="row-result" data-result-id={item.id} aria-live="polite">{!item.source.trim()?'Порожній рядок':calculation?.phase==='waiting'?'Обчислення…':plotError?`${plotError.code}: ${plotError.message}`:result?result.result.ok?result.result.value.kind==='scalar'?`= ${result.result.value.value}`:result.result.value.kind==='point'?`(${result.result.value.coordinates.join(', ')})`:result.kind==='curve'?'Явна крива':`Функція ${result.symbol}(${result.parameters.join(', ')})`:`${result.result.diagnostic.code}: ${result.result.diagnostic.message}`:calculation?.calculation&&!calculation.calculation.ok?calculation.calculation.diagnostic.message:'Очікування обчислення…'}</output>
-          {result&&!result.result.ok&&result.result.diagnostic.rowIds?.length?<p className="row-error">Залежні/конфліктні рядки: {result.result.diagnostic.rowIds.map(id=>{const position=items.findIndex(i=>i.id===id);return position<0?id:position+1;}).join(', ')}</p>:null}
+          </div>}
+          </div>
+        </details>
+        {item.kind==='math'?<>
+          <div className="item-formula">
+            <button type="button" className="row-visibility" aria-label={`Показувати рядок ${number+1} на графіку`} aria-pressed={item.visible} title={item.visible?'Приховати рисунок':'Показати рисунок'}
+              style={{color:(result?.kind==='point'?item.pointStyle.color:item.curveStyle.color)==='theme'?'var(--color-focus)':result?.kind==='point'?item.pointStyle.color:item.curveStyle.color}}
+              disabled={snapshot.history.transactionActive} onClick={()=>perform(()=>{store.dispatch({type:'set-expression-visible',id:item.id,visible:!item.visible});})}>{item.visible?'●':'○'}</button>
+            {item.binding?<button type="button" className="linked-source" aria-label={`Жива формула рядка ${number+1}`} onClick={()=>store.selectItem(item.id)}>
+              <span className="expression-number">{number+1}</span> {bindingExists(snapshot.document.network,item.binding)?`${item.binding.quantity==='z'?'z · ':''}${neuronLabel(snapshot.document.network!,item.binding.neuronId)}(x)`:'missing-source'} <span className="linked-badge">↗</span>
+            </button>:<ExpressionEditor store={store} source={item.source} itemId={item.id} index={number} pasteMany={sources=>paste(item.id,sources)} addRow={()=>add('math',item.id)} />}
+          </div>
+          <output className="row-result" data-result-id={item.id} aria-live="polite" aria-busy={calculation?.phase==='waiting'} style={{visibility:calculation?.phase==='waiting'?'hidden':undefined}}>{!item.source.trim()?'':plotError?`${plotError.code}: ${plotError.message}`:result?result.result.ok?result.result.value.kind==='scalar'?`= ${result.result.value.value}`:result.result.value.kind==='point'?`(${result.result.value.coordinates.join(', ')})`:'':`${result.result.diagnostic.code}: ${result.result.diagnostic.message}`:display?.calculation&&!display.calculation.ok?display.calculation.diagnostic.message:'Очікування обчислення…'}</output>
+          {result&&!result.result.ok&&result.result.diagnostic.rowIds?.length?<p className="row-error" style={{visibility:calculation?.phase==='waiting'?'hidden':undefined}}>Залежні/конфліктні рядки: {result.result.diagnostic.rowIds.map(id=>{const position=items.findIndex(i=>i.id===id);return position<0?id:position+1;}).join(', ')}</p>:null}
           <ScalarSlider item={item as MathItem} store={store} snapshot={snapshot} result={result} />
         </>:<>
           <label>{item.kind==='folder'?'Назва папки':'Текст нотатки'}<textarea value={item.text} disabled={snapshot.history.transactionActive}
@@ -77,10 +99,7 @@ export function CalculatorList({store,snapshot,calculation}:{store:DocumentStore
           {item.kind==='folder'&&<button type="button" aria-expanded={!item.collapsed} disabled={snapshot.history.transactionActive}
             onClick={()=>perform(()=>{store.dispatch({type:'update-item',id:item.id,patch:{collapsed:!item.collapsed}});})}>{item.collapsed?'Розгорнути':'Згорнути'} папку</button>}
         </>}
-        <label className="item-parent">Папка item<select aria-label="Папка item" value={item.parentId??''} disabled={snapshot.history.transactionActive}
-          onChange={event=>perform(()=>{store.dispatch({type:'update-item',id:item.id,patch:{parentId:event.target.value||null}});})}>
-          <option value="">Поза папками</option>{items.filter(i=>i.kind==='folder'&&i.id!==item.id).map(folder=><option key={folder.id} value={folder.id}>{folder.kind==='folder'?folder.text||'Без назви':''}</option>)}
-        </select></label>
+
       </section>;
     })}
     {error&&<p role="alert" className="expression-message">{error}</p>}

@@ -441,7 +441,6 @@ test('E2.7c: продуктовий renderer, числові координат�
     const source = await field.evaluate(f => f.value), undo = await field.evaluate(f => ({ undo: f.canUndo(), redo: f.canRedo() }));
     assert.equal(undo.undo, true);
     await page.keyboard.press('Tab'); await page.waitForFunction(() => document.activeElement?.classList.contains('keypad-toggle'));
-    await page.keyboard.press('Tab'); assert.equal(await page.getByLabel('Папка item',{exact:true}).evaluate(e=>e===document.activeElement),true);
     await page.keyboard.press('Tab'); const toggle = page.getByRole('checkbox', { name: 'Показувати графік', exact: true });
     assert.equal(await toggle.evaluate(el => el === document.activeElement), true); await page.keyboard.press('Space');
     await page.locator('.plot-panel[data-visible="false"]').waitFor();

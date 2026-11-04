@@ -1,3 +1,4 @@
+import { createUuid } from '../ids.ts';
 import { isActivationName } from '../math/activations.ts';
 import type { ActivationName } from '../math/activations.ts';
 import { copySlider } from '../state/items.ts';
@@ -9,7 +10,7 @@ export interface Weight extends Parameter { readonly from:string }
 export interface Neuron { readonly id:string; readonly bias:Parameter; readonly weights:readonly Weight[] }
 export interface Layer { readonly id:string; readonly activation:ActivationName; readonly neurons:readonly Neuron[] }
 export interface Network { readonly id:string; readonly inputs:readonly NetworkInput[]; readonly layers:readonly Layer[]; readonly sweepInputId:string }
-const id=()=>crypto.randomUUID();
+const id=()=>createUuid();
 const parameter=(value:number):Parameter=>({id:id(),value,slider:{min:-10,max:10,step:0.1}});
 // Internal work guard, not a settled O-04 performance guarantee.
 export const NETWORK_LIMITS=Object.freeze({maxInputs:32,maxLayers:12,maxNeurons:64,maxParameters:20_000});

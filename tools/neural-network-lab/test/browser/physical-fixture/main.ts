@@ -1,6 +1,6 @@
 // Test-only comprehensive session around the real App/store/Worker/renderer.
 import '../plot-fixture/main.tsx';
-import { boundedRecorder, observeInput } from './recorder.ts';
+import { boundedRecorder, canonicalRecorder, observeInput } from './recorder.ts';
 import { recordingPolicy } from './policy.ts';
 import { parameters } from '../../../src/network/model.ts';
 
@@ -29,6 +29,7 @@ function state() {
       y: visualViewport.offsetTop, width: visualViewport.width, height: visualViewport.height } };
 }
 function demonstration(){const s=window.__plot.store.getSnapshot();return {document:s.document,selection:s.session,workspace:s.workspace,work:s.work,resources:s.resources.map(({blob:_blob,...metadata})=>metadata)};}
+function canonicalContent(){const {document,...rest}=demonstration();const {viewport:_viewport,...content}=document;return JSON.stringify({...rest,document:content,selection:undefined,workspace:undefined});}
 function geometry() {
   const s = window.__plot.stats();
   return { box: s.box, width: s.width, height: s.height, points: s.points,
@@ -51,11 +52,11 @@ function begin(durationMs: number) {
   return { schema: 'nnlab-physical-v1', protocol: 'comprehensive-v1',
     build: document.querySelector('meta[name="physical-build"]')?.getAttribute('content'),
     started: new Date().toISOString(), metadata: metadata(),
-    limits: { durationMs, maxEvents: recordingPolicy.maxEvents, maxStates: recordingPolicy.maxStates },
+    limits: { durationMs, maxEvents: recordingPolicy.maxEvents, maxStates: recordingPolicy.maxStates,maxCanonicalEntries:recordingPolicy.maxCanonicalEntries,maxCanonicalUnits:recordingPolicy.maxCanonicalUnits },
     environment: { ua: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints,
       screen: { width: screen.width, height: screen.height }, window: [innerWidth, innerHeight] },
     initial: state(), initialDemonstration:demonstration(), initialGeometry: geometry(), setups: [] as InputRecord[],
-    events: boundedRecorder<InputRecord>(recordingPolicy.maxEvents), states: boundedRecorder<ReturnType<typeof state>>(recordingPolicy.maxStates) };
+    events: boundedRecorder<InputRecord>(recordingPolicy.maxEvents), states: boundedRecorder<ReturnType<typeof state>>(recordingPolicy.maxStates),canonical:canonicalRecorder() };
 }
 function syncButtons() {
   const active = window.__plot.store.getSnapshot().history.transactionActive;
@@ -70,8 +71,8 @@ function stop(reason: string) {
   if (!session || !detach) return;
   const incomplete = window.__plot.store.getSnapshot().history.transactionActive || contacts.size > 0;
   detach(); detach = undefined;
-  sealed = { ...session, events: session.events.entries, states: session.states.entries,
-    dropped: { events: session.events.dropped, states: session.states.dropped },
+  sealed = { ...session, events: session.events.entries, states: session.states.entries,canonical:session.canonical.entries,canonicalUnits:session.canonical.units,
+    dropped: { events: session.events.dropped, states: session.states.dropped,canonical:session.canonical.dropped },
     final: state(), finalDemonstration:demonstration(), finalGeometry: geometry(), stopped: new Date().toISOString(),
     reason: reason + (incomplete ? '; active-gesture; incomplete' : '') };
   saved = false;
@@ -79,7 +80,7 @@ function stop(reason: string) {
   syncButtons();
   (document.getElementById('observations') as HTMLDetailsElement).open = true;
   document.getElementById('progress')!.textContent = 'Запис завершено';
-  const partial = incomplete || session.events.dropped + session.states.dropped > 0;
+  const partial = incomplete || session.events.dropped + session.states.dropped + session.canonical.dropped > 0;
   status((partial ? 'Запис частковий. ' : 'Запис завершено. ') + 'Додайте спостереження та збережіть один файл сеансу.');
 }
 function preset(kind: string) {
@@ -125,6 +126,7 @@ button('start').onclick = async () => {
   (document.getElementById('observations') as HTMLDetailsElement).open = false;
   session = begin(durationMs); const current = session; sealed = undefined; saved = false;
   contacts.clear();
+  current.canonical.add(performance.now(),window.__plot.store.getSnapshot().versions.documentEpoch,canonicalContent());
   // Flags are finalized in the next task: a microtask can precede native host listeners.
   let task: number | undefined;
   const pending: (() => void)[] = [];
@@ -154,6 +156,7 @@ button('start').onclick = async () => {
       control: control && { tag: control.tagName, id: control.id,
         label: (control.getAttribute('aria-label') || control.getAttribute('title') || (control.tagName === 'BUTTON' ? control.textContent : '') || '').slice(0, 120) },
       overBoard: path.some(el => el.classList.contains('plot-board')), before: state() };
+    if(control instanceof HTMLInputElement||control instanceof HTMLSelectElement||control instanceof HTMLTextAreaElement)record.value={text:control.value.slice(0,2000),...('checked' in control?{checked:control.checked}:{}),...(control instanceof HTMLInputElement&&control.files?{files:[...control.files].map(f=>({name:f.name,size:f.size,type:f.type}))}:{})};
     if (event instanceof WheelEvent) {
       const mode = event.deltaMode;
       Object.assign(record, { mode, dx: event.deltaX, dy: event.deltaY, dz: event.deltaZ });
@@ -175,7 +178,7 @@ button('start').onclick = async () => {
     pending.push(() => { record.defaultPrevented = prevented(); record.afterDispatch = state(); current.events.add(record); });
     task ??= window.setTimeout(finalize, 0);
   }, document.querySelector('.plot-board'));
-  const addState = () => { if (!current.states.add(state())) stop('capacity-limit; incomplete'); };
+  const addState = () => { const s=window.__plot.store.getSnapshot();if(!current.canonical.add(performance.now(),s.versions.documentEpoch,canonicalContent())){stop('canonical-capacity-limit; incomplete');return;}if (!current.states.add(state())) stop('capacity-limit; incomplete'); };
   const unsubscribe = window.__plot.store.subscribe(addState);
   visualViewport?.addEventListener('resize', addState, { passive: true });
   visualViewport?.addEventListener('scroll', addState, { passive: true });
@@ -222,3 +225,23 @@ for (const kind of ['point', 'curve']) button(kind).onclick = () => preset(kind)
 window.__plot.store.subscribe(syncButtons);
 window.addEventListener('pagehide', () => detach?.(), { once: true });
 syncButtons();
+
+
+// Optional C1 preparation uses the same file input/Worker/atomic import as users.
+const scene=document.querySelector('meta[name="physical-scene"]')?.getAttribute('content');
+if(scene){
+ preparing=true;syncButtons();status('Готуємо комплексну демонстрацію C1…');
+ void (async()=>{
+  const response=await fetch(scene);if(!response.ok)throw Error('Не вдалося отримати демонстрацію C1.');
+  const file=new File([await response.blob()],'C1.nnlab.json',{type:'application/json'});
+  await new Promise<void>((resolve,reject)=>{
+   let observer:MutationObserver|undefined;
+   const timer=window.setTimeout(()=>{observer?.disconnect();off();reject(Error('Не вдалося підготувати C1; перегляньте повідомлення імпорту.'));},10000);
+   const finish=()=>{clearTimeout(timer);observer?.disconnect();off();resolve();};
+   const off=window.__plot.store.subscribe(()=>{if(window.__plot.store.getSnapshot().work.documentId==='c1-calculator-network-v1')finish();});
+   const open=()=>{const input=document.querySelector<HTMLInputElement>('input[type="file"]');if(!input)return;observer?.disconnect();const transfer=new DataTransfer();transfer.items.add(file);input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));};
+   observer=new MutationObserver(open);observer.observe(document.getElementById('root')!,{subtree:true,childList:true});open();
+  });
+  status('Демонстрацію C1 підготовлено. Вкажіть пристрій і почніть один запис.');
+ })().catch(error=>status(String(error.message))).finally(()=>{preparing=false;syncButtons();});
+}

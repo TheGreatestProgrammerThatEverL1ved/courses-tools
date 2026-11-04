@@ -49,7 +49,7 @@
 
 Файл перевіряється в окремому Worker до заміни роботи. Невідомі версії/capabilities, пошкоджена структура чи ресурси відхиляються; помилковий математичний source зберігається як чернетка. Dirty-dialog пропонує export/replace/cancel; download поточного файла не підтверджує заміну. Успіх атомарно відновлює весь стан у новому epoch з порожньою history; роботу можна далі редагувати. Image placement E8.1 і локальна бібліотека ще не реалізовані.
 
-[Формат, guards і сумісність](docs/FILE_FORMAT.md), [перевірки та межі готовності P3](docs/P3_RESULTS.md). [Один комплексний C1](docs/C1_ACCEPTANCE.md) підготовлено після review P3; фізичний сеанс ще не проведено. Production preview B та відкриті E2.9i/E2.9/PERF/O-04 збережено.
+[Формат, guards і сумісність](docs/FILE_FORMAT.md), [перевірки та межі готовності P3](docs/P3_RESULTS.md). [Один комплексний C1](docs/C1_ACCEPTANCE.md) виконується в тому самому продовженні P3 після LAN-fix і runtime checkpoint commit. Production preview B та відкриті E2.9i/E2.9/PERF/O-04 збережено.
 
 ## Документація
 

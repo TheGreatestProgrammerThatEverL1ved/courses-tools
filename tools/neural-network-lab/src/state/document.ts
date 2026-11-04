@@ -1,3 +1,4 @@
+import { createUuid } from '../ids.ts';
 import { copyRandomSettings, defaultRandomSettings } from '../network/initialization.ts';
 import type { RandomSettings } from '../network/initialization.ts';
 import { copyNetwork } from '../network/model.ts';
@@ -46,7 +47,7 @@ export type LabDocumentInput = LabDocument | Omit<LabDocument,'items'> | (Pick<L
 export function createNumericEntity(
   data: Pick<NumericEntity, 'kind' | 'label' | 'value'>,
 ): NumericEntity {
-  const entity = { ...data, id: crypto.randomUUID() as EntityId, visible: true };
+  const entity = { ...data, id: createUuid() as EntityId, visible: true };
   validateEntity(entity);
   return Object.freeze(entity);
 }

@@ -2,7 +2,7 @@
 import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,10 +11,11 @@ import config from '../../vite.config.ts';
 import { createToolServer } from '../../../../server.mjs';
 import { recordingPolicy } from './physical-fixture/policy.ts';
 
-export async function servePhysical({ host = '127.0.0.1', port = 4173, vitePlugins = [], validateReport = () => true,
+export async function servePhysical({ host = '127.0.0.1', port = 4173, scene = false, vitePlugins = [], validateReport = () => true,
   artifacts = process.env.NNLAB_PHYSICAL_ARTIFACTS || join(process.env.XDG_DATA_HOME || join(homedir(), '.local/share'), 'courses-tools/nnlab-e29i-sessions') } = {}) {
   const temporary = await mkdtemp(join(tmpdir(), 'nnlab-physical-'));
   const token = randomBytes(24).toString('hex');
+  const demonstration=scene?await readFile(new URL('../fixtures/persistence/c1-demonstration.nnlab.json',import.meta.url)):undefined;
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
   let server;
   try {
@@ -22,11 +23,12 @@ export async function servePhysical({ host = '127.0.0.1', port = 4173, vitePlugi
     await build({ ...config, configFile: false, root: resolve(import.meta.dirname, 'physical-fixture'), logLevel: 'warn',
       plugins: [...config.plugins, ...vitePlugins, { name: 'physical-session', transformIndexHtml: () => [
         { tag: 'meta', attrs: { name: 'physical-build', content: head }, injectTo: 'head' },
-        { tag: 'meta', attrs: { name: 'physical-token', content: token }, injectTo: 'head' }] }],
+        { tag: 'meta', attrs: { name: 'physical-token', content: token }, injectTo: 'head' },...(scene?[{tag:'meta',attrs:{name:'physical-scene',content:'/c1.nnlab.json'},injectTo:'head'}]:[])] }],
       build: { ...config.build, outDir: join(temporary, 'fixture/dist'), emptyOutDir: true } });
     server = await createToolServer({ tool: 'fixture', toolsDirectory: temporary });
     const [staticHandler] = server.listeners('request'); server.removeAllListeners('request');
     server.on('request', async (req, res) => {
+      if(req.url==='/c1.nnlab.json'&&demonstration){res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename=C1.nnlab.json'}).end(demonstration);return;}
       if (req.url !== '/__physical') return staticHandler(req, res);
       if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json'
         || req.headers.origin !== `http://${req.headers.host}`) { res.writeHead(403).end(); return; }
@@ -38,10 +40,12 @@ export async function servePhysical({ host = '127.0.0.1', port = 4173, vitePlugi
         const report = JSON.parse(Buffer.concat(parts).toString());
         if (report.token !== token || report.schema !== 'nnlab-physical-v1'
           || report.build !== head || !Array.isArray(report.events) || report.events.length > recordingPolicy.maxEvents
-          || !Array.isArray(report.states) || report.states.length > recordingPolicy.maxStates || !validateReport(report)) { res.writeHead(400).end(); return; }
+          || !Array.isArray(report.states) || report.states.length > recordingPolicy.maxStates
+          || (report.canonical!==undefined&&(!Array.isArray(report.canonical)||report.canonical.length>recordingPolicy.maxCanonicalEntries||report.canonical.some(e=>typeof e?.json!=='string')||report.canonical.reduce((sum,e)=>sum+e.json.length,0)>recordingPolicy.maxCanonicalUnits)) || !validateReport(report)) { res.writeHead(400).end(); return; }
         delete report.token;
         const name = `${Date.now()}-${randomBytes(4).toString('hex')}.json`;
         await writeFile(join(artifacts, name), JSON.stringify(report, null, 2), { flag: 'wx' });
+        console.log(JSON.stringify({recorded:name,build:head,bytes:size,at:new Date().toISOString()}));
         res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(name);
       } catch { if (!res.headersSent) res.writeHead(400).end(); }
     });
@@ -55,7 +59,7 @@ export async function servePhysical({ host = '127.0.0.1', port = 4173, vitePlugi
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const harness = await servePhysical({ host: process.env.NNLAB_PHYSICAL_HOST || '127.0.0.1',
-    port: Number(process.env.NNLAB_PHYSICAL_PORT || 4173) });
+    port: Number(process.env.NNLAB_PHYSICAL_PORT || 4173),scene:process.env.NNLAB_PHYSICAL_SCENE==='c1' });
   console.log(JSON.stringify({ origin: harness.origin, head: harness.head, artifacts: harness.artifacts }));
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { await harness.close(); process.exit(0); });
 }

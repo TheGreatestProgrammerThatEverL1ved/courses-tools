@@ -1,0 +1,470 @@
+{
+  "format": "courses-tools/neural-network-lab",
+  "schemaVersion": 1,
+  "mathSemanticsVersion": 1,
+  "requiredCapabilities": [
+    "calculator.items.v1",
+    "network.feedforward.v1",
+    "initialization.v1"
+  ],
+  "metadata": {
+    "documentId": "c1-calculator-network-v1",
+    "title": "Комплексна демонстрація C1"
+  },
+  "document": {
+    "entities": [],
+    "items": [
+      {
+        "id": "c1-calculator",
+        "kind": "folder",
+        "parentId": null,
+        "text": "Спільні формули",
+        "collapsed": false
+      },
+      {
+        "id": "c1-a",
+        "kind": "math",
+        "parentId": "c1-calculator",
+        "source": "a=2",
+        "visible": false,
+        "curveStyle": {
+          "color": "theme",
+          "width": 2,
+          "opacity": 1,
+          "line": "solid"
+        },
+        "pointStyle": {
+          "color": "theme",
+          "size": 4,
+          "opacity": 1,
+          "marker": "filled"
+        },
+        "curveLabel": {
+          "text": "",
+          "visible": false
+        },
+        "pointLabel": {
+          "text": "",
+          "visible": false
+        },
+        "slider": {
+          "min": -4,
+          "max": 4,
+          "step": 0.25
+        }
+      },
+      {
+        "id": "c1-function",
+        "kind": "math",
+        "parentId": "c1-calculator",
+        "source": "f(t)=a*t",
+        "visible": true,
+        "curveStyle": {
+          "color": "theme",
+          "width": 2,
+          "opacity": 1,
+          "line": "solid"
+        },
+        "pointStyle": {
+          "color": "theme",
+          "size": 4,
+          "opacity": 1,
+          "marker": "filled"
+        },
+        "curveLabel": {
+          "text": "",
+          "visible": false
+        },
+        "pointLabel": {
+          "text": "",
+          "visible": false
+        }
+      },
+      {
+        "id": "c1-curve",
+        "kind": "math",
+        "parentId": "c1-calculator",
+        "source": "f(x)+1",
+        "visible": true,
+        "curveStyle": {
+          "color": "#336699",
+          "width": 3,
+          "opacity": 1,
+          "line": "solid"
+        },
+        "pointStyle": {
+          "color": "theme",
+          "size": 4,
+          "opacity": 1,
+          "marker": "filled"
+        },
+        "curveLabel": {
+          "text": "f(x)+1",
+          "visible": true
+        },
+        "pointLabel": {
+          "text": "",
+          "visible": false
+        }
+      },
+      {
+        "id": "c1-point",
+        "kind": "math",
+        "parentId": "c1-calculator",
+        "source": "(a,f(a))",
+        "visible": true,
+        "curveStyle": {
+          "color": "theme",
+          "width": 2,
+          "opacity": 1,
+          "line": "solid"
+        },
+        "pointStyle": {
+          "color": "#a03388",
+          "size": 6,
+          "opacity": 1,
+          "marker": "open"
+        },
+        "curveLabel": {
+          "text": "",
+          "visible": false
+        },
+        "pointLabel": {
+          "text": "A",
+          "visible": true
+        }
+      },
+      {
+        "id": "c1-note",
+        "kind": "note",
+        "parentId": "c1-calculator",
+        "text": "a приховано, але f та точка A залежать від a. Мережа нижче незалежна від калькуляторного a."
+      },
+      {
+        "id": "c1-network-folder",
+        "kind": "folder",
+        "parentId": null,
+        "text": "Мережа та зріз",
+        "collapsed": false
+      },
+      {
+        "id": "c1-linked-z",
+        "kind": "math",
+        "parentId": "c1-network-folder",
+        "source": "network:c1-network:c1-h1:z",
+        "visible": false,
+        "curveStyle": {
+          "color": "#8050a0",
+          "width": 3,
+          "opacity": 1,
+          "line": "solid"
+        },
+        "pointStyle": {
+          "color": "theme",
+          "size": 4,
+          "opacity": 1,
+          "marker": "filled"
+        },
+        "curveLabel": {
+          "text": "z h1",
+          "visible": true
+        },
+        "pointLabel": {
+          "text": "",
+          "visible": false
+        },
+        "binding": {
+          "networkId": "c1-network",
+          "neuronId": "c1-h1",
+          "quantity": "z"
+        }
+      },
+      {
+        "id": "c1-linked-y1",
+        "kind": "math",
+        "parentId": "c1-network-folder",
+        "source": "network:c1-network:c1-y1:a",
+        "visible": true,
+        "curveStyle": {
+          "color": "#14804a",
+          "width": 3,
+          "opacity": 1,
+          "line": "solid"
+        },
+        "pointStyle": {
+          "color": "theme",
+          "size": 4,
+          "opacity": 1,
+          "marker": "filled"
+        },
+        "curveLabel": {
+          "text": "y1",
+          "visible": true
+        },
+        "pointLabel": {
+          "text": "",
+          "visible": false
+        },
+        "binding": {
+          "networkId": "c1-network",
+          "neuronId": "c1-y1",
+          "quantity": "a"
+        }
+      },
+      {
+        "id": "c1-linked-y2",
+        "kind": "math",
+        "parentId": "c1-network-folder",
+        "source": "network:c1-network:c1-y2:a",
+        "visible": true,
+        "curveStyle": {
+          "color": "#b36b00",
+          "width": 3,
+          "opacity": 1,
+          "line": "dashed"
+        },
+        "pointStyle": {
+          "color": "theme",
+          "size": 4,
+          "opacity": 1,
+          "marker": "filled"
+        },
+        "curveLabel": {
+          "text": "y2",
+          "visible": true
+        },
+        "pointLabel": {
+          "text": "",
+          "visible": false
+        },
+        "binding": {
+          "networkId": "c1-network",
+          "neuronId": "c1-y2",
+          "quantity": "a"
+        }
+      }
+    ],
+    "viewport": {
+      "xMin": -5,
+      "xMax": 5,
+      "yMin": -5,
+      "yMax": 10
+    },
+    "initialization": {
+      "weights": {
+        "distribution": "uniform",
+        "scale": 1,
+        "offset": 0
+      },
+      "biases": {
+        "distribution": "uniform",
+        "scale": 1,
+        "offset": 0
+      }
+    },
+    "network": {
+      "id": "c1-network",
+      "inputs": [
+        {
+          "id": "c1-x1",
+          "value": 2,
+          "slider": {
+            "min": -5,
+            "max": 5,
+            "step": 0.25
+          }
+        },
+        {
+          "id": "c1-x2",
+          "value": 1,
+          "slider": {
+            "min": -5,
+            "max": 5,
+            "step": 0.25
+          }
+        }
+      ],
+      "layers": [
+        {
+          "id": "c1-hidden",
+          "activation": "identity",
+          "neurons": [
+            {
+              "id": "c1-h1",
+              "bias": {
+                "id": "c1-h1-bias",
+                "value": 0,
+                "slider": {
+                  "min": -5,
+                  "max": 5,
+                  "step": 0.25
+                }
+              },
+              "weights": [
+                {
+                  "id": "c1-h1-w1",
+                  "value": 1,
+                  "slider": {
+                    "min": -5,
+                    "max": 5,
+                    "step": 0.25
+                  },
+                  "from": "c1-x1"
+                },
+                {
+                  "id": "c1-h1-w2",
+                  "value": 1,
+                  "slider": {
+                    "min": -5,
+                    "max": 5,
+                    "step": 0.25
+                  },
+                  "from": "c1-x2"
+                }
+              ]
+            },
+            {
+              "id": "c1-h2",
+              "bias": {
+                "id": "c1-h2-bias",
+                "value": 1,
+                "slider": {
+                  "min": -5,
+                  "max": 5,
+                  "step": 0.25
+                }
+              },
+              "weights": [
+                {
+                  "id": "c1-h2-w1",
+                  "value": -1,
+                  "slider": {
+                    "min": -5,
+                    "max": 5,
+                    "step": 0.25
+                  },
+                  "from": "c1-x1"
+                },
+                {
+                  "id": "c1-h2-w2",
+                  "value": 2,
+                  "slider": {
+                    "min": -5,
+                    "max": 5,
+                    "step": 0.25
+                  },
+                  "from": "c1-x2"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "c1-output",
+          "activation": "identity",
+          "neurons": [
+            {
+              "id": "c1-y1",
+              "bias": {
+                "id": "c1-y1-bias",
+                "value": 1,
+                "slider": {
+                  "min": -5,
+                  "max": 5,
+                  "step": 0.25
+                }
+              },
+              "weights": [
+                {
+                  "id": "c1-y1-w1",
+                  "value": 2,
+                  "slider": {
+                    "min": -5,
+                    "max": 5,
+                    "step": 0.25
+                  },
+                  "from": "c1-h1"
+                },
+                {
+                  "id": "c1-y1-w2",
+                  "value": -1,
+                  "slider": {
+                    "min": -5,
+                    "max": 5,
+                    "step": 0.25
+                  },
+                  "from": "c1-h2"
+                }
+              ]
+            },
+            {
+              "id": "c1-y2",
+              "bias": {
+                "id": "c1-y2-bias",
+                "value": -1,
+                "slider": {
+                  "min": -5,
+                  "max": 5,
+                  "step": 0.25
+                }
+              },
+              "weights": [
+                {
+                  "id": "c1-y2-w1",
+                  "value": 1,
+                  "slider": {
+                    "min": -5,
+                    "max": 5,
+                    "step": 0.25
+                  },
+                  "from": "c1-h1"
+                },
+                {
+                  "id": "c1-y2-w2",
+                  "value": 1,
+                  "slider": {
+                    "min": -5,
+                    "max": 5,
+                    "step": 0.25
+                  },
+                  "from": "c1-h2"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "sweepInputId": "c1-x1"
+    }
+  },
+  "selection": {
+    "selectedEntityId": null,
+    "selectedItemId": "c1-linked-y1",
+    "selectedNetworkId": "c1-h1-w1",
+    "numericDraft": null
+  },
+  "workspace": {
+    "columns": [
+      0.26,
+      0.46,
+      0.28
+    ],
+    "networkRatio": 0.55
+  },
+  "bindingStates": [
+    {
+      "itemId": "c1-linked-z",
+      "status": "live"
+    },
+    {
+      "itemId": "c1-linked-y1",
+      "status": "live"
+    },
+    {
+      "itemId": "c1-linked-y2",
+      "status": "live"
+    }
+  ],
+  "resourceIds": [],
+  "resources": []
+}

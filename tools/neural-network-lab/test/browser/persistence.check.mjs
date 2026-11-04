@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { withResidentMeasurement } from './resource-resident.ts';
 import { join } from 'node:path';
 import { createPlotHarness,publication } from './plot-helpers.mjs';
 const snap=page=>page.evaluate(()=>window.__plot.store.getSnapshot());
@@ -11,11 +11,6 @@ const picker=page=>page.getByLabel('Файл .nnlab.json',{exact:true});
 const title=page=>page.getByLabel('Назва роботи',{exact:true});
 async function importFile(page,buffer,name='сцена.nnlab.json'){await picker(page).setInputFiles({name,mimeType:'application/json',buffer});}
 async function download(page,button){const event=page.waitForEvent('download');await button.click();const file=await event;return {file,bytes:await readFile(await file.path())};}
-function chromeResidentBytes(){
- const rows=execFileSync('ps',['-eo','pid,ppid,rss,args'],{encoding:'utf8'}).trim().split('\n').slice(1).map(line=>{const [pid,ppid,rss,...args]=line.trim().split(/\s+/);return {pid:Number(pid),ppid:Number(ppid),rss:Number(rss)*1024,args:args.join(' ')};});
- const descendants=new Set([process.pid]);for(let changed=true;changed;){changed=false;for(const row of rows)if(descendants.has(row.ppid)&&!descendants.has(row.pid)){descendants.add(row.pid);changed=true;}}
- return rows.filter(r=>descendants.has(r.pid)&&/chrome/.test(r.args)).reduce((sum,r)=>sum+r.rss,0);
-}
 const png=await readFile(new URL('../fixtures/persistence/owned-pixels.png',import.meta.url));
 const record={id:'owned-pixels',mediaType:'image/png',encoding:'base64',byteLength:png.length,sha256:createHash('sha256').update(png).digest('hex'),data:png.toString('base64')};
 
@@ -51,9 +46,9 @@ test('package/P3: browser file roundtrip, isolated validation, atomic import and
   const before=await snap(page),bad=structuredClone(data);bad.resources[0].sha256='0'.repeat(64);await importFile(page,Buffer.from(JSON.stringify(bad)));await page.getByRole('alert').filter({hasText:'SHA-256'}).waitFor();assert.deepEqual(await snap(page),before);
   const corrupt=structuredClone(data);const bytes=Buffer.from(png);bytes.fill(0,33);corrupt.resources[0].data=bytes.toString('base64');corrupt.resources[0].sha256=createHash('sha256').update(bytes).digest('hex');await importFile(page,Buffer.from(JSON.stringify(corrupt)));await page.getByRole('alert').filter({hasText:'декодувати'}).waitFor();assert.deepEqual(await snap(page),before);
   const fresh=await h.open(t);await importFile(fresh,saved.bytes);await current(fresh);assert.equal((await snap(fresh)).resources[0].sha256,record.sha256);const leases=await fresh.evaluate(()=>window.__files.leases());assert.equal(leases.count,1);assert.equal(leases.after,0);assert.equal(await fresh.evaluate(async url=>{try{await fetch(url);return true;}catch{return false;}},leases.url),false);
-  const generated=await page.evaluate(()=>window.__files.generatedResource());const residentBefore=chromeResidentBytes();let residentObservedMax=residentBefore;const sampling=setInterval(()=>{residentObservedMax=Math.max(residentObservedMax,chromeResidentBytes());},50);let report;
-  try{report=await page.evaluate(r=>window.__files.roundtripResource(r),generated);}finally{clearInterval(sampling);}
-  report.resident={before:residentBefore,observedMax:residentObservedMax,after:chromeResidentBytes(),scope:'sum of this test Chrome descendant RSS; shared pages counted per process; 50ms samples, not guaranteed peak'};assert.ok(residentBefore>0);assert.equal(report.creates,3);assert.equal(report.closes,3);assert.equal(report.hash,generated.sha256);assert.equal(report.resourceBytes,generated.byteLength);h.evidence.resourceRoundtrip=report;
+  const generated=await page.evaluate(()=>window.__files.generatedResource());
+  const {value:report,resident}=await withResidentMeasurement(()=>page.evaluate(r=>window.__files.roundtripResource(r),generated),{enabled:process.env.NNLAB_RESOURCE_RSS==='1'});
+  report.resident=resident;assert.equal(report.creates,3);assert.equal(report.closes,3);assert.equal(report.hash,generated.sha256);assert.equal(report.resourceBytes,generated.byteLength);h.evidence.resourceRoundtrip=report;
  });
  await t.test('accepted random settings/realized parameters survive import without a new draw',async t=>{
   const page=await h.open(t);await page.getByRole('button',{name:'Контрольний приклад',exact:true}).click();await current(page);

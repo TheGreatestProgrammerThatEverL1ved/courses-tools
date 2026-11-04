@@ -1,3 +1,4 @@
+import { createUuid } from '../ids.ts';
 import { copyRandomSettings } from '../network/initialization.ts';
 import type { RandomSettings } from '../network/initialization.ts';
 import { copyNetwork, resizeNetwork, setNetworkValue, setNetworkSlider } from '../network/model.ts';
@@ -131,7 +132,7 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
     case 'duplicate-item': {
       const root=requireItem(document,command.id),descendants=new Set([root.id]);
       for(let changed=true;changed;){changed=false;for(const i of items)if(i.parentId&&descendants.has(i.parentId)&&!descendants.has(i.id)){descendants.add(i.id);changed=true;}}
-      const selected=items.filter(i=>descendants.has(i.id));const ids=new Map(selected.map(i=>[i.id,crypto.randomUUID()]));
+      const selected=items.filter(i=>descendants.has(i.id));const ids=new Map(selected.map(i=>[i.id,createUuid()]));
       const copies=selected.map(i=>({...i,id:ids.get(i.id)!,parentId:i.parentId&&ids.has(i.parentId)?ids.get(i.parentId)!:i.parentId}));
       const index=items.indexOf(root)+1;items=[...items.slice(0,index),...copies,...items.slice(index)];break;
     }

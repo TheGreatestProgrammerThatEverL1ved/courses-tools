@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { tmpdir,networkInterfaces } from 'node:os';
 import { chromium } from 'playwright';
 import { servePhysical } from '../browser/serve-physical.mjs';
 import { boundedRecorder, observeInput } from '../browser/physical-fixture/recorder.ts';
@@ -92,7 +92,7 @@ test('comprehensive session: setup switch, >1200 inputs, real geometry, failed-s
     const report = JSON.parse(await readFile(join(artifacts, files[0]), 'utf8'));
     assert.equal(report.build, h.head); assert.ok(!('token' in report));
     assert.equal(report.protocol, 'comprehensive-v1'); assert.equal(report.limits.durationMs, 300000);
-    assert.ok(report.events.length > 2000); assert.deepEqual(report.dropped, { events: 0, states: 0 });
+    assert.ok(report.events.length > 2000); assert.deepEqual(report.dropped, { events: 0, states: 0, canonical:0 });
     assert.deepEqual(report.coverage, ['navigation']); assert.equal(report.setups.length, 1); assert.equal(report.setups[0].kind, 'curve');
     assert.equal(report.initialGeometry.points.length, 1); assert.ok(report.finalGeometry.curves.length > 0);
     assert.equal(report.finalGeometry.labels[0].text, 'Фізична крива');
@@ -160,7 +160,7 @@ test('selected duration stops an idle recording without waiting for a future inp
     const [name] = await readdir(artifacts), report = JSON.parse(await readFile(join(artifacts, name), 'utf8'));
     assert.equal(report.reason, 'time-limit'); assert.equal(report.limits.durationMs, 120000);
     assert.equal(report.final.history.transactionActive, false); assert.equal(report.final.source, '(8,-4)');
-    assert.deepEqual(report.dropped, { events: 0, states: 0 });
+    assert.deepEqual(report.dropped, { events: 0, states: 0, canonical:0 });
     await page.locator('#start').click(); await recording(page);
     assert.equal(await page.locator('#notes').inputValue(), '');
     assert.equal(await page.locator('[name="coverage"][value="history"]').isChecked(), false);
@@ -174,4 +174,34 @@ test('selected duration stops an idle recording without waiting for a future inp
     assert.equal(reports.length, 2);
     assert.ok(reports.some(r => r.reason === 'time-limit; active-gesture; incomplete'));
   } finally { await browser?.close(); await h?.close(); await rm(artifacts, { recursive: true, force: true }); }
+});
+
+
+test('C1 prepared scene on real insecure LAN: recorder, canonical file/epoch/history trace and save', {timeout:90000},async()=>{
+ const work=await mkdtemp(join(tmpdir(),'nnlab-c1-check-'));let h,browser;
+ try{
+  h=await servePhysical({host:'0.0.0.0',port:0,scene:true,artifacts:join(work,'reports')});
+  const address=Object.values(networkInterfaces()).flat().find(i=>i?.family==='IPv4'&&!i.internal)?.address;assert.ok(address);
+  const origin=h.origin.replace('0.0.0.0',address);browser=await chromium.launch({executablePath,headless:true});const page=await browser.newPage({viewport:{width:1366,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(origin);await page.locator('#record-status').filter({hasText:'Демонстрацію C1 підготовлено.'}).waitFor();await identify(page);
+  assert.equal(await page.evaluate(()=>isSecureContext),false);assert.equal(await page.evaluate(()=>typeof crypto.randomUUID),'undefined');
+  const prepared=await page.evaluate(()=>window.__plot.store.getSnapshot().document);assert.equal(prepared.network.inputs[0].value,2);
+  await page.waitForFunction(()=>document.querySelector('[data-output-id="c1-y1"]')?.textContent==='y1 = 6');
+  assert.equal(await page.locator('[data-output-id="c1-y2"]').textContent(),'y2 = 3');const geometry=await page.evaluate(()=>window.__plot.stats());assert.ok(geometry.points.some(p=>p.coordinates[0]===2&&p.coordinates[1]===4));const curve=geometry.curves.find(c=>c.itemId==='c1-curve');assert.ok(curve&&curve.x.length>1);assert.ok(curve.x.every((x,i)=>Math.abs(curve.y[i]-(2*x+1))<1e-9));
+  await page.screenshot({path:'/tmp/nnlab-c1-prepared-wide.png',fullPage:false});
+  const scene=await(await fetch(origin+'/c1.nnlab.json')).json();assert.deepEqual(prepared,scene.document);
+  await page.locator('#start').click();await recording(page);assert.deepEqual(await page.evaluate(()=>window.__plot.store.getSnapshot().document),prepared);
+  const input=page.getByLabel('Точне значення x1',{exact:true}).first();await input.fill('4');await input.press('Enter');await page.waitForFunction(()=>document.querySelector('[data-output-id="c1-y1"]')?.textContent==='y1 = 12');
+  const next=page.waitForEvent('download');await page.getByRole('button',{name:'Експортувати демонстрацію',exact:true}).click();const exported=await next;const buffer=await readFile(await exported.path());
+  await input.fill('-1');await input.press('Enter');const picker=page.getByLabel('Файл .nnlab.json',{exact:true});
+  await picker.setInputFiles({name:'C1-export.nnlab.json',mimeType:'application/json',buffer});await page.getByRole('button',{name:'Скасувати',exact:true}).click();assert.equal(await input.inputValue(),'-1');
+  await picker.setInputFiles({name:'C1-export.nnlab.json',mimeType:'application/json',buffer});await page.getByRole('button',{name:'Замінити',exact:true}).click();await page.waitForFunction(()=>window.__plot.store.getSnapshot().versions.documentEpoch===2);assert.equal(await input.inputValue(),'4');
+  const slider=page.getByRole('slider',{name:'Слайдер x1',exact:true}).first();await slider.focus();await slider.press('ArrowLeft');assert.equal(await input.inputValue(),'3.75');await page.getByRole('button',{name:'Скасувати зміну списку',exact:true}).click();assert.equal(await input.inputValue(),'4');
+  await page.locator('#stop').click();await page.locator('#notes').fill('AUTOMATED C1 PLUMBING ONLY');await page.locator('[name="coverage"][value="calculator-network-file"]').check();await page.locator('#save').click();await page.locator('#record-status').filter({hasText:'Збережено локально:'}).waitFor();
+  const names=await readdir(h.artifacts);assert.equal(names.length,1);const report=JSON.parse(await readFile(join(h.artifacts,names[0]),'utf8'));assert.equal(report.build,h.head);assert.equal('token'in report,false);assert.deepEqual(report.dropped,{events:0,states:0,canonical:0});assert.equal(report.reason,'operator');
+  assert.deepEqual(report.initialDemonstration.document,prepared);assert.deepEqual(report.finalDemonstration.document,JSON.parse(buffer).document);
+  const traces=report.canonical.map(e=>({...e,data:JSON.parse(e.json)}));assert.ok(traces.some(e=>e.data.document.network.inputs[0].value===-1));const committed=traces.find(e=>e.epoch===2);assert.ok(committed);assert.ok(traces.some(e=>e.epoch===1&&e.json===committed.json),'import exactly restored previously exported canonical content');
+  assert.ok(report.events.some(e=>e.type==='change'&&e.value?.files?.[0]?.name==='C1-export.nnlab.json'));assert.ok(report.states.some(s=>s.versions.documentEpoch===2&&s.history.transactionActive));
+  assert.deepEqual(errors,[]);
+ }finally{await browser?.close();await h?.close();await rm(work,{recursive:true,force:true});}
 });

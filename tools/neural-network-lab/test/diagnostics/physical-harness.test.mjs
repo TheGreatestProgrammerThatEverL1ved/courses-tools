@@ -193,6 +193,7 @@ test('C1 prepared scene on real insecure LAN: recorder, canonical file/epoch/his
   const scene=await(await fetch(origin+'/c1.nnlab.json')).json();assert.deepEqual(prepared,scene.document);
   await page.locator('#start').click();await recording(page);assert.deepEqual(await page.evaluate(()=>window.__plot.store.getSnapshot().document),prepared);
   const input=page.getByLabel('Точне значення x1',{exact:true}).first();await reveal(input);await input.fill('4');await input.press('Enter');await page.waitForFunction(()=>document.querySelector('[data-output-id="c1-y1"]')?.textContent==='y1 = 12');
+  const diagram=await page.locator('.network-svg-scroll').boundingBox();await page.mouse.move(diagram.x+diagram.width/2,diagram.y+diagram.height/2);await page.mouse.wheel(0,-600);await page.waitForFunction(()=>Number(document.querySelector('.network-svg-scroll')?.getAttribute('data-network-scale'))===2);
   const next=page.waitForEvent('download');await page.getByRole('button',{name:'Експортувати демонстрацію',exact:true}).click();const exported=await next;const buffer=await readFile(await exported.path());
   await input.fill('-1');await input.press('Enter');const picker=page.getByLabel('Файл .nnlab.json',{exact:true});
   await picker.setInputFiles({name:'C1-export.nnlab.json',mimeType:'application/json',buffer});await page.getByRole('button',{name:'Скасувати',exact:true}).click();assert.equal(await input.inputValue(),'-1');
@@ -203,6 +204,7 @@ test('C1 prepared scene on real insecure LAN: recorder, canonical file/epoch/his
   assert.deepEqual(report.initialDemonstration.document,prepared);assert.deepEqual(report.finalDemonstration.document,JSON.parse(buffer).document);
   const traces=report.canonical.map(e=>({...e,data:JSON.parse(e.json)}));assert.ok(traces.some(e=>e.data.document.network.inputs[0].value===-1));const committed=traces.find(e=>e.epoch===2);assert.ok(committed);assert.ok(traces.some(e=>e.epoch===1&&e.json===committed.json),'import exactly restored previously exported canonical content');
   assert.ok(report.events.some(e=>e.type==='change'&&e.value?.files?.[0]?.name==='C1-export.nnlab.json'));assert.ok(report.states.some(s=>s.versions.documentEpoch===2&&s.history.transactionActive));
+  assert.ok(report.events.some(e=>e.type==='wheel'&&e.overDiagram&&e.defaultPrevented));assert.ok(report.states.some(s=>s.diagram?.scale===2&&s.diagram.matrix.a===2));
   assert.deepEqual(errors,[]);
  }finally{await browser?.close();await h?.close();await rm(work,{recursive:true,force:true});}
 });

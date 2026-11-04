@@ -6,7 +6,7 @@ import { createPlotHarness, publication } from './plot-helpers.mjs';
 async function current(page){await page.waitForFunction(()=>{const s=window.__plot.store.getSnapshot(),requests=window.__workerTraffic.flatMap(w=>w.requests).filter(r=>r.type==='evaluate'),result=window.__workerTraffic.flatMap(w=>w.responses).filter(r=>r.type==='result').at(-1);return result&&result.requestId===requests.at(-1)?.requestId&&Object.keys(s.versions).every(k=>result[k]===s.versions[k])&&['ready','partial','error'].includes(document.querySelector('.plot-panel')?.dataset.phase)&&document.querySelector('.network-diagram')?.getAttribute('aria-busy')==='false';});}
 const snapshot=page=>page.evaluate(()=>window.__plot.store.getSnapshot());
 async function exact(page,label,value){const field=page.getByLabel(`Точне значення ${label}`,{exact:true}).first();await reveal(field);await field.fill(String(value));await field.press('Enter');await current(page);}
-async function selectNeuron(page,label){await page.getByRole('button',{name:`Нейрон ${label}`,exact:true}).click();const details=page.locator('.parameter-section');if(!await details.evaluate(el=>el.open))await details.locator(':scope > summary').click();}
+async function selectNeuron(page,label){await page.getByRole('button',{name:'Вписати схему',exact:true}).click();await page.getByRole('button',{name:`Нейрон ${label}`,exact:true}).click();const details=page.locator('.parameter-section');if(!await details.evaluate(el=>el.open))await details.locator(':scope > summary').click();}
 const close=(a,b)=>assert.ok(Math.abs(a-b)<=1e-8,`${a} != ${b}`);
 
 test('package/P2: реальний UI → network Worker → renderer', {timeout:180000},async t=>{

@@ -15,10 +15,12 @@ const rectOf = (el: Element | null) => {
 };
 function state() {
   const s = window.__plot.store.getSnapshot();
+  const diagram=document.querySelector<HTMLElement>('.network-svg-scroll'),matrix=diagram?.querySelector<SVGGElement>('[data-network-camera]')?.getCTM();
   const selected=s.document.items.find(i=>i.id===s.session.selectedItemId),network=s.document.network,parameter=network?parameters(network).find(p=>p.id===s.session.selectedNetworkId):undefined;
   return { at: performance.now(), work:s.work,selection:s.session,workspace:s.workspace,
     selectedSource:selected?.kind==='math'?{id:selected.id,source:selected.source.slice(0,2000)}:undefined,
     network:network?{id:network.id,shape:[network.inputs.length,...network.layers.map(l=>l.neurons.length)],inputs:network.inputs.map(i=>({id:i.id,value:i.value})),sweepInputId:network.sweepInputId,selectedParameter:parameter?{id:parameter.id,value:parameter.value}:undefined,outputs:document.querySelector('[data-network-outputs]')?.textContent}:undefined,
+    diagram:diagram?{rect:rectOf(diagram),scale:Number(diagram.dataset.networkScale),x:Number(diagram.dataset.networkX),y:Number(diagram.dataset.networkY),width:Number(diagram.dataset.networkWidth),height:Number(diagram.dataset.networkHeight),dragging:diagram.dataset.dragging==='true',matrix:matrix?{a:matrix.a,b:matrix.b,c:matrix.c,d:matrix.d,e:matrix.e,f:matrix.f}:undefined}:undefined,
     file:{dirty:document.querySelector('[data-file-dirty]')?.getAttribute('data-file-dirty'),resources:s.resources.map(r=>({id:r.id,sha256:r.sha256,byteLength:r.byteLength}))},
     viewport: s.document.viewport, history: s.history, versions: s.versions,
     source: s.document.expressionSource, rect: rectOf(document.querySelector('.plot-board')),
@@ -148,14 +150,14 @@ button('start').onclick = async () => {
       if (!(event.target instanceof Element) || !event.target.classList.contains('plot-board')) return;
     }
     if (event instanceof KeyboardEvent && !event.ctrlKey && !event.altKey && !event.metaKey
-      && !['Enter', 'Escape', 'Tab', ' ', 'Control', 'Shift', 'Alt', 'Meta', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      && !['Enter', 'Escape', 'Tab', ' ', 'Control', 'Shift', 'Alt', 'Meta', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', '+', '-', '=', 'Home'].includes(event.key)) return;
     const control = path.find(el => el.matches('button, input, select, textarea, math-field, a, [contenteditable]'));
     const record: InputRecord = { type: event.type, at: performance.now(), timestamp: event.timeStamp,
       trusted: event.isTrusted, cancelable: event.cancelable, target: path[0]?.tagName,
       path: path.slice(0, 7).map(el => (el.tagName + '.' + el.classList.value).slice(0, 160)),
       control: control && { tag: control.tagName, id: control.id,
         label: (control.getAttribute('aria-label') || control.getAttribute('title') || (control.tagName === 'BUTTON' ? control.textContent : '') || '').slice(0, 120) },
-      overBoard: path.some(el => el.classList.contains('plot-board')), before: state() };
+      overBoard: path.some(el => el.classList.contains('plot-board')), overDiagram:path.some(el=>el.classList.contains('network-svg-scroll')), before: state() };
     if(control instanceof HTMLInputElement||control instanceof HTMLSelectElement||control instanceof HTMLTextAreaElement)record.value={text:control.value.slice(0,2000),...('checked' in control?{checked:control.checked}:{}),...(control instanceof HTMLInputElement&&control.files?{files:[...control.files].map(f=>({name:f.name,size:f.size,type:f.type}))}:{})};
     if (event instanceof WheelEvent) {
       const mode = event.deltaMode;
@@ -166,7 +168,7 @@ button('start').onclick = async () => {
     if (event instanceof MouseEvent) Object.assign(record, { x: event.clientX, y: event.clientY, buttons: event.buttons });
     if (event instanceof KeyboardEvent) Object.assign(record, { key: event.key, code: event.code, repeat: event.repeat });
     if (event instanceof PointerEvent) Object.assign(record, { id: event.pointerId, pointerType: event.pointerType,
-      captured: document.querySelector('.plot-board')?.hasPointerCapture(event.pointerId) });
+      captured: document.querySelector('.plot-board')?.hasPointerCapture(event.pointerId),diagramCaptured:document.querySelector('.network-svg-scroll')?.hasPointerCapture(event.pointerId) });
     if (event.type.startsWith('gesture')) {
       const gesture = event as Event & { scale?: number; rotation?: number };
       Object.assign(record, { scale: gesture.scale, rotation: gesture.rotation });
@@ -180,6 +182,11 @@ button('start').onclick = async () => {
   }, document.querySelector('.plot-board'));
   const addState = () => { const s=window.__plot.store.getSnapshot();if(!current.canonical.add(performance.now(),s.versions.documentEpoch,canonicalContent())){stop('canonical-capacity-limit; incomplete');return;}if (!current.states.add(state())) stop('capacity-limit; incomplete'); };
   const unsubscribe = window.__plot.store.subscribe(addState);
+  const diagramObserver=new MutationObserver(records=>{
+    if(session===current&&records.some(record=>record.target instanceof Element&&record.target.hasAttribute('data-network-camera')))addState();
+  });
+  const diagramPanel=document.querySelector('#network-panel');
+  if(diagramPanel)diagramObserver.observe(diagramPanel,{subtree:true,attributes:true,attributeFilter:['transform']});
   visualViewport?.addEventListener('resize', addState, { passive: true });
   visualViewport?.addEventListener('scroll', addState, { passive: true });
   const deadline = window.setTimeout(() => stop('time-limit'), durationMs);
@@ -188,7 +195,7 @@ button('start').onclick = async () => {
     document.getElementById('progress')!.textContent = 'Запис ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
   }, 1000);
   detach = () => {
-    unlisten(); unsubscribe(); finalize(); clearTimeout(deadline); clearInterval(progress);
+    unlisten(); unsubscribe(); diagramObserver.disconnect(); finalize(); clearTimeout(deadline); clearInterval(progress);
     visualViewport?.removeEventListener('resize', addState); visualViewport?.removeEventListener('scroll', addState);
   };
   syncButtons();

@@ -13,7 +13,7 @@ async function shape(page,hidden,inputs='1',outputs='1'){
  await page.getByRole('button',{name:'Застосувати архітектуру',exact:true}).click();await ready(page);
 }
 async function fit(page,wide,tall){
- await page.waitForFunction(({wide,tall})=>{const box=document.querySelector('.network-svg-scroll'),svg=box?.querySelector('svg');if(!svg)return false;const v=svg.viewBox.baseVal,scale=Math.min(1,wide?box.clientWidth/v.width:1,tall?box.clientHeight/v.height:1);return Math.abs(svg.getBoundingClientRect().width-v.width*scale)<1&&Math.abs(svg.getBoundingClientRect().height-v.height*scale)<1;},{wide,tall});
+ try{await page.waitForFunction(({wide,tall})=>{const box=document.querySelector('.network-svg-scroll'),svg=box?.querySelector('svg');if(!svg)return false;const r=box.getBoundingClientRect(),w=Number(box.dataset.networkWidth),h=Number(box.dataset.networkHeight),scale=Math.min(1,wide?r.width/w:1,tall?r.height/h:1);return Math.abs(box.querySelector('[data-network-camera]').getCTM().a-scale)<.001;},{wide,tall});}catch(error){throw new Error('Diagram fit '+JSON.stringify(await page.locator('.network-svg-scroll').evaluate(box=>({data:{...box.dataset},client:[box.clientWidth,box.clientHeight],rect:box.getBoundingClientRect().toJSON(),matrix:box.querySelector('[data-network-camera]').getCTM().a}))),{cause:error});}
  const r=await page.locator('.network-svg-scroll').evaluate(box=>({wide:box.dataset.fitWidth,tall:box.dataset.fitHeight,scale:Number(box.dataset.networkScale)}));
  assert.equal(r.wide,String(wide));assert.equal(r.tall,String(tall));if(!wide&&!tall)assert.equal(r.scale,1);else assert.ok(r.scale>0&&r.scale<=1);
 }

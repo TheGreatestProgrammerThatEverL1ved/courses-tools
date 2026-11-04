@@ -263,3 +263,9 @@ html:has(.inspector[open]) { overflow: hidden; }
 .expression-field::part(virtual-keyboard-toggle) { min-width: 28px; min-height: 28px; width: 28px; height: 28px; margin: 0; }
 .expression-field { padding: 4px; border: 0; background: transparent; }
 @media (pointer: coarse) { .expression-field::part(virtual-keyboard-toggle) { min-width: 44px; min-height: 44px; } }
+.network-svg-scroll { overflow: hidden; position: relative; touch-action: none; user-select: none; cursor: grab; }
+.network-svg-scroll:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
+.network-svg-scroll[data-dragging=true], .network-svg-scroll[data-dragging=true] [role=button] { cursor: grabbing; }
+.network-scale { align-items: center; flex-wrap: wrap; }
+.network-scale output { margin-inline-start: auto; color: var(--color-text-muted); font-size: 11px; }
+@media (max-width: 959px) { .network-svg-scroll { height: min(50dvh,360px); } }

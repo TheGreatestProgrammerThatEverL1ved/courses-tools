@@ -191,7 +191,6 @@ Native browser checks порівнюють zoom із незалежним affine
 
 **C1 відкрито.** Аналіз і відтворювані Python scripts — `~/.local/share/courses-tools/nnlab-c1-desktop-20261104/`. Зміни цього проходу стосуються документації, full browser gate не повторювався; raw не змінений. Harness залишено працювати для вже запитаного touchscreen сеансу. P4, нова підсистема параметричних графіків, production preview та глобальний PERF не запускаються й не закриваються фактом отримання цього запису.
 
-
 ## Банк другого desktop C1: реалізація поточного goal
 
 База й звірений remote HEAD — `062b398615cb92794d5760648ee543f7b4511709`, чиста `plan/neural-network-lab`. Цей прохід охоплює всі дев’ять пунктів банку та відновлюваний запуск; новий фізичний сеанс не запитується, **C1 відкрито**. Погодження LINK уточнене користувачем у цій сесії: X=weight/bias, Y=post-activation hidden/output або MSE всіх виходів для поточних входів і редагованих targets. Решта P4 й навчання не запускаються.
@@ -214,7 +213,6 @@ Native browser checks порівнюють zoom із незалежним affine
 
 Перший повний browser gate після ущільнення: **210 pass /63 fail /1 cancelled, 274 результати**, 217.585 с, concurrency4. Це failed gate. Діагностика виявила реальне resize→fit-cancel через змінну висоту статусів, error↔waiting relayout та fractional extent labels; вони виправлені до фінального gate. Додатково актуалізовані tests, що вимагали видиму прибрану навігацію/другу клавіатуру/224 px notice, та точний anchor test-only wheel diagnostics. Ці старі UI-очікування не збережені як продуктові вимоги. Підготовчі невдалі запуски й raw diagnostics збережені поза Git; вони не оголошені pass.
 
-
 ### Фінальна автоматизована перевірка банку
 
 Node **24.22.2**, headless Chrome **157.0.8103.38**, встановлені workspace dependencies звірено `npm ls --depth=0`, без зміни package/lockfile. Команди виконані в поточному checkout; UI gate не підмінює фізичне приймання.
@@ -234,7 +232,6 @@ Node **24.22.2**, headless Chrome **157.0.8103.38**, встановлені work
 Проміжні відмови збережені як підготовчі докази: status/alert relayout виправлено єдиним bounded slot, labels отримали числовий containing extent, keyboard focus — scroll-margin. Перенесена navigation-діагностика зберігає обидва наявні test/diagnostic CSS-селектори. Один проміжний failed run перетнувся з перебудовою `dist` і не є доказом фінальної збірки; останній успішний gate виконувався без rebuild/source змін. Не заявляється performance qualification чи закриття глобального PERF/O-04.
 
 Повні logs, screenshot-копії, asset hashes та перевірка збереження попередніх reports — `~/.local/state/courses-tools-c1-delivery/`; preview raw окремо у `~/.local/state/courses-tools-c1-coverage/`. Тимчасові builds/browsers/servers закриваються test harness cleanup. Підготовлено manifest усіх **16** наявних записів перед перевіркою launchers; результати запуску наведено нижче після їх фактичного виконання.
-
 
 ### Запуск із іншої папки й передача
 

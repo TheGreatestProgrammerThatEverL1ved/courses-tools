@@ -59,4 +59,30 @@ test('C1 network diagram: wheel zoom, mouse pan, touch and isolated camera lifec
   const restored=await camera(p);await p.mouse.move(r.x+r.width*.5+60,r.y+r.height*.5+40);await p.mouse.up();near(await camera(p),restored);
   assert.equal((await state(p)).snapshot.document.network.inputs[0].value,2);assert.equal((await state(p)).snapshot.history.undoDepth,0);
  });
+ await t.test('many exact outputs remain scrollable without consuming the diagram or obscuring selection',async t=>{
+  const p=await h.open(t);await load(p);
+  for(const width of [1366,1000]){
+   await p.setViewportSize({width,height:768});
+   await p.evaluate(()=>{
+    const store=window.__plot.store;store.dispatch({type:'resize-network',inputs:2,hidden:[],outputs:32});
+    const n=store.getSnapshot().document.network;
+    store.dispatch({type:'batch',commands:n.layers[0].neurons.map(neuron=>({type:'network-value',id:neuron.bias.id,value:1.2345678901234567e123}))});
+   });
+   await p.waitForFunction(()=>{
+    const outputs=[...document.querySelectorAll('[data-network-outputs] output')],s=window.__plot.store.getSnapshot(),r=window.__workerTraffic.flatMap(w=>w.responses).filter(r=>r.type==='result').at(-1);
+    return document.querySelector('.network-diagram')?.getAttribute('aria-busy')==='false'&&outputs.length===32&&outputs.every(o=>o.textContent.endsWith(' = 1.2345678901234567e+123'))&&r&&Object.keys(s.versions).every(k=>s.versions[k]===r[k]);
+   });
+   const diagram=await area(p).boundingBox();assert.ok(diagram.height>=120,`diagram collapsed to ${diagram.height}`);
+   const outputs=p.locator('[data-network-outputs]');
+   const dimensions=await outputs.evaluate(el=>({height:el.clientHeight,scrollHeight:el.scrollHeight,width:el.clientWidth,scrollWidth:el.scrollWidth}));
+   assert.ok(dimensions.height>0&&dimensions.height<diagram.height);assert.ok(dimensions.scrollHeight>dimensions.height);assert.ok(dimensions.scrollWidth<=dimensions.width+1);
+   const outputRect=await outputs.boundingBox(),inspectorRect=await p.getByRole('button',{name:'Відкрити інспектор',exact:true}).boundingBox();
+   assert.ok(outputRect.y+outputRect.height<=inspectorRect.y,'outputs overlap the inspector');
+   await outputs.focus();await p.keyboard.press('End');await p.waitForFunction(()=>{const el=document.querySelector('[data-network-outputs]');return el.scrollTop>0;});
+   await p.getByRole('button',{name:'Вписати схему',exact:true}).click();
+   const node=p.getByRole('button',{name:'Нейрон y1',exact:true});await node.click();
+   const n=(await state(p)).snapshot.document.network;assert.equal((await state(p)).snapshot.session.selectedNetworkId,n.layers[0].neurons[0].id);
+   await p.screenshot({path:join(h.artifacts,`outputs-${width}.png`)});
+  }
+ });
 });

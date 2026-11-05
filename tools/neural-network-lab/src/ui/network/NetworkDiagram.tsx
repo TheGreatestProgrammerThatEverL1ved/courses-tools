@@ -40,6 +40,6 @@ export function NetworkDiagram({store,snapshot,calculation}:{store:DocumentStore
         </g>;
       }))}
     </NetworkViewport>
-    <div className="network-outputs" data-network-outputs>{n.layers.at(-1)!.neurons.map(neuron=><output key={neuron.id} data-output-id={neuron.id}>{neuronLabel(n,neuron.id)} = {displayNumber(frame?.forward?.neurons[neuron.id]?.a)}</output>)}</div>
+    <div className="network-outputs" data-network-outputs role="region" aria-label="Виходи мережі" tabIndex={0}>{n.layers.at(-1)!.neurons.map(neuron=><output key={neuron.id} data-output-id={neuron.id}>{neuronLabel(n,neuron.id)} = {displayNumber(frame?.forward?.neurons[neuron.id]?.a)}</output>)}</div>
   </div>;
 }

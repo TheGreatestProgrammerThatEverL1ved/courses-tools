@@ -239,7 +239,9 @@ html:has(.inspector[open]) { overflow: hidden; }
 .neuron-calculation, .control-explanation, .network-presets { font-size: 12px; overflow-wrap: anywhere; }
 .neuron-calculation > summary, .control-explanation > summary, .network-presets > summary { cursor: pointer; min-height: 32px; padding-block: 6px; }
 .network-legend p { font-size: 12px; margin-block: 4px; line-height: 1.4; }
-.network-outputs { font-size: 13px; margin-block-start: 8px; }
+.network-outputs { font-size: 13px; margin-block-start: 8px; max-height: 6rem; overflow: auto; }
+.network-outputs output { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.network-outputs:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
 .selected-style-target { font-size: 12px; font-weight: 600; margin: 12px 0 8px; padding-top: 10px; border-top: 1px solid var(--color-border); overflow-wrap: anywhere; }
 .scalar-slider { grid-template-columns: minmax(0,1fr) 70px; align-items: center; margin-inline-start: 30px; }
 .scalar-slider > output, .calculator-item:has(.scalar-slider) > .row-result { display: none; }
@@ -247,8 +249,8 @@ html:has(.inspector[open]) { overflow: hidden; }
 .scalar-slider > details > summary { cursor: pointer; min-height: 28px; padding-block: 4px; color: var(--color-text-muted); }
 .scalar-slider .scalar-exact input { font-size: 13px; }
 .panel-network .panel-content { flex: 1; display: flex; flex-direction: column; }
-.network-diagram { flex: 1; display: flex; flex-direction: column; min-height: 160px; min-width: 0; }
-.network-svg-scroll { flex: 1 1 120px; min-height: 0; }
+.network-diagram { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 160px; min-width: 0; }
+.network-svg-scroll { flex: 1 1 120px; min-height: 120px; }
 .network-svg-scroll svg { display: block; }
 .network-legend, .network-scale, .network-outputs { flex: none; }
 .network-scale { display: flex; gap: 4px; padding-block: 4px; }

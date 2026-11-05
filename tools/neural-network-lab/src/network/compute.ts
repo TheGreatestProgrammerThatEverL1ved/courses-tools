@@ -1,8 +1,9 @@
+import {compileNetworkCurve} from './compiled.ts';
 import { ACTIVATIONS } from '../math/activations.ts';
 import type { Result, NumericPoint } from '../math/contract.ts';
 import { forward } from './forward.ts';
 import type { ForwardFrame } from './forward.ts';
-import { bindingExists, bindingFormula, parameterEntries } from './bindings.ts';
+import { bindingExists, bindingFormula, parameterInNetwork } from './bindings.ts';
 import type { NetworkBinding } from './bindings.ts';
 import type { Network } from './model.ts';
 import type { NumericalCurve, SamplingRange, CurveEnclosure } from '../plot/sampling/contract.ts';
@@ -15,7 +16,7 @@ export function computeNetwork(request:NetworkRequest):NetworkFrame{
     if(!n||!bindingExists(n,binding)){formulas.set(rowId,'missing-source: джерело мережі видалено.');continue;}
     formulas.set(rowId,bindingFormula(n,binding));
     const value=bindingValue(values!,binding);
-    if(value.ok)points.set(rowId,{kind:'point',coordinates:[binding.parameterId?parameterEntries(n).find(e=>e.parameter.id===binding.parameterId)!.parameter.value:n.inputs.find(i=>i.id===n.sweepInputId)!.value,value.value]});
+    if(value.ok)points.set(rowId,{kind:'point',coordinates:[binding.parameterId?parameterInNetwork(n,binding.parameterId)!.value:n.inputs.find(i=>i.id===n.sweepInputId)!.value,value.value]});
   }
   return {networkId:n?.id??null,forward:values,formulas:Object.fromEntries(formulas),points:Object.fromEntries(points)};
 }
@@ -44,9 +45,9 @@ const product=(a:SamplingRange,b:SamplingRange):SamplingRange=>{
  * Used by the same adaptive sampler as ordinary curves; no expanded helpers
  * occupy drawable slots and no source text becomes executable JS. */
 export function networkCurve(n:Network,b:NetworkBinding):NumericalCurve{
-  const validBinding=bindingExists(n,b);
+  const validBinding=bindingExists(n,b),evaluate=validBinding?compileNetworkCurve(n,b):undefined;
   return {
-    evaluate(x):Result<number>{if(!validBinding)return {ok:false,diagnostic:{code:'domain-error',message:'missing-source'}};return bindingValue(forward(n,b.parameterId?undefined:x,b.parameterId?{id:b.parameterId,value:x}:undefined),b);},
+    evaluate(x):Result<number>{if(!validBinding)return {ok:false,diagnostic:{code:'domain-error',message:'missing-source'}};return evaluate!(x);},
     enclose(xMin,xMax):CurveEnclosure{
       const values=new Map<string,{range:SamplingRange;slope:SamplingRange;valid:boolean}>();
       for(const input of n.inputs)values.set(input.id,!b.parameterId&&input.id===n.sweepInputId?{range:[xMin,xMax],slope:[1,1],valid:true}:{range:[input.value,input.value],slope:[0,0],valid:true});

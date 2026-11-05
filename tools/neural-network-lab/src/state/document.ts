@@ -121,13 +121,13 @@ export function compareDocuments(before: LabDocument, after: LabDocument) {
   };
   const viewport = (['xMin', 'xMax', 'yMin', 'yMax'] as const)
     .some(key => !Object.is(before.viewport[key], after.viewport[key]));
-  const networkChanged=JSON.stringify(before.network)!==JSON.stringify(after.network);
+  const networkChanged=before.network!==after.network&&JSON.stringify(before.network)!==JSON.stringify(after.network);
   const networkMath=(n:Network|undefined)=>n?{...n,inputs:n.inputs.map(i=>({id:i.id,value:i.id===n.sweepInputId?0:i.value})),layers:n.layers.map(l=>({...l,neurons:l.neurons.map(neuron=>({...neuron,bias:{id:neuron.bias.id,value:neuron.bias.value},weights:neuron.weights.map(w=>({id:w.id,from:w.from,value:w.value}))}))}))}:null;
   const changed = JSON.stringify(before.initialization)!==JSON.stringify(after.initialization) || networkChanged || viewport || JSON.stringify(before.items)!==JSON.stringify(after.items)
     || before.entities.length!==after.entities.length||after.entities.some((entity,index)=>{
       const old=before.entities[index];return old?.id!==entity.id||old.kind!==entity.kind||old.label!==entity.label||!Object.is(old.value,entity.value)||old.visible!==entity.visible;
     });
   const projection=(d:LabDocument)=>mathItems(d).filter(i=>i.source.trim()).map(i=>[i.id,i.source,i.binding] as const).sort((a,b)=>a[0].localeCompare(b[0]));
-  return { changed, math:JSON.stringify(networkMath(before.network))!==JSON.stringify(networkMath(after.network))||JSON.stringify(projection(before))!==JSON.stringify(projection(after))||numericChanged('parameter'),input:numericChanged('input')||before.network?.inputs.some(i=>i.id===before.network?.sweepInputId&&i.value!==after.network?.inputs.find(next=>next.id===i.id)?.value)===true,viewport };
+  return { changed, math:networkChanged&&JSON.stringify(networkMath(before.network))!==JSON.stringify(networkMath(after.network))||JSON.stringify(projection(before))!==JSON.stringify(projection(after))||numericChanged('parameter'),input:numericChanged('input')||before.network?.inputs.some(i=>i.id===before.network?.sweepInputId&&i.value!==after.network?.inputs.find(next=>next.id===i.id)?.value)===true,viewport };
 
 }

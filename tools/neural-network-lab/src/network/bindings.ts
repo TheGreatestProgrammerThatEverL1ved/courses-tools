@@ -1,5 +1,5 @@
 import { scalarSource } from '../calculator/scalar-literal.ts';
-import type { Network } from './model.ts';
+import type { Network,Parameter } from './model.ts';
 import { REAL_LIMITS } from '../math/contract.ts';
 export type LossTarget=Readonly<{neuronId:string;value:number}>;
 export type NetworkBinding = Readonly<{networkId:string}> & (
@@ -19,7 +19,9 @@ export function isNetworkBinding(value:unknown):value is NetworkBinding {
 }
 export function copyBinding(b:NetworkBinding):NetworkBinding {
   if(!isNetworkBinding(b))throw Error('Некоректна прив’язка мережі.');
-  return Object.freeze({...b,...(b.quantity==='loss'?{targets:Object.freeze(b.targets.map(t=>Object.freeze({...t})))}:{})}) as NetworkBinding;
+  const result=Object.freeze({...b,...(b.quantity==='loss'?{targets:Object.freeze(b.targets.map(t=>Object.freeze({...t})))}:{})});
+  if(!isNetworkBinding(result))throw Error('Некоректна прив’язка мережі.');
+  return result as NetworkBinding;
 }
 export function bindingSource(b:NetworkBinding):string {
   if(!b.parameterId)return `network:${b.networkId}:${b.neuronId}:${b.quantity}`;
@@ -29,9 +31,17 @@ export function parameterEntries(n:Network){return n.layers.flatMap(l=>l.neurons
   {parameter:neuron.bias,label:`bias ${neuronLabel(n,neuron.id)}`},
   ...neuron.weights.map(w=>({parameter:w,label:`weight ${neuronLabel(n,w.from)} → ${neuronLabel(n,neuron.id)}`})),
 ]));}
+/** Numeric/validation paths need no labels or all-parameter allocations. */
+export function parameterInNetwork(n:Network,id:string):Parameter|undefined {
+  for(const layer of n.layers)for(const neuron of layer.neurons){if(neuron.bias.id===id)return neuron.bias;for(const w of neuron.weights)if(w.id===id)return w;}
+}
+function parameterLabel(n:Network,id:string):string {
+  for(const layer of n.layers)for(const neuron of layer.neurons){if(neuron.bias.id===id)return `bias ${neuronLabel(n,neuron.id)}`;for(const w of neuron.weights)if(w.id===id)return `weight ${neuronLabel(n,w.from)} → ${neuronLabel(n,neuron.id)}`;}
+  return 'missing-source';
+}
 export function bindingExists(n:Network|undefined,b:NetworkBinding):boolean {
   if(n?.id!==b.networkId)return false;
-  if(b.parameterId&&!parameterEntries(n).some(e=>e.parameter.id===b.parameterId))return false;
+  if(b.parameterId&&!parameterInNetwork(n,b.parameterId))return false;
   if(b.quantity==='loss'){
     const outputs=n.layers.at(-1)!.neurons;
     return outputs.length===b.targets.length&&outputs.every(o=>b.targets.some(t=>t.neuronId===o.id));
@@ -40,7 +50,7 @@ export function bindingExists(n:Network|undefined,b:NetworkBinding):boolean {
 }
 export function bindingLabel(n:Network,b:NetworkBinding):string {
   const output=b.quantity==='loss'?'MSE':`${b.quantity==='z'?'z · ':''}${neuronLabel(n,b.neuronId)}`;
-  const argument=b.parameterId?parameterEntries(n).find(e=>e.parameter.id===b.parameterId)?.label??'missing-source':'x';
+  const argument=b.parameterId?parameterLabel(n,b.parameterId):'x';
   return `${output}(${argument})`;
 }
 export function neuronLabel(n:Network,id:string):string{

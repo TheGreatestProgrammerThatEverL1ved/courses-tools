@@ -312,3 +312,6 @@ summary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 1
 /* One bounded status slot: pending/failed fit never resizes its own plane. */
 .plot-curve-fit > p { height: 40px; overflow: auto; margin: 0; }
 .plot-curve-fit > p button { margin: 0 4px; }
+
+/* Completing a background raster must not resize/cancel an active camera gesture. */
+.network-preparation { height: 1.5em; flex: none; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

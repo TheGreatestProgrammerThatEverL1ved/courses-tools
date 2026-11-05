@@ -1,5 +1,6 @@
 import { drawableRows } from '../calculator/drawable.ts';
 import { PLOT_LIMITS } from '../plot/sampling/contract.ts';
+import {isOwnedNetwork} from '../network/model.ts';
 import {
   networkFrameMatches, COMPUTE_PROTOCOL_VERSION, freezeWire, isComputeResponse, isComputeSnapshot,
   isDocumentVersions, isWireData, sameComputation,
@@ -206,7 +207,11 @@ export function createComputationScheduler(options: SchedulerOptions = {}) {
     let copiedVersions: DocumentVersions | undefined;
     try {
       if (isWireData(versions) && isDocumentVersions(versions) && isComputeSnapshot(snapshot)) {
-        copiedSnapshot = structuredClone(snapshot);
+        // The public envelope still receives both complete validations. Reuse
+        // only our deeply immutable model; clone every caller-owned subtree.
+        const owned=snapshot.network?.model&&isOwnedNetwork(snapshot.network.model)?snapshot.network.model:undefined;
+        const cloned:ComputeSnapshot = structuredClone(owned?{...snapshot,network:{...snapshot.network!,model:undefined}}:snapshot);
+        copiedSnapshot=owned?{...cloned,network:{...cloned.network!,model:owned}}:cloned;
         copiedVersions = structuredClone(versions);
         valid = isComputeSnapshot(copiedSnapshot) && isDocumentVersions(copiedVersions);
       }

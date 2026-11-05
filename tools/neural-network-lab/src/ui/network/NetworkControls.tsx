@@ -1,5 +1,5 @@
 import { ParameterSliceControls } from './ParameterSliceControls.tsx';
-import { useEffect, useState } from 'react';
+import { memo,useEffect, useState } from 'react';
 import type { DocumentStore, StoreSnapshot } from '../../state/store.ts';
 import { createMathItem } from '../../state/items.ts';
 import { createNetwork } from '../../network/model.ts';
@@ -19,7 +19,7 @@ export function addLinked(store:DocumentStore,binding:NetworkBinding){
   if(old){store.selectItem(old.id);return;}
   const item={...createMathItem(bindingSource(binding)),binding};store.dispatch({type:'add-items',items:[item]});store.selectItem(item.id);
 }
-export function NetworkControls({store,snapshot}:{store:DocumentStore;snapshot:StoreSnapshot}){
+function NetworkControlsView({store,snapshot}:{store:DocumentStore;snapshot:StoreSnapshot}){
   const n=snapshot.document.network,[error,setError]=useState('');
   const [shape,setShape]=useState<{inputs:string;hidden:string;outputs:string}|null>(null);
   const settings=snapshot.document.initialization;
@@ -83,3 +83,5 @@ export function NetworkControls({store,snapshot}:{store:DocumentStore;snapshot:S
     {error&&<p role="alert">{error}</p>}
   </div>;
 }
+
+export const NetworkControls=memo(NetworkControlsView,(a,b)=>a.store===b.store&&a.snapshot.document.network===b.snapshot.document.network&&a.snapshot.document.items===b.snapshot.document.items&&JSON.stringify(a.snapshot.document.initialization)===JSON.stringify(b.snapshot.document.initialization)&&a.snapshot.versions.documentEpoch===b.snapshot.versions.documentEpoch&&a.snapshot.session.selectedItemId===b.snapshot.session.selectedItemId&&a.snapshot.session.selectedNetworkId===b.snapshot.session.selectedNetworkId&&a.snapshot.history.transactionActive===b.snapshot.history.transactionActive);

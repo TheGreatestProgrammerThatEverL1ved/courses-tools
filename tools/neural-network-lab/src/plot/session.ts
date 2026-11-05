@@ -52,13 +52,15 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   let previewBase:{compatibility:string;geometry:ReadonlyMap<string,PlotPreview>}|undefined;
   let accepted:{key:string;publication:ComputationPublication}|undefined;
   let staleNetwork:{epoch:number;frame:NetworkFrame;bases:ReadonlyMap<string,PlotPreview>}|undefined;
+  const modelKeys=new WeakMap<object,number>();let nextModelKey=0;
+  const modelKey=(model:object|undefined)=>{if(!model)return null;let key=modelKeys.get(model);if(key===undefined){key=++nextModelKey;modelKeys.set(model,key);}return key;};
   const target=()=>{
     const s=store.getSnapshot(),items=mathItems(s.document),rows=items.filter(i=>i.binding||i.source.trim()).map(({id,source,binding})=>({id,source:binding?bindingSource(binding):source})).sort((a,b)=>a.id.localeCompare(b.id));
     const bindings=items.flatMap(i=>i.binding?[{rowId:i.id,binding:i.binding}]:[]);
     const network:NetworkRequest|undefined=s.document.network||bindings.length?{...(s.document.network?{model:s.document.network}:{}),bindings}:undefined;
     const viewport={...s.document.viewport,width,height},selected=mathItems(s.document).find(i=>i.id===s.session.selectedItemId);
     return {rows,network,hasWork:!!rows.length||!!network,source:selected?.source??'',selected,versions:s.versions,viewport,
-      key:JSON.stringify([rows,network,s.versions,viewport]),compatibility:JSON.stringify([rows,network,s.versions.documentEpoch,s.versions.mathRevision,s.versions.inputRevision,width,height])};
+      key:JSON.stringify([rows,bindings,modelKey(network?.model),s.versions,viewport]),compatibility:JSON.stringify([rows,bindings,modelKey(network?.model),s.versions.documentEpoch,s.versions.mathRevision,s.versions.inputRevision,width,height])};
   };
   const curveFit=createCurveFitCommand(store,currentCurve,fitOptions?.createFitScheduler);
   const viewportGestures=createViewportGesture(store,viewportLock,curveFit.cancel);

@@ -1,3 +1,4 @@
+import {deeplyFrozenData} from './immutable-data.ts';
 import { createUuid } from '../ids.ts';
 import { isNetworkBinding, copyBinding } from '../network/bindings.ts';
 import type { NetworkBinding } from '../network/bindings.ts';
@@ -30,15 +31,21 @@ export function createMathItem(source = '', id: ItemId = createUuid(), parentId:
 export function createTextItem(kind: 'folder' | 'note', text = '', parentId: ItemId | null = null): FolderItem | NoteItem {
   return Object.freeze({ id: createUuid(), parentId, kind, text, ...(kind === 'folder' ? { collapsed: false } : {}) }) as FolderItem | NoteItem;
 }
-export function copySlider(s: SliderSettings): SliderSettings {
+const ownedSliders=new WeakSet<SliderSettings>();
+export function copySlider(input: SliderSettings): SliderSettings {
+  if(ownedSliders.has(input))return input;
+  const s={min:input.min,max:input.max,step:input.step};
   if (![s.min,s.max,s.step].every(Number.isFinite) || !(s.min<s.max) || !(s.step>0)
     || !Number.isFinite(s.max-s.min) || s.step>s.max-s.min) throw Error('Слайдер потребує скінченних min < max і додатного step у межах діапазону.');
-  return Object.freeze({min:s.min,max:s.max,step:s.step});
+  const result=Object.freeze({min:s.min,max:s.max,step:s.step});ownedSliders.add(result);return result;
 }
+const ownedItems=new WeakSet<readonly CalculatorItem[]>();
 export function copyItems(input: readonly CalculatorItem[]): readonly CalculatorItem[] {
+  if(ownedItems.has(input))return input;
   if(!Array.isArray(input))throw Error('Потрібний список items.');
   const ids=new Set<string>();let rows=0,length=0;
-  const items=input.map(item=>{
+  const items=Array.from(input,raw=>{
+    const item={...raw};
     if(!item||typeof item.id!=='string'||!item.id.trim()||item.id.length>128||ids.has(item.id))throw Error('ID item має бути унікальним непорожнім рядком до 128 символів.');
     ids.add(item.id);if(item.parentId!==null&&typeof item.parentId!=='string')throw Error('Некоректна папка item.');
     const base={id:item.id,parentId:item.parentId};
@@ -47,8 +54,8 @@ export function copyItems(input: readonly CalculatorItem[]): readonly Calculator
       length+=item.source.length;
       if(item.binding&&!isNetworkBinding(item.binding))throw Error('Некоректна прив’язка мережі.');
       return Object.freeze({...base,...(item.binding?{binding:copyBinding(item.binding)}:{}),kind:'math' as const,source:item.source,visible:item.visible,
-        curveStyle:copyCurveStyle(item.curveStyle),pointStyle:copyPointStyle(item.pointStyle),
-        curveLabel:copyCurveLabel(item.curveLabel),pointLabel:copyPointLabel(item.pointLabel),...(item.slider?{slider:copySlider(item.slider)}:{})});
+        curveStyle:copyCurveStyle({...item.curveStyle}),pointStyle:copyPointStyle({...item.pointStyle}),
+        curveLabel:copyCurveLabel({...item.curveLabel}),pointLabel:copyPointLabel({...item.pointLabel}),...(item.slider?{slider:copySlider(item.slider)}:{})});
     }
     if((item.kind!=='folder'&&item.kind!=='note')||typeof item.text!=='string'||item.kind==='folder'&&typeof item.collapsed!=='boolean')throw Error('Некоректна папка або нотатка.');
     return Object.freeze({...base,kind:item.kind,text:item.text,...(item.kind==='folder'?{collapsed:item.collapsed}:{})}) as FolderItem | NoteItem;
@@ -58,7 +65,7 @@ export function copyItems(input: readonly CalculatorItem[]): readonly Calculator
   for(const item of items){let parent=item.parentId;const seen=new Set([item.id]);while(parent!==null){
     const folder=byId.get(parent);if(!folder||folder.kind!=='folder'||seen.has(parent))throw Error('Папка відсутня або утворює цикл.');seen.add(parent);parent=folder.parentId;
   }}
-  return Object.freeze(items);
+  const result=Object.freeze(items);if(deeplyFrozenData(result))ownedItems.add(result);return result;
 }
 export function mathItems(document: {readonly items:readonly CalculatorItem[]}): readonly MathItem[] {
   return document.items.filter((item):item is MathItem=>item.kind==='math');

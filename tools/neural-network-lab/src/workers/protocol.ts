@@ -1,6 +1,6 @@
 import { bindingValue } from '../network/compute.ts';
-import { bindingExists, bindingSource, isNetworkBinding, parameterEntries } from '../network/bindings.ts';
-import { isNetwork } from '../network/model.ts';
+import { bindingExists, bindingSource, isNetworkBinding, parameterInNetwork } from '../network/bindings.ts';
+import { isNetwork,isOwnedNetwork } from '../network/model.ts';
 import type { NetworkRequest, NetworkFrame } from '../network/compute.ts';
 import type { CalculatorDocument, CalculatorResult, CalculatorRow, CalculatorDiagnostic } from '../calculator/dependencies.ts';
 import { DOCUMENT_LIMITS } from '../calculator/limits.ts';
@@ -73,6 +73,19 @@ export function isWireData(value: unknown): boolean {
   try { return checkWireData(value); }
   catch { return false; } // Public callers can supply revoked/throwing proxies; browser clones cannot.
 }
+type WireCost={nodes:number;units:number;bytes:number;depth:number};
+const modelWireCosts=new WeakMap<object,WireCost>();
+// Summaries apply ONLY to models deeply frozen by copyNetwork. They account
+// for the entire subtree against the same envelope, rather than exempting it.
+function ownedModelCost(model:object):WireCost{
+ let cost=modelWireCosts.get(model);if(cost)return cost;
+ cost={nodes:0,units:0,bytes:0,depth:0};const stack=[{value:model as unknown,depth:0}];
+ while(stack.length){const item=stack.pop()!;cost.nodes++;cost.bytes+=64;cost.depth=Math.max(cost.depth,item.depth);
+  if(typeof item.value==='string'){cost.units+=item.value.length;cost.bytes+=item.value.length*2;}
+  else if(item.value&&typeof item.value==='object')for(const [key,child] of Object.entries(item.value)){cost.units+=key.length;cost.bytes+=key.length*2;stack.push({value:child,depth:item.depth+1});}
+ }
+ modelWireCosts.set(model,cost);return cost;
+}
 function checkWireData(value: unknown): boolean {
   const stack: { value: unknown; depth: number; exit?: boolean }[] = [{ value, depth: 0 }];
   const seen = new Set<object>();
@@ -82,6 +95,11 @@ function checkWireData(value: unknown): boolean {
     if (item.exit) { seen.delete(item.value as object); continue; }
     if (++nodes > WIRE_LIMITS.maxNodes || item.depth > WIRE_LIMITS.maxDepth) return false;
     bytes += 64; // Conservative JSON/clone envelope, including finite Float64 spelling.
+    if(isOwnedNetwork(item.value)){
+      const cost=ownedModelCost(item.value);nodes+=cost.nodes-1;units+=cost.units;bytes+=cost.bytes-64;
+      if(nodes>WIRE_LIMITS.maxNodes||units>WIRE_LIMITS.maxStringUnits||bytes>WIRE_LIMITS.maxBytes||item.depth+cost.depth>WIRE_LIMITS.maxDepth)return false;
+      continue;
+    }
     if (typeof item.value === 'string') {
       units += item.value.length;
       bytes += item.value.length * 2;
@@ -329,5 +347,5 @@ export function networkFrameMatches(frame:NetworkFrame|undefined,request:Network
   const expected=request.bindings.filter(({binding})=>bindingExists(request.model,binding)&&bindingValue(frame.forward!,binding).ok);
   if(!sameKeys(frame.points,expected.map(b=>b.rowId)))return false;
   const sweep=request.model.inputs.find(i=>i.id===request.model!.sweepInputId)!.value;
-  return expected.every(({rowId,binding})=>{const value=bindingValue(frame.forward!,binding),argument=binding.parameterId?parameterEntries(request.model!).find(e=>e.parameter.id===binding.parameterId)!.parameter.value:sweep;return value.ok&&Object.is(frame.points[rowId].coordinates[0],argument)&&Object.is(frame.points[rowId].coordinates[1],value.value);});
+  return expected.every(({rowId,binding})=>{const value=bindingValue(frame.forward!,binding),argument=binding.parameterId?parameterInNetwork(request.model!,binding.parameterId)!.value:sweep;return value.ok&&Object.is(frame.points[rowId].coordinates[0],argument)&&Object.is(frame.points[rowId].coordinates[1],value.value);});
 }

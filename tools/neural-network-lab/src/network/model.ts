@@ -1,3 +1,4 @@
+import {deeplyFrozenData} from '../state/immutable-data.ts';
 import { createUuid } from '../ids.ts';
 import { isActivationName } from '../math/activations.ts';
 import type { ActivationName } from '../math/activations.ts';
@@ -12,6 +13,10 @@ export interface Layer { readonly id:string; readonly activation:ActivationName;
 export interface Network { readonly id:string; readonly inputs:readonly NetworkInput[]; readonly layers:readonly Layer[]; readonly sweepInputId:string }
 const id=()=>createUuid();
 const parameter=(value:number):Parameter=>({id:id(),value,slider:{min:-10,max:10,step:0.1}});
+// Only copies created and deeply frozen here are trusted. Externally frozen
+// objects still cross the full validator; viewport/history can reuse ours.
+const ownedNetworks=new WeakSet<Network>();
+export const isOwnedNetwork=(value:unknown):value is Network=>typeof value==='object'&&value!==null&&ownedNetworks.has(value as Network);
 // Internal work guard, not a settled O-04 performance guarantee.
 export const NETWORK_LIMITS=Object.freeze({maxInputs:32,maxLayers:12,maxNeurons:64,maxParameters:20_000});
 export function validateShape(inputs:number,hidden:readonly number[],outputs:number){
@@ -53,17 +58,21 @@ export function setNetworkSlider(network:Network,id:string,slider:SliderSettings
   return copyNetwork({...network,inputs:network.inputs.map(update),layers:network.layers.map(l=>({...l,neurons:l.neurons.map(n=>({...n,bias:update(n.bias),weights:n.weights.map(update)}))}))});
 }
 export function copyNetwork(n:Network):Network{
+  if(ownedNetworks.has(n))return n;
   validateShape(n.inputs.length,n.layers.slice(0,-1).map(l=>l.neurons.length),n.layers.at(-1)?.neurons.length??0);
   const ids=new Set<string>();const unique=(id:string)=>{if(typeof id!=='string'||!id.length||id.length>128||ids.has(id))throw Error('Неунікальний ID мережі.');ids.add(id);};
-  const param=<T extends Parameter>(p:T):T=>{unique(p.id);if(!Number.isFinite(p.value))throw Error('Параметр має бути скінченним.');return Object.freeze({...p,slider:copySlider(p.slider)});};
-  unique(n.id);const inputs=n.inputs.map(param);let previous=inputs.map(i=>i.id);
-  const layers=n.layers.map(l=>{unique(l.id);if(!isActivationName(l.activation))throw Error('Невідома активація.');
-    const neurons=l.neurons.map(neuron=>{unique(neuron.id);const bias=param(neuron.bias);
-      if(neuron.weights.length!==previous.length||neuron.weights.some((w,i)=>w.from!==previous[i]))throw Error('Некоректні зв’язки сусідніх шарів.');
-      return Object.freeze({id:neuron.id,bias,weights:Object.freeze(neuron.weights.map(param))});
-    });previous=neurons.map(neuron=>neuron.id);return Object.freeze({id:l.id,activation:l.activation,neurons:Object.freeze(neurons)});
+  const param=<T extends Parameter>(p:T):T=>{const result=Object.freeze({...p,slider:copySlider(p.slider)});unique(result.id);if(!Number.isFinite(result.value))throw Error('Параметр має бути скінченним.');return result;};
+  const networkId=n.id;unique(networkId);const inputs=Array.from(n.inputs,param);let previous=inputs.map(i=>i.id);
+  const layers=Array.from(n.layers,l=>{const layerId=l.id;unique(layerId);const activation=l.activation;if(!isActivationName(activation))throw Error('Невідома активація.');
+    const neurons=Array.from(l.neurons,neuron=>{const neuronId=neuron.id;unique(neuronId);const bias=param(neuron.bias);
+      if(neuron.weights.length!==previous.length)throw Error('Некоректні зв’язки сусідніх шарів.');
+      const weights=Array.from(neuron.weights,(w,i)=>{const result=param(w);if(result.from!==previous[i])throw Error('Некоректні зв’язки сусідніх шарів.');return result;});
+      return Object.freeze({id:neuronId,bias,weights:Object.freeze(weights)});
+    });previous=neurons.map(neuron=>neuron.id);return Object.freeze({id:layerId,activation,neurons:Object.freeze(neurons)});
   });
-  if(!inputs.some(i=>i.id===n.sweepInputId))throw Error('Змінний вхід відсутній.');
-  return Object.freeze({id:n.id,inputs:Object.freeze(inputs),layers:Object.freeze(layers),sweepInputId:n.sweepInputId});
+  validateShape(inputs.length,layers.slice(0,-1).map(l=>l.neurons.length),layers.at(-1)?.neurons.length??0);
+  const sweepInputId=n.sweepInputId;if(!inputs.some(i=>i.id===sweepInputId))throw Error('Змінний вхід відсутній.');
+  const result=Object.freeze({id:networkId,inputs:Object.freeze(inputs),layers:Object.freeze(layers),sweepInputId});
+  if(deeplyFrozenData(result))ownedNetworks.add(result);return result;
 }
 export function isNetwork(value:unknown):value is Network {try{copyNetwork(value as Network);return true;}catch{return false;}}

@@ -263,6 +263,14 @@ Raw logs, hash manifests і runtime diagnostics цього продовженн�
 
 `node --test tools/neural-network-lab/test/diagnostics/physical-harness.test.mjs` — **4/4**: recorder retention/cleanup, save/recovery, LAN і підготовлена C1/file/canonical/epoch/history сцена. Це pre-checkpoint automation на зміненому checkout, не фізичні записи нової збірки. Тимчасові test reports не змішуються зі збереженими фізичними.
 
+### Чистий runtime checkpoint і відновлення
+
+Implementation checkpoint — **`09daa5fb7015869c2fef8bea0c06f4d643dc7306`**. Обидва `.sh` реально запущено з `/tmp`, установленими dependencies, `npm_config_offline=true` і registry `http://127.0.0.1:9`, без завантажень. Основний сервер на `127.0.0.1:3000` віддав чистий `nnlab-build` checkpoint; усі **6 assets** byte-for-byte збігаються зі збіркою 290/290 gate. Через actual module Worker обчислено `x²` і отримано ready.
+
+Harness на `127.0.0.1:4173` віддав `physical-build` і `nnlab-build` того самого SHA; C1 import/Worker — ready, **y1=6 /y2=3**, browser errors=0. Усі надруковані URL перевірені HTTP, включно з актуальним **`http://192.168.0.23:4173`**; route/interface звірені. Адреса змінилася з попередньої `192.168.0.135`, тому чинною є адреса готового launcher. Це доступність із host, не доказ фізичного touchscreen. Обидва process groups зупинено SIGINT, порти закрито, тимчасові builds видалено. Усі **16 reports незмінні**; build і SHA-256 другого desktop окремо збігаються з попереднім канонічним аналізом.
+
+Наступний doc-only commit фіксує ці факти; перед передачею обидва entrypoints повторно запускаються на чистому фінальному HEAD. Machine-readable результати restart зберігаються в `cycle2-launches.json` поруч із першим циклом. Після перевірки harness запускається для двох фізичних сеансів і залишається працювати до їх завершення; остаточний served SHA передається користувачу. Після сеансів власний harness має бути зупинений. Поточні `.sh` та [README](../../../README.md#запуск-одним-файлом) достатні для відновлення після перезавантаження без агентських scripts.
+
 ### Фізичні сеанси
 
 Нові desktop і touchscreen JSON та відгуки ще не отримані. **Обидва статуси відкриті.** Старі desktop докази camera/selection, graph Undo/Redo, чисел і логічного roundtrip використовуються в описаних вище межах. Phone1 із test-only G1-R не доводить новий production UI, незалежний масштаб осей або поточний C1. Єдиний вільний сценарій і теми — у [C1_ACCEPTANCE](C1_ACCEPTANCE.md). Автоматизація цього продовження не є фізичним прийманням.

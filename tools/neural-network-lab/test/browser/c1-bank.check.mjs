@@ -76,4 +76,26 @@ test('C1 bank: contextual colors, compact workspace, single keypad and axis navi
   assert.deepEqual((await snap(p)).document,dirty.document);assert.deepEqual((await snap(p)).history,dirty.history);
  });
 
+ await t.test('stationary Shift cursor keeps X/Y through its own real rendered preview',async t=>{
+  const p=await h.open(t);await input(p,'x');await finish(p);
+  const initial={xMin:-4,xMax:12,yMin:-12,yMax:4},board=p.locator('.plot-board');
+  for(const axis of ['x','y']){
+   await p.evaluate(viewport=>window.__plot.store.dispatch({type:'set-viewport',viewport}),initial);await frame(p);
+   const r=await board.boundingBox(),position={x:r.x+r.width*.25+8,y:r.y+r.height*.25+(axis==='x'?6:11)};
+   await p.mouse.move(position.x,position.y);const before=await snap(p);
+   const event=await p.evaluate(async position=>{
+    const board=document.querySelector('.plot-board');
+    const first=new WheelEvent('wheel',{bubbles:true,cancelable:true,shiftKey:true,deltaY:600,clientX:position.x,clientY:position.y});
+    const rect=board.getBoundingClientRect().toJSON();
+    const wheel=()=>board.dispatchEvent(new WheelEvent('wheel',first));
+    wheel();await new Promise(r=>requestAnimationFrame(r));wheel();
+    return {x:first.clientX,y:first.clientY,rect};
+   },position);
+   await p.waitForFunction(depth=>!window.__plot.store.getSnapshot().history.transactionActive&&window.__plot.store.getSnapshot().history.undoDepth===depth+1,before.history.undoDepth);
+   const actual=(await snap(p)).document.viewport,u=axis==='x'?(event.x-event.rect.left)/event.rect.width:1-(event.y-event.rect.top)/event.rect.height;
+   near(actual,oracle(initial,axis,u,1200));
+   await p.getByRole('button',{name:'Скасувати зміну списку',exact:true}).click();near((await snap(p)).document.viewport,initial);
+  }
+ });
+
 });

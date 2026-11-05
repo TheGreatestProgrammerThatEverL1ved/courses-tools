@@ -448,3 +448,45 @@ test('C1 axis zone: visible only, exact 12px boundary, nearest and tie; isolated
  const h=setup();h.event({shiftKey:true,deltaY:-300});h.frame();h.event({shiftKey:true,deltaY:-1e308});h.drain();
  assert.deepEqual(h.store.getSnapshot().document.viewport,V);assert.equal(h.store.getSnapshot().history.undoDepth,0);assert.ok(h.messages.at(-1));h.dispose();
 });
+
+test('C1 own preview cannot reclassify a stationary Shift cursor on either axis',()=>{
+ for(const [initial,position,axis] of [
+  [{xMin:-4,xMax:12,yMin:-12,yMax:4},{clientX:218,clientY:176},'x'],
+  [{xMin:-4,xMax:12,yMin:-12,yMax:4},{clientX:218,clientY:181},'y'],
+ ] as const){
+  const h=setup(initial);
+  h.event({shiftKey:true,deltaY:600,...position});h.frame();
+  h.tick(50,false);h.event({shiftKey:true,deltaY:600,...position});h.frame();h.tick(230);
+  const actual=h.store.getSnapshot().document.viewport;
+  if(axis==='x'){assert.equal(actual.yMin,initial.yMin);assert.equal(actual.yMax,initial.yMax);assert.equal(actual.xMax-actual.xMin,64);}
+  else{assert.equal(actual.xMin,initial.xMin);assert.equal(actual.xMax,initial.xMax);assert.equal(actual.yMax-actual.yMin,64);}
+  assert.equal(h.store.getSnapshot().history.undoDepth,1);
+  h.store.undo();assert.deepEqual(h.store.getSnapshot().document.viewport,initial);h.dispose();
+ }
+});
+
+test('C1 axis latch ends on physical motion, zone exit or idle; cancelled stationary tail stays drained',()=>{
+ const initial={xMin:-4,xMax:12,yMin:-12,yMax:4},position={clientX:218,clientY:176};
+ const move=(h:ReturnType<typeof setup>,x:number,y:number)=>h.win.dispatchEvent(Object.assign(new Event('pointermove'),{pointerType:'mouse',clientX:x,clientY:y}));
+ for(const action of ['motion','zone','idle','cancel'] as const){
+  const h=setup(initial);move(h,218,176);h.event({shiftKey:true,deltaY:600,...position});h.frame();
+  const first=h.store.getSnapshot().document.viewport;
+  if(action==='motion'){
+   // Even away-and-back between wheel events is real movement: nearest Y
+   // under the current preview is now selected, opening a second gesture.
+   move(h,219,176);move(h,218,176);h.event({shiftKey:true,deltaY:600,...position});h.frame();
+   assert.equal(h.store.getSnapshot().history.undoDepth,1);assert.notEqual(h.store.getSnapshot().document.viewport.yMin,first.yMin);
+  }else if(action==='zone'){
+   move(h,500,400);assert.equal(h.event({shiftKey:true,clientX:500,clientY:400}).defaultPrevented,false);
+   assert.equal(h.store.getSnapshot().history.undoDepth,1);assert.equal(h.store.getSnapshot().history.transactionActive,false);
+  }else if(action==='idle'){
+   h.tick(180);h.event({shiftKey:true,deltaY:600,...position});h.frame();
+   assert.equal(h.store.getSnapshot().history.undoDepth,1);assert.notEqual(h.store.getSnapshot().document.viewport.yMin,first.yMin);
+  }else{
+   h.cancel();h.drain();h.event({shiftKey:true,deltaY:600,...position});h.frame();
+   assert.deepEqual(h.store.getSnapshot().document.viewport,initial);assert.equal(h.store.getSnapshot().history.undoDepth,0);
+   h.tick(180);h.event({shiftKey:true,deltaY:600,...position});h.frame();assert.deepEqual(h.store.getSnapshot().document.viewport,first);
+  }
+  h.dispose();
+ }
+});

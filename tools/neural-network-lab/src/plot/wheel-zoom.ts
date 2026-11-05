@@ -17,7 +17,8 @@ const browserClock: WheelClock = {
 };
 const idle = 180;
 type Mode = 'plain'|'ctrl'|'x'|'y';
-type Tail = { mode: Mode; last: number };
+type Cursor = { x: number; y: number; motion: number };
+type Tail = { mode: Mode; last: number; cursor: Cursor };
 type Burst = Tail & {
   token?: ViewportGesture; rect: ClientRect; extent: RendererExtent; anchor: ViewportAnchor;
   total: number; candidate: Viewport; frame: number | null; frameGeneration: number;
@@ -30,10 +31,14 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
   const doc = host.ownerDocument, win = doc.defaultView!;
   let burst: Burst | undefined, tail: Tail | undefined, disposed = false;
   let mousePosition: {x:number;y:number}|undefined;
+  let mouseMotion = 0;
   // Replacing an accepted SVG point can clear CSS :hover without a physical
   // mouse leave. Remember actual mouse motion, then re-hit-test its CURRENT
   // position; an old queued wheel must still fail after the pointer leaves.
-  const rememberMouse=(event:PointerEvent)=>{if(!disposed&&event.pointerType==='mouse'&&Number.isFinite(event.clientX)&&Number.isFinite(event.clientY))mousePosition={x:event.clientX,y:event.clientY};};
+  const rememberMouse=(event:PointerEvent)=>{if(!disposed&&event.pointerType==='mouse'&&Number.isFinite(event.clientX)&&Number.isFinite(event.clientY)){
+    if(!mousePosition||mousePosition.x!==event.clientX||mousePosition.y!==event.clientY)mouseMotion++;
+    mousePosition={x:event.clientX,y:event.clientY};
+  }};
   const forgetMouse=()=>{mousePosition=undefined;};
   let timer: number | null = null, timerGeneration = 0;
   function clearTimer() {
@@ -71,10 +76,10 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
     b.normal = true;
     gestures.finish(b.token!);
   }
-  function fail(mode: Mode, now: number, error: unknown) {
+  function fail(mode: Mode, now: number, cursor: Cursor, error: unknown) {
     cancel();
     if (disposed) return;
-    tail = { mode, last: now }; arm(tail);
+    tail = { mode, last: now, cursor }; arm(tail);
     report((error as Error).message);
   }
   function wheel(event: WheelEvent) {
@@ -95,8 +100,15 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
     const excluded = event.composedPath().some(node =>
       typeof (node as Element)?.matches === 'function'
       && (node as Element).matches('button, input, select, textarea, a, [contenteditable], math-field'));
+    const cursor: Cursor = { x: event.clientX, y: event.clientY, motion: mouseMotion };
+    const previous = burst ?? tail;
+    // A preview moves the axis lines, not the physical cursor. Keep this
+    // classification (also during cancelled momentum) until actual motion.
+    const stationary = previous && previous.cursor.x === cursor.x && previous.cursor.y === cursor.y
+      && previous.cursor.motion === cursor.motion;
     const selectedAxis=event.shiftKey&&!event.ctrlKey&&!event.altKey&&!event.metaKey
-      ? wheelAxis(store.getSnapshot().document.viewport,{x:event.clientX,y:event.clientY},rect) : undefined;
+      ? stationary && (previous.mode==='x'||previous.mode==='y') ? previous.mode
+        : wheelAxis(store.getSnapshot().document.viewport,cursor,rect) : undefined;
     const inputMode:Mode=selectedAxis??(event.ctrlKey?'ctrl':'plain');
     const unsupported=event.metaKey||event.altKey||(event.shiftKey&&!selectedAxis);
     // Read mode BEFORE delta (some UAs adapt the delta units on access).
@@ -124,7 +136,7 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
       const candidate = transformViewport(burst?.token?.viewport ?? store.getSnapshot().document.viewport,
         anchor, anchor, wheelScale(total), extent, selectedAxis);
       if (!burst) {
-        const b: Burst = { mode: inputMode, last: now, rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+        const b: Burst = { mode: inputMode, last: now, cursor, rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
           extent, anchor, total, candidate, frame: null, frameGeneration: 0, normal: false, detach };
         burst = b; // Reserve before begin can notify reentrant observers.
         function stop() { if (burst === b) cancel(); }
@@ -149,7 +161,7 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
           win.removeEventListener('keydown', key, true); doc.removeEventListener('visibilitychange', hidden);
           host.removeEventListener('mouseleave', leave);
           // Cleanup may run inside store notification: no store writes here.
-          if (!b.normal && !disposed) { tail = { mode: b.mode, last: b.last }; arm(tail); }
+          if (!b.normal && !disposed) { tail = { mode: b.mode, last: b.last, cursor: b.cursor }; arm(tail); }
         }
         b.token = gestures.begin(detach);
         if (!b.token || !owned(b)) { detach(); return; }
@@ -159,7 +171,7 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
       }
       const b = burst!;
       if (!owned(b)) return;
-      b.total = total; b.candidate = candidate; b.last = now;
+      b.total = total; b.candidate = candidate; b.last = now; b.cursor = cursor;
       arm(b); report('');
       if (!owned(b)) return;
       if (b.frame !== null) return;
@@ -168,7 +180,7 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
         if (!owned(b) || b.frame === null || generation !== b.frameGeneration) return;
         b.frame = null; apply(b);
       });
-    } catch (error) { fail(inputMode, now, error); }
+    } catch (error) { fail(inputMode, now, cursor, error); }
   }
   host.addEventListener('wheel', wheel, { passive: false });
   win.addEventListener('pointermove',rememberMouse,{capture:true,passive:true});

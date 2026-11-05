@@ -68,8 +68,10 @@ export function bindingFormula(n:Network,b:NetworkBinding,expanded=false):string
     expressions.set(neuron.id,a);
   }
   if(b.quantity==='loss'){
-    const terms=b.targets.map(t=>`((${expressions.get(t.neuronId)!})-(${literal(t.value)}))^2`);
-    const loss=`(${terms.join('+')})/${b.targets.length}`;
+    // Keep the raw arithmetic order of the live evaluator. Squaring first
+    // can overflow for a finite all-output mean (e.g. (1.5e154)² / 2).
+    const terms=b.targets.map(t=>{const r=`((${expressions.get(t.neuronId)!})-(${literal(t.value)}))`;return `((${r}/${b.targets.length})*${r})`;});
+    const loss=`(${terms.join('+')})`;
     if(loss.length>REAL_LIMITS.maxSourceLength-2)throw Error('Розгорнута копія перевищує чинний source budget.');
     return loss;
   }

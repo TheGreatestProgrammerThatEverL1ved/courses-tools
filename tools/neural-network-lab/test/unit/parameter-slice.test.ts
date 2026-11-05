@@ -17,6 +17,25 @@ function example(){
 }
 const number=(r:any):number=>{assert.equal(r.ok,true,JSON.stringify(r));return r.value;};
 const close=(a:number,b:number)=>assert.ok(Math.abs(a-b)<1e-9,`${a} != ${b}`);
+test('C1 MSE avoids intermediate overflow in evaluator, current point, bounds and independent copy',()=>{
+ let n=createNetwork(1,[],2);n=copyNetwork({...n,layers:n.layers.map(l=>({...l,activation:'identity'}))});
+ const [a,b]=n.layers[0].neurons;
+ for(const neuron of [a,b])n=setNetworkValue(n,neuron.weights[0].id,0);
+ n=setNetworkValue(n,a.bias.id,1.5e154);
+ const binding:NetworkBinding={networkId:n.id,parameterId:a.bias.id,quantity:'loss',targets:[{neuronId:a.id,value:0},{neuronId:b.id,value:0}]};
+ const expected=1.125e308,curve=networkCurve(n,binding);
+ const relative=(value:number)=>assert.ok(Math.abs(value/expected-1)<2e-14,`${value} != ${expected}`);
+ relative(number(curve.evaluate(1.5e154,1000)));
+ const frame=computeNetwork({model:n,bindings:[{rowId:'loss',binding}]});
+ relative(frame.points.loss.coordinates[1]);assert.ok(networkFrameMatches(frame,{model:n,bindings:[{rowId:'loss',binding}]}));
+ const bounds=curve.enclose(1.49e154,1.51e154);assert.equal(bounds.domain,'valid');assert.ok(bounds.range.every(Number.isFinite));
+ for(const x of [1.49e154,1.5e154,1.51e154]){const expectedAt=(x/2)*x;assert.ok(bounds.range[0]<=expectedAt&&bounds.range[1]>=expectedAt);assert.ok(bounds.slope[0]<=x&&bounds.slope[1]>=x);}
+ const calc=createCalculatorRuntime(),copy=calc.prepareExplicitCurve({id:'copy',source:'y='+bindingFormula(n,binding,true)});assert.ok(copy.ok,JSON.stringify(copy));
+ if(copy.ok)relative(number(calc.evaluateExplicitCurve(copy.value,1.5e154)));
+ assert.equal(curve.evaluate(2e154,1000).ok,false);assert.equal(curve.enclose(2e154,2.1e154).domain,'uncertain');
+ assert.equal(computeNetwork({model:setNetworkValue(n,a.bias.id,2e154),bindings:[{rowId:'loss',binding}]}).points.loss,undefined);
+ if(copy.ok)assert.equal(calc.evaluateExplicitCurve(copy.value,2e154).ok,false);
+});
 test('C1-LINK independent weight/bias→hidden/output and all-output MSE; fixed inputs, formulas and slope bounds',()=>{
  const {n,h,y1,y2}=example(),before=JSON.stringify(n);
  const cases:[NetworkBinding,(x:number)=>number,(x:number)=>number][]=[

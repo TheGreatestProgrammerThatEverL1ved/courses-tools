@@ -23,7 +23,8 @@ export function bindingValue(frame:ForwardFrame,b:NetworkBinding):Result<number>
   if(b.quantity!=='loss')return frame.neurons[b.neuronId]?.[b.quantity]??{ok:false,diagnostic:{code:'domain-error',message:'missing-source'}};
   let mse=0;
   for(const target of b.targets){const value=frame.neurons[target.neuronId]?.a;if(!value?.ok)return value??{ok:false,diagnostic:{code:'domain-error',message:'missing-source'}};
-    const residual=value.value-target.value;mse+=(residual*residual)/b.targets.length;
+    // Divide before multiplying: r² may overflow while its mean is finite.
+    const residual=value.value-target.value;mse+=(residual/b.targets.length)*residual;
   }
   return Number.isFinite(mse)?{ok:true,value:mse}:{ok:false,diagnostic:{code:'nonfinite-result',message:'Переповнення MSE.'}};
 }
@@ -71,8 +72,10 @@ export function networkCurve(n:Network,b:NetworkBinding):NumericalCurve{
         let range:SamplingRange=[0,0],slope:SamplingRange=[0,0],valid=true;
         for(const t of b.targets){const value=values.get(t.neuronId);if(!value)return {range:unknown,slope:unknown,domain:'uncertain'};
           valid=valid&&value.valid;const residual=add(value.range,[-t.value,-t.value]);
-          const squared:SamplingRange=residual[0]<=0&&residual[1]>=0?[0,Math.max(residual[0]**2,residual[1]**2)]:[Math.min(residual[0]**2,residual[1]**2),Math.max(residual[0]**2,residual[1]**2)];
-          range=add(range,scale(widen(...squared),1/b.targets.length));slope=add(slope,scale(product(residual,value.slope),2/b.targets.length));
+          const squareMean=(r:number)=>(r/b.targets.length)*r;
+          const ends=residual.map(squareMean);
+          const squared:SamplingRange=residual[0]<=0&&residual[1]>=0?[0,Math.max(...ends)]:[Math.min(...ends),Math.max(...ends)];
+          range=add(range,widen(...squared));slope=add(slope,product(scale(residual,2/b.targets.length),value.slope));
         }
         return {range,slope,domain:valid&&range.every(Number.isFinite)?'valid':'uncertain'};
       }

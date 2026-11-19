@@ -12,8 +12,10 @@
 
 | Значення `COURSE_TOOL` | Інструмент | Статус |
 | --- | --- | --- |
-| `neural-network-lab` | [Редактор нейромереж і графічний калькулятор](tools/neural-network-lab/README.md) | Багаторядковий калькулятор package/P1; [робочий UI, перевірки й межі](tools/neural-network-lab/README.md#package-p1). Редактор мережі — P2 |
+| `neural-network-lab` | [Редактор нейромереж і графічний калькулятор](tools/neural-network-lab/README.md) | Калькулятор, нейромережа й переносний файл P1–P3; координатна площина, криві й дані [P4](tools/neural-network-lab/docs/P4_RESULTS.md), очікує review |
 Package/P2 додає [редактор мережі, параметри, схему та linked-графіки](tools/neural-network-lab/README.md#package-p2) від бази P1 `e3ed1fe`. Числові та інтеграційні перевірки й обмеження reviewer-доказів зібрано в [P2_RESULTS.md](tools/neural-network-lab/docs/P2_RESULTS.md). Package/P3 додає [переносний файл v1](tools/neural-network-lab/docs/FILE_FORMAT.md), ізольовану перевірку та атомарне відкриття; [результати P3](tools/neural-network-lab/docs/P3_RESULTS.md). [Комплексний C1](tools/neural-network-lab/docs/C1_ACCEPTANCE.md) виконується в продовженні P3 після перевіреного LAN-fix та runtime checkpoint commit.
+
+**Актуальний пакет P4:** координатні налаштування/log/angles, implicit/region/parametric/polar curves, дослідження з live/copy points, lists/generators/tables, mouse point drag, залежні slider bounds/styles/labels та scalar/trig/color каталог реалізовано. [Поточний результат і фінальні перевірки P4](tools/neural-network-lab/docs/P4_RESULTS.md) доповнюють історичні стани вище. Наступне комплексне ручне приймання — C2; P5 потребує окремого доручення.
 
 ## Структура
 

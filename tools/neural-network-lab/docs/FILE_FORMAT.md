@@ -42,3 +42,73 @@ Parsing, migration, structure/ID/reference validation, SHA-256, decode та cand
 Після validation dirty-стан оцінюється знову. Для dirty роботи відкривається modal з «Експортувати поточну», «Замінити», «Скасувати». Експорт не дає автоматичної згоди на заміну. Успіх `replaceWork` публікує всі поля одним snapshot, збільшує epoch, завершує жест і очищує history; interactive/fit sessions відкидають старі jobs. Editors/parameter controls перемонтовуються з унікальними epoch keys; native MathLive undo та локальні незавершені поля починаються заново, queued callbacks не повертають дані старої роботи. Computed data відновлюються з source/параметрів.
 
 `migrateReleased` приймає лише випущену v1. Чистий `runMigrations` працює над копією, вимагає рівно один перехід `N → N+1`, перевіряє результат кожного кроку й завершується повним structural/resource/runtime validation. Наразі production registry переходів порожній. Test fixture з переходами 1→2→3 є **синтетичним тестом механізму**, не заявою про випущені v2/v3. Невідоме майбутнє, невідома семантика й відсутній ланцюжок відхиляються без зміни роботи.
+
+## Розширення P4 у v1
+
+`plane.coordinates.v1` потрібна за наявності `viewport.coordinates`: осі x/y мають `scale` (linear/log), `visible`, `label`, `step` (додатне число або null для auto); спільні `grid` (none/cartesian/polar) та `angle` (radians/degrees). Log-bounds мають бути додатними, polar grid потребує linear axes. Відсутність налаштувань зберігає released bounds/default axes.
+
+Новий exporter позначає math items capability `calculator.extended-real.v1`; нові readers підтримують scalar/trig/conditions/implicit/inequality/parametric/polar source, старі readers відхиляють marker. Released v1 без marker імпортується зі збереженим `legacySyntax:true` у math items: authored tau залишається старим добутком t·a·u, r=... — scalar-визначенням, буквальний старий source/IDs не переписуються. Legacy flag переноситься наступним export і потребує marker; інші значення flag відхиляються. Це нормалізація профілю всередині schema v1, не вигаданий schema v2 migration.
+
+`parameterBounds:{min,max}` у math item містить два source-рядки по 1–1000 символів, вимагає `plot.parameter-bounds.v1` і перевіряється разом із dependencies. Обчислений інтервал, vertices, features, Worker jobs та кеші не серіалізуються. Обидві версії envelope лишаються 1; розширення явно маркуються capabilities. Усі нові P4 типи мають завершити portability gate до фінального review пакета.
+
+## Залежні межі слайдера P4
+
+Math item може містити `sliderBounds:{min,max,step}` — три непорожні source strings до 1000 символів кожна. Це поле взаємовиключне зі статичним числовим `slider`; його source входить до загального source budget документа. Поле потребує `calculator.slider-bounds.v1`. Некоректна математична формула межі зберігається як authored draft і після import знову дає локальну діагностику. Обчислені числа, dependencies і slider diagnostics у файл не входять. Старі документи зі статичним `slider` читаються без зміни значень.
+
+## Typed values P4
+
+Modern mathematical items у новому export мають `calculator.values.v1` разом із `calculator.extended-real.v1`. Це явний marker семантичного покоління, а не heuristic пошук назви функції в source. Він покриває typed points/polygons у змінних і викликах; форму document item не замінено. Reader вимагає marker для modern math; released v1 без extended-real marker далі нормалізується до legacySyntax. Вкладені legacy tuples не набувають нової семантики. Point drag зберігає нові authored координати/спільні значення в тих самих stable source IDs; gesture ownership, jobs, derived values і geometry не серіалізуються.
+
+### Збережені shuffle outcomes P4
+
+Optional `MathItem.shuffleOrders` — масив `{site,order}`: site є шляхом операції у raw AST, order — фактична перестановка stable element keys. Для різних наборів аргументів одного site допустимі окремі записи; повторення того самого key set, duplicate keys, sparse/getter fields і надмірні масиви відхиляються. Ліміти: 32 записи, 4096 ключів у permutation, 4096 UTF-16 units у ключі та 100000 units усіх site/keys одного item; записи входять до спільного source/metadata budget документа. Поле потребує `calculator.shuffle.v1`. Seed замість outcome не зберігається; import відновлює той самий порядок, без draw. Обчислені lists/point sets/branch AST/geometry у файл не входять.
+
+### З’єднання наборів P4
+
+Optional `MathItem.connectPoints:true` потребує `plot.point-connections.v1`. Відсутність поля означає лише маркери. Інші значення відхиляються; явна команда вимкнення прибирає поле. Налаштування змінює math revision і має спільний Undo/Redo. Похідні `connectionSegments` і `branchKeys` належать тільки Worker geometry, у portable file їх немає.
+
+### Generator source P4
+
+`calculator.generators.v1` потрібна за наявності modern `for`/ellipsis range source в item або його parameter/slider bounds. Marker охоплює також invalid draft; released legacy source не отримує нової семантики. Зберігається authored source, а не матеріалізовані результати. Composite `G` element keys у realized shuffle є length-prefixed namespaces/inputs і відтворюються після import; duplicate переписує лише локальні owner IDs.
+## Живі характерні точки P4
+
+Optional `MathItem.featureBinding` вимагає `plot.live-features.v1`. Trace binding: `{kind:'trace',symbol,sources:[curveId],x}`. Інші види: `{kind:'root'|'intersection'|'minimum'|'maximum',symbol,sources,interval:[min,max],ordinal,expectedCount}`. Intersection має два різні source IDs, решта — один. `symbol` — canonical point identifier; interval скінченний min < max, `0≤ordinal<expectedCount≤64`. Поля, типи, кількість джерел, sparse/accessor arrays та діапазони строго перевіряються й копіюються. Математичний результат не серіалізується.
+
+Source live item — канонічний `featureSource(binding)` token, який у редакторі показується readonly. У Worker descriptor перетворюється на поточне point value до обчислення залежних формул. Source/IDs оригіналу повертаються у публікації; provisional значення для аналізу source dependencies не публікуються. Cyclic/missing/changed-branch та budget failures мають діагностику, а не fallback coordinate. Порядкова гілка визначається в збереженому інтервалі; зміна її кількості або partial search не дозволяє непомітно переприв’язати точку.
+
+Незалежна копія — звичайний mathematical item із числовим point source без `featureBinding`. Порядок/Undo/Redo/labels/styles спільні з іншими items. Duplicate папки переписує лише source IDs у скопійованому піддереві, зовнішні references лишаються зовнішніми. Missing source ID зберігається й після import дає діагностику; `bindingStates` лишається manifest мережевих bindings, feature descriptor не підмінюється координатами. Старий reader відхиляє required capability, а не губить live-семантику.
+
+## Таблиці P4
+
+`kind:"table"` потребує `calculator.tables.v1`, `calculator.extended-real.v1` і `calculator.values.v1`. Table item містить `id`, `parentId`, впорядковані `rowIds` та `columns`. Кожний стовпець містить `id`, `plotId`, canonical `symbol`, `formula:null|string`, `cells:[{id,source}]`, `visible`, `connectPoints`, `curveStyle` і `pointStyle`. Довжини всіх cells дорівнюють кількості authored rowIds; ID власника, рядків, стовпців, серій і комірок унікальні в усьому документі. Перестановка рядків переносить відповідні cell IDs, а duplicate створює нові IDs. Symbol definitions при duplicate зберігаються за тим самим правилом, що й у звичайних math items; конфлікт імен має явну діагностику.
+
+`formula:null` вибирає ввідні комірки. String formula, включно з некоректною чернеткою, вибирає readonly обчислений стовпець; попередні cells зберігаються для повернення до ручного вводу. Для generator source у formula/cells додатково потрібна `calculator.generators.v1`. Ліміти: 2–32 стовпці таблиці, 1–4096 authored rows, сумарно до 4096 збережених комірок і 4096 стовпців документа; джерела входять у спільний source budget. Порожні та математично некоректні cells допустимі як чернетки.
+
+Computed values, додаткові рядки зовнішніх списків, фізичні slot positions, локальні diagnostics, helper definitions і point geometry не серіалізуються. Вони відновлюються чинними parser/resolver/Worker. Невідомі capabilities/fields, неузгоджена форма та повторені IDs відхиляються до заміни документа. Старі файли без table items читаються своїм попереднім шляхом.
+
+## Колір і залежний вигляд P4
+
+Color source у modern формулі або в `presentation` потребує `calculator.colors.v1`; marker охоплює некоректні drafts. Обчислені кольори не серіалізуються. `MathItem.presentation` та `TableColumn.presentation` — optional об’єкти з authored source strings, що потребують `plot.dependent-presentation.v1`. Поля: `curveColor`, `pointColor`, `curveWidth`, `curveOpacity`, `curveLine`, `pointSize`, `pointOpacity`, `pointFilled`, `visible`, `curveLabel`, `pointLabel`, `curveLabelVisible`, `pointLabelVisible`. Типи, невідомі поля, getters і source budgets перевіряються до зміни документа. Обчислені `presentationResult`, dependencies, styles і labels існують тільки у Worker publication.
+
+Optional `TableItem.shuffleOrders:[{rowId,orders}]` зберігає фактичні outcomes для formulas/cells/series presentation і потребує `calculator.shuffle.v1`. `rowId` має належати column/cell/plot цієї таблиці; повтори й чужі owners заборонені. Shapes і budgets кожного `orders` такі самі, як у MathItem. Редактор видаляє outcomes лише разом із їхнім власником; duplicate переписує локальні owner/row/namespace keys. Перемішування є однією явною history-командою. Seed або новий random draw під час import не замінює збережений порядок.
+
+Worker-owned `tableExpression` є лише похідною пропозицією source для перетворення придатної scalar-кривої. У файл входять створені authored формули стовпців і комірки; classification plan, обчислені значення й геометрія не серіалізуються. Формула з `for` автоматично потребує `calculator.generators.v1`.
+
+
+## Параметричні й мережеві характерні точки P4
+
+`featureBinding.parameter:true` потребує `plot.parameter-features.v1` разом із `plot.live-features.v1`. Для trace поле `x` тоді зберігає native t/θ, а не Cartesian X. Для root/intersection/minimum/maximum `interval` та `ordinal` належать native параметру; ordinal визначається в порядку параметра, `expectedCount` зберігає вимогу повноти. Search interval перетинається з чинними bounds кривої. Зміна типу джерела на непараметричний не переінтерпретує descriptor: показується діагностика. Flag дозволений лише як true; невідомі поля й getters відхиляються. Без нього зберігається попередня scalar-X семантика.
+
+Жива точка, серед source IDs якої є збережений network binding, додатково потребує `plot.network-features.v1`. Source IDs і модель зберігаються звичайними model/binding полями; розгорнута формула мережі або обчислена feature coordinate не підміняє рецепт. Обидва нові markers перевіряються до атомарного відкриття документа. Старі descriptors без цих розширень читаються своїм попереднім шляхом.
+
+## Характерні точки сімейств і неявних кривих P4
+
+`featureBinding.branches` — масив ключів елементів, узгоджений із `sources`: string позначає stable list key, null — scalar source. Принаймні один ключ має бути string; довжина ключа до 4096, sources — один або два. Marker `plot.family-features.v1` обов’язковий. Ordinal/count належать обраному ключу та kind, а не всьому сімейству. Duplicate переписує локальні source IDs і structured namespaces ключів; зовнішні references зберігаються.
+
+Неперервний генератор використовує поєднання `branches` та `parameter:true`: ключ належить оригінальному runtime елементу, інтервал — native параметру. Окремого generated flag немає. `branches` також сумісний із `spatial` для перетину сімейства з неявною кривою; `spatial` і `parameter` одночасно не дозволені. Якщо два source мають native параметри, додається `secondInterval`. Export вимагає всі відповідні capability markers; координати й тимчасові proof metadata не підміняють рецепт.
+
+`featureBinding.spatial:[yMin,yMax]` потребує `plot.implicit-features.v1` та зберігає скінченний Y-інтервал неявного дослідження. Для trace додаються обов’язкові `ordinal`/`expectedCount` у порядку Y при збереженому X. Для root/intersection чинні `interval`/`ordinal`/`expectedCount` визначають X-пошук; `spatial` визначає другий вимір implicit/implicit intersection. Зміна типу джерела не переінтерпретує recipe. Неявний перетин із параметричною кривою використовує native parameter descriptor.
+
+`featureBinding.secondInterval:[min,max]` дозволений лише для `kind:intersection` разом із `parameter:true`; потрібний додатковий `plot.paired-features.v1`. Перший `interval` належить першому source, `secondInterval` — другому. Обидва перетинаються з чинними source bounds; гілки впорядковуються за першим, потім другим native параметром. Обчислені координати, proof boxes та runtime trace metadata не серіалізуються.
+
+Усі markers перевіряються до атомарного відкриття. Нові intervals/keys мають data-only validation; невідомі поля, getters, несумісні простори та недопустимі ordinal/count відхиляються.

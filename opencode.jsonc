@@ -1,0 +1,120 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "opencode/deepseek-v4.1-flash-free",
+  "default_agent": "nn-route",
+  "instructions": ["docs/OPENCODE_ROUTING.md"],
+  "agents": {
+    "nn-route": {
+      "description": "Execute an approved NNlab goal; choose bounded workers and verify their evidence.",
+      "mode": "primary",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "permissions": [
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "subagent", "resource": "nn-review-flash", "effect": "allow" },
+        { "action": "subagent", "resource": "nn-work-flash", "effect": "allow" },
+        { "action": "subagent", "resource": "nn-work-medium", "effect": "allow" },
+        { "action": "subagent", "resource": "nn-work-high", "effect": "allow" },
+        { "action": "subagent", "resource": "nn-review-high", "effect": "allow" },
+        { "action": "subagent", "resource": "nn-local-lookup", "effect": "allow" },
+        { "action": "searxng_*", "resource": "*", "effect": "deny" },
+        { "action": "exa_web_search_exa", "resource": "*", "effect": "deny" }
+      ]
+    },
+    "nn-review-flash": {
+      "description": "Bounded repository lookup, official documentation research, or preliminary low-risk diff review. No edits or shell.",
+      "mode": "subagent",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "external_directory", "resource": "*", "effect": "deny" },
+        { "action": "experimental_image_generate", "resource": "*", "effect": "deny" },
+        { "action": "execute", "resource": "*", "effect": "deny" },
+        { "action": "browser", "resource": "*", "effect": "deny" }
+      ]
+    },
+    "nn-work-flash": {
+      "description": "Implement a specified low-risk UI/docs change with a clear oracle; no math, lifecycle, persistence or concurrency redesign.",
+      "mode": "subagent",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "permissions": [
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "searxng_*", "resource": "*", "effect": "deny" },
+        { "action": "exa_web_search_exa", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "git commit *", "effect": "deny" },
+        { "action": "shell", "resource": "git push *", "effect": "deny" }
+      ]
+    },
+    "nn-work-medium": {
+      "description": "Bounded harness, launcher, or integration repair with an understood cause; escalate invariant or cross-module contradictions.",
+      "mode": "subagent",
+      "model": "openai/gpt-6.2-sol#medium",
+      "permissions": [
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "searxng_*", "resource": "*", "effect": "deny" },
+        { "action": "exa_web_search_exa", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "git commit *", "effect": "deny" },
+        { "action": "shell", "resource": "git push *", "effect": "deny" }
+      ]
+    },
+    "nn-work-high": {
+      "description": "Math, geometry, Worker/epoch/history/persistence invariants, recurring regressions, or cross-module implementation.",
+      "mode": "subagent",
+      "model": "openai/gpt-6.2-sol#high",
+      "permissions": [
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "searxng_*", "resource": "*", "effect": "deny" },
+        { "action": "exa_web_search_exa", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "git commit *", "effect": "deny" },
+        { "action": "shell", "resource": "git push *", "effect": "deny" }
+      ]
+    },
+    "nn-review-high": {
+      "description": "Independent high-risk diff review or architecture decision; report counterexamples and required checks. No edits or shell.",
+      "mode": "subagent",
+      "model": "openai/gpt-6.2-sol#high",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "external_directory", "resource": "*", "effect": "deny" },
+        { "action": "experimental_image_generate", "resource": "*", "effect": "deny" },
+        { "action": "searxng_*", "resource": "*", "effect": "deny" },
+        { "action": "exa_web_search_exa", "resource": "*", "effect": "deny" },
+        { "action": "execute", "resource": "*", "effect": "deny" },
+        { "action": "browser", "resource": "*", "effect": "deny" }
+      ]
+    }
+  },
+  "commands": {
+    "nn-execute": {
+      "description": "Execute one approved reviewer goal with cost-aware routing.",
+      "agent": "nn-route",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "subagent": false,
+      "template": "Read docs/OPENCODE_ROUTING.md. Execute only the approved goal below; establish starting HEAD and scope, run relevant checks, report evidence. Commit/push only if this goal authorizes them. Goal: $ARGUMENTS"
+    },
+    "nn-execute-medium": {
+      "description": "Plan-allowance fallback for an approved goal when Flash is unavailable.",
+      "agent": "nn-route",
+      "model": "openai/gpt-6.2-sol#medium",
+      "subagent": false,
+      "template": "This run uses the ChatGPT allowance. Read docs/OPENCODE_ROUTING.md. Execute the approved goal directly when delegation adds no value. Preserve the same scope and acceptance checks. Goal: $ARGUMENTS"
+    },
+    "review-flash": {
+      "description": "Preliminary bounded review; high-risk findings require a stronger pass.",
+      "agent": "nn-review-flash",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "subagent": true,
+      "template": "Read docs/OPENCODE_ROUTING.md. Review only the specified files or diff, without edits, shell, further delegation, or product approval. Return findings with file:line and a counterexample, or bounded no-findings with limits. Target and evidence: $ARGUMENTS"
+    },
+    "design-hard": {
+      "description": "Focused architecture/correctness decision using the ChatGPT allowance.",
+      "agent": "nn-review-high",
+      "model": "openai/gpt-6.2-sol#high",
+      "subagent": true,
+      "template": "Read docs/OPENCODE_ROUTING.md. Resolve the specified architecture or invariant question from the supplied files and evidence. Return the decision, alternatives, contract impact, counterexample, and minimal validation. No implementation or milestone approval. Question: $ARGUMENTS"
+    }
+  }
+}

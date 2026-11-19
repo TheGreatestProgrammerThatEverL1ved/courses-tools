@@ -110,7 +110,7 @@ test('E2.7b: test-only tan проходить справжній sampler, із o
   assert.ok(calls > 100); assert.equal(calls, g.stats.evaluations);
   for (const pole of [-3 * Math.PI / 2, -Math.PI / 2, Math.PI / 2, 3 * Math.PI / 2]) noBridge(g, pole);
   error(g, v, Math.tan); valid(g, v);
-  assert.equal(calculator.prepareExplicitCurve({ id: 'c', source: '\\tan(x)' }).ok, false);
+  assert.equal(calculator.prepareExplicitCurve({ id: 'c', source: '\\tan(x)' }).ok, true);
 });
 
 test('E2.7b: evaluations/vertices/depth/time/interval budgets дають явні gaps', async t => {

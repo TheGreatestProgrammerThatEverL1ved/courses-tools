@@ -6,7 +6,7 @@ function interpolate(a: number, b: number, t: number): number {
   return (a < 0) === (b < 0) ? a + (b - a) * t : a * (1 - t) + b * t;
 }
 
-function crossing(a: Point, b: Point, axis: 0 | 1, bound: number): Point {
+export function clipCrossing(a: Point, b: Point, axis: 0 | 1, bound: number): Point {
   let distance = bound - a[axis], span = b[axis] - a[axis];
   if (!Number.isFinite(span)) {
     distance = bound / 2 - a[axis] / 2;
@@ -34,8 +34,8 @@ export function clipChord(a: Point, b: Point, v: PlotViewport): readonly [Point,
     const outsideA = lower ? a[axis] < bound : a[axis] > bound;
     const outsideB = lower ? b[axis] < bound : b[axis] > bound;
     if (outsideA && outsideB) return;
-    if (outsideA) a = crossing(a, b, axis, bound);
-    else if (outsideB) b = crossing(b, a, axis, bound);
+    if (outsideA) a = clipCrossing(a, b, axis, bound);
+    else if (outsideB) b = clipCrossing(b, a, axis, bound);
   }
   return [a, b];
 }

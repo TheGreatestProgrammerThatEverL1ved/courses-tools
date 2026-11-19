@@ -352,10 +352,10 @@ test('синтаксис, невідомі конструкції й JS/TeX да
     failure(runtime.evaluateSource(source), 'syntax-error');
   }
   failure(runtime.evaluateSource('q+1'), 'unknown-symbol');
-  for (const source of ['\\sin(x)', '\\href{javascript:alert(1)}{2}', '\\color{red}{2}', '\\begin{cases}x\\end{cases}']) {
+  for (const source of ['\\unsupported(x)', '\\href{javascript:alert(1)}{2}', '\\color{red}{2}', '\\begin{matrix}x\\end{matrix}']) {
     failure(runtime.evaluateSource(source), 'unsupported-command');
   }
-  failure(runtime.evaluateSource('x=2'), 'unsupported-node');
+  failure(runtime.evaluateSource('x=2'), 'invalid-type');
   failure(runtime.evaluateSource('\\operatorname{evil}(x)'), 'invalid-symbol');
   failure(runtime.evaluateSource('NaN'), 'nonfinite-number');
   failure(runtime.evaluateSource('Infinity'), 'nonfinite-number');
@@ -385,7 +385,7 @@ test('типізовані domain/nonfinite відмови і recovery на то
 });
 
 test('повний whitelist перевіряється до обчислення, навіть в анульованих гілках', () => {
-  for (const node of [['Assign', 'x', 10], ['Function', 'x', 'x'], ['Random'], ['Sin', 2], ['evil', 1]]) {
+  for (const node of [['Assign', 'x', 10], ['Function', 'x', 'x'], ['Random'], ['Unimplemented', 2], ['evil', 1]]) {
     failure(runtime.evaluate(prepared(['Multiply', 0, node])), 'unsupported-node');
   }
   for (const node of [true, null, {}, { str: 'hello' }, { num: '2', extra: 1 }, { num: '2+2' }, ['List', 1], 'True']) {

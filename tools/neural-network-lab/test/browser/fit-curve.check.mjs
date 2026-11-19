@@ -1,4 +1,4 @@
-import { chooseTheme } from './disclosures.mjs';
+import { chooseTheme, tabToControl } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -110,7 +110,7 @@ test('h: продуктовий curve-fit control → session → справжн
     await page.keyboard.type('2x+1'); await fresh(page);
     await page.waitForFunction(() => document.querySelector('.plot-curve-fit button').getAttribute('aria-disabled') === 'false');
     assert.ok(await pointFit(page).isDisabled());
-    await pointFit(page).focus(); await page.keyboard.press('Tab');await page.keyboard.press('Tab');
+    await pointFit(page).focus(); await tabToControl(page,fit(page));
     assert.equal(await fit(page).evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
     await page.evaluate(() => { window.__fitWire.hold = true; });
     await page.keyboard.press('Enter'); await status(page, 'pending');
@@ -119,8 +119,8 @@ test('h: продуктовий curve-fit control → session → справжн
     await page.keyboard.press('Space'); await page.keyboard.press('Enter');
     await diagnosed(page, 'held result before release', () => page.waitForFunction(() => window.__fitWire.held.length > 0));
     assert.equal((await fits(page)).length, 1);
-    await page.keyboard.press('Shift+Tab');await page.keyboard.press('Shift+Tab'); assert.equal(await pointFit(page).evaluate(el => el === document.activeElement), true);
-    await page.keyboard.press('Tab');await page.keyboard.press('Tab');
+    await tabToControl(page,pointFit(page),32,'Shift+Tab'); assert.equal(await pointFit(page).evaluate(el => el === document.activeElement), true);
+    await tabToControl(page,fit(page));
     await page.evaluate(() => window.__fitWire.release()); await status(page, 'applied'); await fresh(page);
     assert.equal(await fit(page).evaluate(el => el === document.activeElement), true);
     const fitted = (await publication(page)).geometry.viewport;

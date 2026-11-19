@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {join} from 'node:path';
+import {createPlotHarness,publication} from './plot-helpers.mjs';
+import {chooseTheme} from './disclosures.mjs';
+const current=async p=>p.waitForFunction(()=>{const s=window.__plot.store.getSnapshot(),r=window.__workerTraffic.flatMap(w=>w.responses).filter(r=>r.type==='result'&&r.geometry).at(-1),q=window.__workerTraffic.flatMap(w=>w.requests).filter(r=>r.type==='evaluate'&&!r.snapshot.realizeShuffle).at(-1);return r&&r.requestId===q?.requestId&&r.sessionId===q?.sessionId&&Object.keys(s.versions).every(k=>r[k]===s.versions[k])&&document.querySelector('.plot-panel')?.dataset.geometry==='accepted';});
+const state=p=>p.evaluate(()=>window.__plot.store.getSnapshot());
+const family=(pub,id)=>{const row=pub.geometry.curves.find(r=>r.id===id);assert.ok(row.result.ok);assert.ok(row.result.value.branchKeys);return row.result.value;};
+test('P4 list curve families: actual Worker/renderer, dependent values, stale/history and file',{timeout:120000},async t=>{
+ const h=await createPlotHarness(t,'p4-curve-family'),p=await h.open(t,undefined,true);
+ await p.locator('math-field').first().evaluate(f=>{const d=new DataTransfer();d.setData('text/plain','a=2\nL=[1,a,3]\ny=L*x\nP=(L,L+1)');f.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));});await current(p);
+ const initial=await state(p),ids=initial.document.items.map(i=>i.id),first=family(await publication(p),ids[2]);assert.equal(first.status,'sampled');assert.equal(first.segments.length,3);assert.equal(new Set(first.branchKeys).size,3);
+ first.segments.forEach((path,i)=>path.forEach(([x,y])=>assert.ok(Math.abs(y-[1,2,3][i]*x)<1e-10)));const stats=await p.evaluate(()=>window.__plot.stats());assert.equal(stats.points.length,3);assert.ok(stats.curves.some(c=>c.itemId===ids[2]));
+ const exact=p.getByLabel('Точне значення a',{exact:true});await p.evaluate(()=>{window.__hold=true;});await exact.fill('4');await exact.press('Enter');await p.waitForFunction(()=>window.__delayed.length>0);assert.equal(await p.locator('.plot-panel').getAttribute('data-phase'),'waiting');
+ await p.evaluate(()=>{window.__hold=false;window.__delayed.splice(0).reverse().forEach(deliver=>{deliver();deliver();});});await current(p);const changed=family(await publication(p),ids[2]);assert.equal(changed.status,'sampled');assert.deepEqual(changed.branchKeys,first.branchKeys);changed.segments.forEach((path,i)=>path.forEach(([x,y])=>assert.ok(Math.abs(y-[1,4,3][i]*x)<1e-10)));assert.equal((await state(p)).history.undoDepth,initial.history.undoDepth+1);
+ await p.getByRole('button',{name:'Скасувати зміну списку',exact:true}).click();await current(p);assert.deepEqual(family(await publication(p),ids[2]).branchKeys,first.branchKeys);await p.getByRole('button',{name:'Повторити зміну списку',exact:true}).click();await current(p);
+ for(const theme of ['light','dark']){await chooseTheme(p,theme);await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));await current(p);await p.waitForFunction(()=>window.__plot.layoutCurrent()&&window.__plot.stats().points.length===3&&window.__plot.stats().curves.length>0&&document.querySelector('.plot-panel')?.dataset.geometry==='accepted');await p.screenshot({path:join(h.artifacts,`family-${theme}.png`),fullPage:true});}
+ await p.locator('.header-menu > summary[aria-label="Файл демонстрації"]').click();const download=p.waitForEvent('download');await p.getByRole('button',{name:'Експортувати демонстрацію',exact:true}).click();const file=await download,path=join(h.artifacts,'family.nnlab.json');await file.saveAs(path);const saved=(await state(p)).document;
+ await exact.fill('1');await exact.press('Enter');await current(p);await p.getByLabel('Файл .nnlab.json',{exact:true}).setInputFiles(path);await p.getByRole('button',{name:'Замінити',exact:true}).click();await p.waitForFunction(()=>window.__plot.store.getSnapshot().versions.documentEpoch===1);await current(p);assert.deepEqual((await state(p)).document,saved);assert.deepEqual(family(await publication(p),ids[2]).branchKeys,changed.branchKeys);
+ console.log('P4 family captures:',h.artifacts);
+});

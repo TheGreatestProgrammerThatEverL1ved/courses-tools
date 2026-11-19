@@ -1,3 +1,7 @@
+import {COLOR_NAMES} from '../../math/color-operators.ts';
+import {COLLECTION_NAMES} from '../../math/collections-operators.ts';
+import { GEOMETRY_NAMES } from '../../math/geometry.ts';
+import { SCALAR_NAMES } from '../../math/catalog/registry.ts';
 import { REAL_LIMITS } from '../../math/contract.ts';
 import { DOCUMENT_LIMITS } from '../limits.ts';
 import { ACTIVATION_NAMES } from '../../math/activations.ts';
@@ -5,8 +9,8 @@ import { ACTIVATION_NAMES } from '../../math/activations.ts';
 export type PasteResult = { ok: true; latex: string } | { ok: false; message: string };
 const incomplete = 'Незавершений або непідтримуваний вираз у буфері. Вставлення скасовано.';
 const ambiguous = 'Буфер містить кілька виразів або неоднозначні межі. Вставлення скасовано.';
-const namedFunctions = [...ACTIVATION_NAMES, 'sqrt', 'sin', 'cos', 'tan', 'log', 'exp', 'ln'];
-const operators: ReadonlySet<string> = new Set(ACTIVATION_NAMES);
+const namedFunctions = [...ACTIVATION_NAMES,...Object.keys(SCALAR_NAMES),...Object.keys(GEOMETRY_NAMES),...Object.keys(COLOR_NAMES),...Object.keys(COLLECTION_NAMES),'cases'];
+const operators: ReadonlySet<string> = new Set([...ACTIVATION_NAMES,...Object.keys(SCALAR_NAMES),...Object.keys(GEOMETRY_NAMES),...Object.keys(COLOR_NAMES),...Object.keys(COLLECTION_NAMES),'cases']);
 const constants = new Set(['pi', 'theta', 'alpha', 'beta', 'gamma']);
 
 class SyntaxErrorInClipboard extends Error {}
@@ -15,6 +19,7 @@ class SyntaxErrorInClipboard extends Error {}
 class ExpressionParser {
   private index = 0;
   private depth=0;
+  private intervalEndpoints=false;
   private readonly source: string;
   private readonly latex: boolean;
   constructor(source: string, latex: boolean) { this.source = source; this.latex = latex; }
@@ -37,6 +42,8 @@ class ExpressionParser {
   }
   private startsPrimary(): boolean {
     const char = this.peek();
+    if(/^(?:for(?![A-Za-z])|\\(?:operatorname|mathrm)\{for\}|\.\.\.|…|\\(?:ldots|dots)(?![A-Za-z]))/.test(this.source.slice(this.index)))return false;
+    if(char==='{'||/^(?:and|or)(?![A-Za-z])|^\\(?:land|lor|leq?|geq?|neq?)(?![A-Za-z])/.test(this.source.slice(this.index)))return false;
     if (this.latex && /^\\(?:right|cdot|times)(?![A-Za-z])/.test(this.source.slice(this.index))) return false;
     return !!char && (/[\p{L}\d.(\[{]/u.test(char) || (this.latex && char === '\\'));
   }
@@ -46,9 +53,38 @@ class ExpressionParser {
     return result;
   }
   private relation(): string {
-    let result = this.sum();
-    for (const operator of ['<=', '>=', '=', '<', '>', '≤', '≥']) {
-      if (this.take(operator)) { result += `${operator}${this.sum()}`; break; }
+    let result=this.booleanAnd();
+    while(this.take('or')||this.take('\\lor'))result+=`\\lor ${this.booleanAnd()}`;
+    if(this.take('for')||this.take('\\operatorname{for}')||this.take('\\mathrm{for}')){result+=`\\operatorname{for} ${this.forClause()}`;while(this.take(','))result+=`,${this.forClause()}`;}
+    return result;
+  }
+  private forClause():string {
+    const before=this.intervalEndpoints;this.intervalEndpoints=true;let clause:string;
+    try{clause=this.comparison();}finally{this.intervalEndpoints=before;}
+    if(!/[=<>]|\\(?:le|ge)/.test(clause))throw new SyntaxErrorInClipboard();
+    if(clause.includes('\\infty')){
+      const terms=clause.split(/\\(?:leq?|geq?)\s*|[<>]/);
+      if(terms.length!==3||terms[1].includes('\\infty')||[terms[0],terms[2]].some(t=>t.includes('\\infty')&&!/^[+-]?\\infty$/.test(t.trim())))throw new SyntaxErrorInClipboard();
+    }
+    return clause;
+  }
+  private booleanAnd():string {
+    let result=this.comparison();
+    while(this.take('and')||this.take('\\land'))result+=`\\land ${this.comparison()}`;
+    return result;
+  }
+  private restricted():string {
+    let result=this.sum();
+    while(this.take('{')){const condition=this.relation();this.require('}');result+=`\\left\\{${condition}\\right\\}`;}
+    return result;
+  }
+  private comparison():string {
+    let result=this.restricted(),assigned=false;
+    while(true){const operator=['<=','>=','!=','\\leq','\\geq','\\neq','\\le','\\ge','\\ne','=','<','>','≤','≥'].find(op=>this.source.startsWith(op,this.index));
+      if(!operator)break;if(operator==='='&&assigned)throw new SyntaxErrorInClipboard();if(operator==='=')assigned=true;
+      this.index+=operator.length;
+      const latex=operator==='<='||operator==='≤'?'\\le ':operator==='>='||operator==='≥'?'\\ge ':operator==='!='?'\\ne ':operator;
+      result+=latex+this.restricted();
     }
     return result;
   }
@@ -87,6 +123,7 @@ class ExpressionParser {
   private power(): string {
     const start = this.index;
     let result = this.primary();
+    while(this.take('['))result+=`[${this.groupBody(']')}]`;
     if (this.take('^')) {
       // Scientific notation is one numeric token, including its mantissa.
       // The exponent must apply to that whole token, not to its displayed 10^n.
@@ -104,13 +141,18 @@ class ExpressionParser {
     }
     return result;
   }
-  private groupBody(close: string): string {
-    if (this.peek() === close) throw new SyntaxErrorInClipboard();
-    let result = this.relation();
-    while (this.take(',')) result += `,${this.relation()}`;
-    this.require(close);
-    return result;
+  private delimitedBody(close:string,right=false,emptyList=false):string{
+    const closing=()=>right?this.take('\\right'):this.peek()===close;
+    if(emptyList&&closing()){this.require(close);return '';}
+    let result=this.relation(),count=1;
+    if(this.take(':'))result+=`:${this.relation()}`;
+    const dots=()=>this.take('...')||this.take('…')||this.take('\\ldots')||this.take('\\dots');
+    let range=false;
+    while(this.take(',')){if(close===']'&&dots()){range=true;break;}result+=`,${this.relation()}`;count++;if(this.take(':'))result+=`:${this.relation()}`;}
+    if(close===']'&&(range||dots())){if(count>2)throw new SyntaxErrorInClipboard();this.take(',');result+=`\\ldots ${this.relation()}`;}
+    if(right)this.require('\\right');this.require(close);return result;
   }
+  private groupBody(close:string,emptyList=false):string{return this.delimitedBody(close,false,emptyList);}
   private braced(): string { this.require('{'); return this.groupBody('}'); }
   private fractionArgument(): string {
     if (this.peek() === '{') return this.braced();
@@ -137,6 +179,7 @@ class ExpressionParser {
     if (!char) throw new SyntaxErrorInClipboard();
     if (this.latex && char === '\\') {
       const command = this.command();
+      if(command==='infty'&&this.intervalEndpoints)return '\\infty';
       if (command === 'frac') return `\\frac{${this.fractionArgument()}}{${this.fractionArgument()}}`;
       if (command === 'sqrt') return `\\sqrt{${this.sqrtArgument()}}`;
       if (command === 'operatorname' || command === 'mathrm') {
@@ -160,21 +203,21 @@ class ExpressionParser {
         const body = this.groupBodyForRight(close);
         return `\\left${open}${body}\\right${close}`;
       }
-      if (['sin', 'cos', 'tan', 'ln', 'log', 'exp'].includes(command)) return this.call(`\\${command}`);
+      if (Object.hasOwn(SCALAR_NAMES,command)) return this.call(`\\${command}`);
       if (constants.has(command)) return `\\${command}`;
       throw new SyntaxErrorInClipboard();
     }
     if ('([{'.includes(char)) {
       this.index++;
       const close = char === '(' ? ')' : char === '[' ? ']' : '}';
-      const body = this.groupBody(close);
+      const body = this.groupBody(close,char==='[');
       return char === '(' ? `\\left(${body}\\right)` : `${char}${body}${close}`;
     }
     const number = /^(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+\-]?\d+)?/.exec(this.source.slice(this.index))?.[0];
     if (number) {
       if (/^0x[\da-f]/i.test(this.source.slice(this.index))) throw new SyntaxErrorInClipboard();
       this.index += number.length;
-      if (this.peek() === '.' || /\d/.test(this.peek())) throw new SyntaxErrorInClipboard();
+      if (this.peek() === '.'&&!this.source.startsWith('...',this.index) || /\d/.test(this.peek())) throw new SyntaxErrorInClipboard();
       if (/[eE]/.test(this.peek())) throw new SyntaxErrorInClipboard();
       const [mantissa, exponent] = number.split(/[eE]/);
       const normalized = mantissa.startsWith('.') ? `0${mantissa}` : mantissa;
@@ -189,6 +232,7 @@ class ExpressionParser {
           if (name === 'sqrt') { this.require('('); return `\\sqrt{${this.groupBody(')')}}`; }
           return this.call(operators.has(name) ? `\\operatorname{${name}}` : `\\${name}`);
         }
+        const constant=/^(pi|tau|width|height)(?![A-Za-z_])/.exec(remaining)?.[1];if(constant){this.index+=constant.length;return constant==='pi'?'\\pi':constant==='tau'?'(2\\pi)':`\\operatorname{${constant}}`;}
         if (/^(?:NaN|Infinity|0x[\da-f]+)/i.test(remaining)) throw new SyntaxErrorInClipboard();
         if (namedFunctions.some(item => remaining.startsWith(item) && !/[\p{L}]/u.test(remaining[item.length] ?? ''))) throw new SyntaxErrorInClipboard();
       }
@@ -217,13 +261,7 @@ class ExpressionParser {
     this.require('(');
     return `${name}\\left(${fenced ? this.groupBodyForRight(')') : this.groupBody(')')}\\right)`;
   }
-  private groupBodyForRight(close: string): string {
-    if (this.peek() === '\\' && this.source.startsWith('\\right', this.index)) throw new SyntaxErrorInClipboard();
-    let body = this.relation();
-    while (this.take(',')) body += `,${this.relation()}`;
-    this.require('\\right'); this.require(close);
-    return body;
-  }
+  private groupBodyForRight(close:string):string{return this.delimitedBody(close,true,close===']');}
 }
 
 function multilineWithinGroups(source: string): boolean {
@@ -237,7 +275,7 @@ function multilineWithinGroups(source: string): boolean {
 }
 
 export function prepareSingleExpressionPaste(text: string): PasteResult {
-  const normalized = text.replace(/\r\n?/g, '\n').replace(/^\s*\n+|\n+\s*$/g, '').trim();
+  const normalized = text.replace(/−/g,'-').replace(/∞/g,'\\infty').replace(/\r\n?/g, '\n').replace(/^\s*\n+|\n+\s*$/g, '').trim();
   if(normalized.length>REAL_LIMITS.maxSourceLength)return {ok:false,message:'Clipboard-вираз перевищує чинний ліміт source.'};
   if (!normalized) return { ok: false, message: incomplete };
   const display = normalized.startsWith('$$') && normalized.endsWith('$$') && normalized.length > 4;
@@ -250,7 +288,7 @@ export function prepareSingleExpressionPaste(text: string): PasteResult {
   const latex = display || dollar || paren || source.includes('\\');
   if (source.includes('\n') && !(display || dollar || paren || (latex && source.startsWith('\\frac') && multilineWithinGroups(source)))) return { ok: false, message: ambiguous };
   try {
-    const result = new ExpressionParser(source, latex).parse();
+    const result = new ExpressionParser(source.replace(/\\(?:left|right)(?=\\[{}])/g,'').replace(/\\([{}])/g,'$1'), latex).parse();
     if(result.length>REAL_LIMITS.maxSourceLength)return {ok:false,message:'Clipboard-вираз перевищує чинний ліміт source.'};
     return { ok: true, latex: result };
   } catch (error) {

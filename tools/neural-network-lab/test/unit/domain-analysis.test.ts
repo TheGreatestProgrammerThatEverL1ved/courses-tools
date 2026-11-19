@@ -24,6 +24,13 @@ function includes(interval: DomainInterval, x: number) {
   return (x > interval.xMin || (x === interval.xMin && interval.xMinClosed))
     && (x < interval.xMax || (x === interval.xMax && interval.xMaxClosed));
 }
+
+test('zero-valued point enclosures retain the derivative of a varying operand',()=>{
+ for(const [source,derivative] of [['x+0',1],['x-0',1],['-x',-1],['x^1',1]] as const){const bounds=analysis(source).enclose(closed(0,0));assert.equal(bounds.domain,'valid');contains(bounds.range,0);contains(bounds.slope,derivative);assert.ok(bounds.slope[0]>0||bounds.slope[1]<0,source);}
+ const constant=analysis('0*x').enclose(closed(0,0));contains(constant.slope,0);
+ contains(analysis('x^2').enclose(closed(0,0)).slope,0);
+ assert.equal(analysis('x^0.5').enclose(closed(0,0)).slope[1],Infinity);
+});
 function coverage(pieces: readonly DomainPiece[], a: number, b: number, probes: readonly number[]) {
   assert.equal(pieces[0].interval.xMin, a); assert.equal(pieces[0].interval.xMinClosed, true);
   assert.equal(pieces.at(-1)!.interval.xMax, b); assert.equal(pieces.at(-1)!.interval.xMaxClosed, true);

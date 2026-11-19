@@ -29,7 +29,7 @@ const metadata = { sessionId: 'session', requestId: 'point-request', documentEpo
 
 test('E2.8a: незалежні числові еталони, source/ID, grouping та документний API', () => {
   for (const [source, expected] of [
-    ['(2,4)', [2, 4]], ['\\left(-1,0\\right)', [-1, 0]], ['(1+1,sigmoid(0))', [2, 0.5]],
+    ['(2,4)', [2, 4]], ['((2,4))', [2, 4]], ['\\left(-1,0\\right)', [-1, 0]], ['(1+1,sigmoid(0))', [2, 0.5]],
     ['(200,-400)', [200, -400]], ['((1+1),\\frac{1}{2})', [2, 0.5]],
   ] as const) coordinates(source, expected);
   for (const source of ['(2)', '(1+1)', '2(1+1)', '(x+1)']) {
@@ -54,7 +54,7 @@ test('E2.8a: чинний контекст визначень, зміна/пор
 });
 
 test('E2.8a: неповні/зайві координати, unknown та заборонені контейнери локальні', () => {
-  for (const source of ['(2,)', '(,4)', '(2,4', '(2,4,6)', '(2,,4)', '(2,(3,4))', '((2,4))', '[2,4]', '(2,4)+1', 'y=(2,4)', 'a=(2,4)', 'sigmoid((2,4))']) {
+  for (const source of ['(2,)', '(,4)', '(2,4', '(2,4,6)', '(2,,4)', '(2,(3,4))', '[2,4]', '(2,4)+1', 'y=(2,4)', 'a=(2,4)', 'sigmoid((2,4))']) {
     assert.equal(prepare(source).ok, false, source);
   }
   failure(prepare('(q,4)'), 'unknown-symbol'); failure(prepare('(x,4)'), 'unknown-symbol');

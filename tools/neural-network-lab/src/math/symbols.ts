@@ -22,6 +22,7 @@ const canonicalGreek = new Set(Object.values(GREEK_GLYPHS));
 /** Same identity at the AST and bindings boundaries; no scope or mutation. */
 export function normalizeSymbol(symbol: string): string | undefined {
   if (typeof symbol !== 'string' || symbol.length > 64) return undefined;
+  if(symbol==='width'||symbol==='height')return symbol;
   if (symbol === 'ExponentialE' || symbol === 'e') return 'ExponentialE';
   if (symbol === 'ImaginaryUnit' || symbol === 'i') return 'ImaginaryUnit';
   const match = /^([^_]+)(?:_([A-Za-z0-9\u0370-\u03ff]+))?$/u.exec(symbol);

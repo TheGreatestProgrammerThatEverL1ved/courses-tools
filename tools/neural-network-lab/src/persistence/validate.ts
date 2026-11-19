@@ -1,3 +1,8 @@
+import {copyPresentationSources} from '../plot/presentation/model.ts';
+import {hasColorSource} from '../math/colors/source.ts';
+import {copyTable,tableEntityIds} from '../calculator/tables/model.ts';
+import {isFeatureBinding,featureSource} from '../math/analysis/feature-binding.ts';
+import {hasGeneratorSource} from '../calculator/syntax/generator-keyword.ts';
 import { copyDocument } from '../state/document.ts';
 import type { LabDocument } from '../state/document.ts';
 import { copyWorkspaceLayout } from '../state/workspace.ts';
@@ -26,17 +31,25 @@ export function validateStructure(input:unknown):PortableWork {
  exact(input.document,['entities','items','viewport','initialization'],['network']);
  const d=input.document;
  if(!Array.isArray(d.entities)||!Array.isArray(d.items))throw Error('Потрібні entities та items.');
- exact(d.viewport,['xMin','xMax','yMin','yMax']);exact(d.initialization,['weights','biases']);
+ exact(d.viewport,['xMin','xMax','yMin','yMax'],['coordinates']);if(d.viewport.coordinates!==undefined)need('plane.coordinates.v1');exact(d.initialization,['weights','biases']);
  for(const s of [d.initialization.weights,d.initialization.biases])exact(s,['distribution','scale','offset']);
  for(const entity of d.entities)exact(entity,['id','kind','label','value','visible']);
  for(const item of d.items){
   if(!item||typeof item!=='object')throw Error('Некоректний item.');
   if(item.kind==='math'){
-   exact(item,['id','kind','parentId','source','visible','curveStyle','pointStyle','curveLabel','pointLabel'],['binding','slider']);
+   exact(item,['id','kind','parentId','source','visible','curveStyle','pointStyle','curveLabel','pointLabel'],['binding','slider','legacySyntax','parameterBounds','sliderBounds','shuffleOrders','connectPoints','featureBinding','presentation']);if(item.featureBinding!==undefined){if(!isFeatureBinding(item.featureBinding)||item.source!==featureSource(item.featureBinding))throw Error('Некоректне джерело live feature.');need('plot.live-features.v1');if((item.featureBinding as {secondInterval?:unknown}).secondInterval)need('plot.paired-features.v1');if((item.featureBinding as {spatial?:unknown}).spatial)need('plot.implicit-features.v1');if((item.featureBinding as {branches?:unknown}).branches)need('plot.family-features.v1');if((item.featureBinding as {sources:readonly string[]}).sources.some(id=>(d.items as Record<string,unknown>[]).some(source=>source.id===id&&source.binding!==undefined)))need('plot.network-features.v1');if((item.featureBinding as {parameter?:unknown}).parameter)need('plot.parameter-features.v1');}if(item.parameterBounds!==undefined){exact(item.parameterBounds,['min','max']);need('plot.parameter-bounds.v1');}if(item.legacySyntax!==undefined){if(item.legacySyntax!==true)throw Error('Невідомий синтаксичний профіль.');need('calculator.extended-real.v1');}
+   if((input.requiredCapabilities as string[]).includes('calculator.extended-real.v1')&&item.legacySyntax!==true)need('calculator.values.v1');
+   if((input.requiredCapabilities as string[]).includes('calculator.extended-real.v1')&&item.legacySyntax!==true&&[item.source,(item.parameterBounds as {min:string;max:string}|undefined)?.min,(item.parameterBounds as {min:string;max:string}|undefined)?.max,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.min,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.max,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.step].some(s=>typeof s==='string'&&hasGeneratorSource(s)))need('calculator.generators.v1');
+   if(item.legacySyntax!==true&&[item.source,(item.parameterBounds as {min:string;max:string}|undefined)?.min,(item.parameterBounds as {min:string;max:string}|undefined)?.max,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.min,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.max,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.step].some(s=>typeof s==='string'&&hasColorSource(s)))need('calculator.colors.v1');
+   if(item.presentation!==undefined){const sources=copyPresentationSources(item.presentation);need('plot.dependent-presentation.v1');if(Object.values(sources).some(hasColorSource))need('calculator.colors.v1');if(Object.values(sources).some(hasGeneratorSource))need('calculator.generators.v1');}
    exact(item.curveStyle,['color','width','opacity','line']);exact(item.pointStyle,['color','size','opacity','marker']);
    exact(item.curveLabel,['text','visible']);exact(item.pointLabel,['text','visible']);
    if(item.slider!==undefined)exact(item.slider,['min','max','step']);
+   if(item.connectPoints!==undefined){if(item.connectPoints!==true)throw Error('Некоректне з’єднання точок.');need('plot.point-connections.v1');}
+   if(item.shuffleOrders!==undefined)need('calculator.shuffle.v1');
+   if(item.sliderBounds!==undefined){exact(item.sliderBounds,['min','max','step']);need('calculator.slider-bounds.v1');}
    if(item.binding!==undefined){if(!isNetworkBinding(item.binding))throw Error('Некоректна прив’язка мережі.');need('network.feedforward.v1');if(item.binding.parameterId)need('network.parameter-slice.v1');if(item.source!==bindingSource(item.binding as unknown as NetworkBinding))throw Error('Source linked-рядка не відповідає binding.');}
+  }else if(item.kind==='table'){need('calculator.tables.v1');need('calculator.extended-real.v1');need('calculator.values.v1');const table=copyTable(item);if(table.shuffleOrders)need('calculator.shuffle.v1');if(table.columns.some(c=>c.presentation!==undefined))need('plot.dependent-presentation.v1');if(table.columns.some(c=>[c.formula,...c.cells.map(cell=>cell.source),...Object.values(c.presentation??{})].some(s=>s&&hasColorSource(s))))need('calculator.colors.v1');if(table.columns.some(c=>[c.formula,...c.cells.map(cell=>cell.source),...Object.values(c.presentation??{})].some(s=>s&&hasGeneratorSource(s))))need('calculator.generators.v1');
   }else if(item.kind==='folder')exact(item,['id','kind','parentId','text','collapsed']);
   else if(item.kind==='note')exact(item,['id','kind','parentId','text']);
   else throw Error('Непідтримуваний тип item.');
@@ -54,7 +67,7 @@ export function validateStructure(input:unknown):PortableWork {
  if(input.selection.numericDraft!==null)exact(input.selection.numericDraft,['entityId','text']);
  copySelection(document,input.selection as unknown as EditorSession);
  const ids=new Set<string>();const unique=(id:unknown)=>{if(typeof id!=='string'||!id.trim()||id.length>128||ids.has(id))throw Error('ID мають бути непорожніми й унікальними.');ids.add(id);};
- document.entities.forEach(e=>unique(e.id));document.items.forEach(i=>unique(i.id));
+ document.entities.forEach(e=>unique(e.id));document.items.forEach(i=>{unique(i.id);if(i.kind==='table')tableEntityIds(i).slice(1).forEach(unique);});
  if(document.network){const n=document.network;unique(n.id);parameters(n).forEach(p=>unique(p.id));for(const l of n.layers){unique(l.id);l.neurons.forEach(neuron=>unique(neuron.id));}}
  if(!Array.isArray(input.bindingStates))throw Error('Потрібний стан bindings.');
  const states=new Map<string,string>();for(const state of input.bindingStates){exact(state,['itemId','status']);if(typeof state.itemId!=='string'||states.has(state.itemId)||!['live','missing-source'].includes(state.status as string))throw Error('Некоректний стан binding.');states.set(state.itemId,state.status as string);}

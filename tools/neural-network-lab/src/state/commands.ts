@@ -1,3 +1,11 @@
+import type {PresentationSources} from '../plot/presentation/model.ts';
+import {copyTable,duplicateTable} from '../calculator/tables/model.ts';
+import type {TableItem} from '../calculator/tables/model.ts';
+import {copyFeatureBinding,remapFeatureBranches} from '../math/analysis/feature-binding.ts';
+import {remapShuffleOrders} from '../math/shuffle-orders.ts';
+import type {ShuffleOrders} from '../math/shuffle-orders.ts';
+import type { SliderBounds } from '../calculator/sliders/bounds.ts';
+import type { ParameterBounds } from '../plot/coordinates/parameter-bounds.ts';
 import { createUuid } from '../ids.ts';
 import { copyRandomSettings } from '../network/initialization.ts';
 import type { RandomSettings } from '../network/initialization.ts';
@@ -27,6 +35,8 @@ export type DocumentCommand =
   | { readonly type: 'network-sweep'; readonly id:string }
   | { readonly type: 'set-binding'; readonly id:string; readonly binding:NetworkBinding }
   | { readonly type: 'copy-linked'; readonly id:string }
+  | {readonly type:'set-presentation';readonly id:string;readonly sources?:PresentationSources}
+  | {readonly type:'set-table';readonly table:TableItem}
   | { readonly type: 'batch'; readonly commands:readonly DocumentCommand[] }
   | { readonly type: 'add'; readonly entity: NumericEntity }
   | { readonly type: 'delete'; readonly id: EntityId }
@@ -40,6 +50,10 @@ export type DocumentCommand =
   | { readonly type: 'duplicate-item'; readonly id: string }
   | { readonly type: 'reorder-items'; readonly ids: readonly string[] }
   | { readonly type: 'update-item'; readonly id: string; readonly patch: Partial<Pick<CalculatorItem,'parentId'>> & { readonly source?: string; readonly text?: string; readonly collapsed?: boolean } }
+  | { readonly type:'set-parameter-bounds';readonly id:string;readonly bounds:ParameterBounds }
+  | {readonly type:'set-point-connections';readonly id:string;readonly enabled:boolean}
+  | {readonly type:'set-shuffle-orders';readonly id:string;readonly orders:ShuffleOrders}
+  | { readonly type:'set-slider-bounds';readonly id:string;readonly bounds:SliderBounds }
   | { readonly type: 'set-slider'; readonly id: string; readonly settings: SliderSettings }
   | { readonly type: 'set-item-value'; readonly id: string; readonly value: number }
   | { readonly type: 'set-expression-visible'; readonly id?: string; readonly visible: boolean }
@@ -70,6 +84,8 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
     case 'network-sweep':network=copyNetwork({...requireNetwork(),sweepInputId:command.id});break;
     case 'set-binding': {const item=requireMathItem(document,command.id);if(!item.binding)throw Error('Потрібний linked-рядок.');patchMath(command.id,{binding:command.binding,source:bindingSource(command.binding)});break;}
     case 'copy-linked': {const item=requireMathItem(document,command.id);if(!item.binding)throw Error('Потрібний linked-рядок.');const source='y='+bindingFormula(requireNetwork(),item.binding,true);items=[...items,createMathItem(source)];break;}
+    case 'set-presentation':patchMath(command.id,{presentation:command.sources});break;
+    case 'set-table':{if(requireItem(document,command.table.id).kind!=='table')throw Error('Потрібна таблиця.');const table=copyTable(command.table);items=items.map(i=>i.id===table.id?table:i);break;}
     case 'batch':return command.commands.reduce((doc,next)=>applyCommand(doc,next),document);
     case 'add':
       entities = [...entities, command.entity];
@@ -136,7 +152,7 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
       const root=requireItem(document,command.id),descendants=new Set([root.id]);
       for(let changed=true;changed;){changed=false;for(const i of items)if(i.parentId&&descendants.has(i.parentId)&&!descendants.has(i.id)){descendants.add(i.id);changed=true;}}
       const selected=items.filter(i=>descendants.has(i.id));const ids=new Map(selected.map(i=>[i.id,createUuid()]));
-      const copies=selected.map(i=>({...i,id:ids.get(i.id)!,parentId:i.parentId&&ids.has(i.parentId)?ids.get(i.parentId)!:i.parentId}));
+      const copies=selected.map(i=>i.kind==='table'?duplicateTable(i,ids.get(i.id)!,i.parentId&&ids.has(i.parentId)?ids.get(i.parentId)!:i.parentId):({...i,id:ids.get(i.id)!,parentId:i.parentId&&ids.has(i.parentId)?ids.get(i.parentId)!:i.parentId,...(i.kind==='math'&&i.featureBinding?{featureBinding:copyFeatureBinding({...i.featureBinding,sources:i.featureBinding.sources.map(id=>ids.get(id)??id),...(i.featureBinding.branches?{branches:remapFeatureBranches(i.featureBinding.branches,ids)}:{})})}:{}),...(i.kind==='math'&&i.shuffleOrders?{shuffleOrders:remapShuffleOrders(i.shuffleOrders,ids)}:{})}));
       const index=items.indexOf(root)+1;items=[...items.slice(0,index),...copies,...items.slice(index)];break;
     }
     case 'reorder-items':
@@ -144,11 +160,19 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
       items=command.ids.map(id=>requireItem(document,id));break;
     case 'update-item': {
       const item=requireItem(document,command.id);
-      if('source' in command.patch&&item.kind==='math'&&item.binding)throw Error('Жива формула змінюється через параметри моделі.');
-      if('source' in command.patch&&item.kind!=='math'||('text' in command.patch&&item.kind==='math')||('collapsed' in command.patch&&item.kind!=='folder'))throw Error('Властивість не відповідає типу item.');
+      if('source' in command.patch&&item.kind==='math'&&(item.binding||item.featureBinding))throw Error('Жива формула змінюється через параметри моделі.');
+      if('source' in command.patch&&item.kind!=='math'||('text' in command.patch&&(item.kind==='math'||item.kind==='table'))||('collapsed' in command.patch&&item.kind!=='folder'))throw Error('Властивість не відповідає типу item.');
       items=items.map(i=>i.id===command.id?{...i,...command.patch} as CalculatorItem:i);break;
     }
-    case 'set-slider':patchMath(command.id,{slider:command.settings});break;
+    case 'set-parameter-bounds':patchMath(command.id,{parameterBounds:command.bounds});break;
+    case 'set-point-connections':if(typeof command.enabled!=='boolean')throw Error('Потрібне boolean з’єднання точок.');patchMath(command.id,{connectPoints:command.enabled?true:undefined});break;
+    case 'set-shuffle-orders': {
+      const owner=items.find(i=>i.kind==='table'&&i.columns.some(c=>c.id===command.id||c.plotId===command.id||c.cells.some(cell=>cell.id===command.id)));
+      if(owner?.kind==='table')items=items.map(i=>i===owner?copyTable({...owner,shuffleOrders:[...(owner.shuffleOrders??[]).filter(entry=>entry.rowId!==command.id),{rowId:command.id,orders:command.orders}].sort((a,b)=>a.rowId.localeCompare(b.rowId))}):i);
+      else patchMath(command.id,{shuffleOrders:command.orders});break;
+    }
+    case 'set-slider-bounds':patchMath(command.id,{sliderBounds:command.bounds,slider:undefined});break;
+    case 'set-slider':patchMath(command.id,{slider:command.settings,sliderBounds:undefined});break;
     case 'set-item-value': {
       const item=requireMathItem(document,command.id),literal=scalarLiteral(item.source);
       if(!literal||!Number.isFinite(command.value))throw Error('Потрібне скінченне значення числового scalar-визначення.');

@@ -1,3 +1,5 @@
+import {inspectionMatches} from './inspection-protocol.ts';
+import type {InspectionOutcome} from '../math/analysis/inspection.ts';
 import { drawableRows } from '../calculator/drawable.ts';
 import { PLOT_LIMITS } from '../plot/sampling/contract.ts';
 import {isOwnedNetwork} from '../network/model.ts';
@@ -9,7 +11,7 @@ import type { ComputationMetadata, ComputeRequest, ComputeSnapshot, DocumentVers
 import type { CalculatorDocument, CalculatorResult } from '../calculator/dependencies.ts';
 import type { ProbeWorker } from './readiness.ts';
 import { samplingLimits } from '../plot/sampling/contract.ts';
-import type { PlotViewport, SamplingLimits } from '../plot/sampling/contract.ts';
+import type { SamplingLimits } from '../plot/sampling/contract.ts';
 
 export type SchedulerFailureCode = 'invalid-request' | 'constructor' | 'post-message' | 'worker-error'
   | 'message-error' | 'startup-timeout' | 'watchdog' | 'malformed-response' | 'runtime-error' | 'recovery-required';
@@ -19,6 +21,7 @@ export interface ComputationPublication {
   readonly sessionId: string;
   readonly result: CalculatorResult<CalculatorDocument>;
   readonly geometry?: PlotGeometry;
+  readonly inspection?:InspectionOutcome;
   readonly network?: import('../network/compute.ts').NetworkFrame;
 }
 export type Completion = Readonly<{ status: 'current'; publication: ComputationPublication }>
@@ -165,13 +168,16 @@ export function createComputationScheduler(options: SchedulerOptions = {}) {
         }
         if (data.result.ok && (data.result.value.rows.length !== active.snapshot!.rows.length
           || data.result.value.rows.some((row, index) => row.id !== active!.snapshot!.rows[index].id
-            || row.source !== active!.snapshot!.rows[index].source))) { fail('malformed-response'); return; }
+            || row.source !== active!.snapshot!.rows[index].source
+            || JSON.stringify([row.legacySyntax,row.parameterBounds,row.sliderBounds,row.shuffleOrders,row.connectPoints,row.featureBinding,row.tableCell,row.tableColumn,row.presentation])!==JSON.stringify([active!.snapshot!.rows[index].legacySyntax,active!.snapshot!.rows[index].parameterBounds,active!.snapshot!.rows[index].sliderBounds,active!.snapshot!.rows[index].shuffleOrders,active!.snapshot!.rows[index].connectPoints,active!.snapshot!.rows[index].featureBinding,active!.snapshot!.rows[index].tableCell,active!.snapshot!.rows[index].tableColumn,active!.snapshot!.rows[index].presentation])))) { fail('malformed-response'); return; }
+        if(data.result.ok&&data.result.value.shuffleProposal&&(active.snapshot!.realizeShuffle===undefined||data.result.value.shuffleProposal.some(entry=>!active!.snapshot!.rows.some(row=>row.id===entry.rowId)))){fail('malformed-response');return;}
+        if(!inspectionMatches(data.inspection,active.snapshot!.inspection)){fail('malformed-response');return;}
         if(!networkFrameMatches(data.network,active.snapshot!.network)){fail('malformed-response');return;}
         const plot = active.snapshot!.plot;
         const expected=plot?.automatic&&data.result.ok?drawableRows(data.result.value):plot?.curves??[];
         const overflow=!!plot?.automatic&&expected.length>PLOT_LIMITS.maxCurves;
         const curveInputs=overflow?[]:expected;
-        if (plot ? !data.geometry || (Object.keys(plot.viewport) as (keyof PlotViewport)[]).some(key => data.geometry!.viewport[key] !== plot.viewport[key])
+        if (plot ? !data.geometry || JSON.stringify(data.geometry.viewport)!==JSON.stringify(plot.viewport)
           || (Object.keys(data.geometry.limits) as (keyof SamplingLimits)[]).some(key => data.geometry!.limits[key] !== samplingLimits(plot.budget)[key])
           || data.geometry.automatic!==plot.automatic||!!data.geometry.diagnostic!==overflow
           || data.geometry.curves.length !== curveInputs.length || data.geometry.curves.some((curve, index) =>
@@ -183,7 +189,7 @@ export function createComputationScheduler(options: SchedulerOptions = {}) {
         active = undefined;
         if (done === target && !done.settled) {
           const publication = freezeWire({ metadata: done.metadata, sessionId: id, result: data.result,
-            ...(data.geometry ? { geometry: data.geometry } : {}),...(data.network?{network:data.network}:{}) });
+            ...(data.geometry ? { geometry: data.geometry } : {}),...(data.network?{network:data.network}:{}),...(data.inspection?{inspection:data.inspection}:{}) });
           previous = publication;
           target = undefined;
           settle(done, { status: 'current', publication });

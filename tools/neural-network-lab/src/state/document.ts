@@ -1,3 +1,5 @@
+import { copyCoordinates } from '../plot/coordinates/settings.ts';
+import type { CoordinateSettings } from '../plot/coordinates/settings.ts';
 import { createUuid } from '../ids.ts';
 import { copyRandomSettings, defaultRandomSettings } from '../network/initialization.ts';
 import type { RandomSettings } from '../network/initialization.ts';
@@ -26,7 +28,7 @@ export type NumericEntity = Readonly<{
   visible: boolean;
 }>;
 
-export type Viewport = Readonly<{ xMin: number; xMax: number; yMin: number; yMax: number }>;
+export type Viewport = Readonly<{ xMin: number; xMax: number; yMin: number; yMax: number; coordinates?: CoordinateSettings }>;
 export const defaultViewport: Viewport = Object.freeze({ xMin: -10, xMax: 10, yMin: -10, yMax: 10 });
 export type LabDocument = Readonly<{
   initialization: RandomSettings;
@@ -89,10 +91,12 @@ export function copyDocument(document: LabDocumentInput): LabDocument {
     });
   });
   const { xMin, xMax, yMin, yMax } = document.viewport;
+  const coordinates = document.viewport.coordinates === undefined ? undefined : copyCoordinates(document.viewport.coordinates);
+  if (coordinates?.x.scale === 'log' && xMin <= 0 || coordinates?.y.scale === 'log' && yMin <= 0) throw Error('Логарифмічна вісь потребує додатних меж.');
   if (![xMin, xMax, yMin, yMax].every(Number.isFinite) || xMin >= xMax || yMin >= yMax) {
     throw new Error('Область графіка потребує скінченних упорядкованих меж.');
   }
-  const result={initialization:copyRandomSettings('initialization' in document&&document.initialization?document.initialization:defaultRandomSettings),...('network' in document&&document.network?{network:copyNetwork(document.network)}:{}),entities:Object.freeze(entities),viewport:Object.freeze({xMin,xMax,yMin,yMax}),items};
+  const result={initialization:copyRandomSettings('initialization' in document&&document.initialization?document.initialization:defaultRandomSettings),...('network' in document&&document.network?{network:copyNetwork(document.network)}:{}),entities:Object.freeze(entities),viewport:Object.freeze({xMin,xMax,yMin,yMax,...(coordinates?{coordinates}:{})}),items};
   const first=()=>mathItems(result)[0];
   const views={expressionSource:()=>first()?.source??'',expressionVisible:()=>first()?.visible??true,
     curveStyle:()=>first()?.curveStyle??defaultCurveStyle,pointStyle:()=>first()?.pointStyle??defaultPointStyle,
@@ -120,14 +124,14 @@ export function compareDocuments(before: LabDocument, after: LabDocument) {
     });
   };
   const viewport = (['xMin', 'xMax', 'yMin', 'yMax'] as const)
-    .some(key => !Object.is(before.viewport[key], after.viewport[key]));
+    .some(key => !Object.is(before.viewport[key], after.viewport[key])) || JSON.stringify(before.viewport.coordinates)!==JSON.stringify(after.viewport.coordinates);
   const networkChanged=before.network!==after.network&&JSON.stringify(before.network)!==JSON.stringify(after.network);
   const networkMath=(n:Network|undefined)=>n?{...n,inputs:n.inputs.map(i=>({id:i.id,value:i.id===n.sweepInputId?0:i.value})),layers:n.layers.map(l=>({...l,neurons:l.neurons.map(neuron=>({...neuron,bias:{id:neuron.bias.id,value:neuron.bias.value},weights:neuron.weights.map(w=>({id:w.id,from:w.from,value:w.value}))}))}))}:null;
   const changed = JSON.stringify(before.initialization)!==JSON.stringify(after.initialization) || networkChanged || viewport || JSON.stringify(before.items)!==JSON.stringify(after.items)
     || before.entities.length!==after.entities.length||after.entities.some((entity,index)=>{
       const old=before.entities[index];return old?.id!==entity.id||old.kind!==entity.kind||old.label!==entity.label||!Object.is(old.value,entity.value)||old.visible!==entity.visible;
     });
-  const projection=(d:LabDocument)=>mathItems(d).filter(i=>i.source.trim()).map(i=>[i.id,i.source,i.binding] as const).sort((a,b)=>a[0].localeCompare(b[0]));
-  return { changed, math:networkChanged&&JSON.stringify(networkMath(before.network))!==JSON.stringify(networkMath(after.network))||JSON.stringify(projection(before))!==JSON.stringify(projection(after))||numericChanged('parameter'),input:numericChanged('input')||before.network?.inputs.some(i=>i.id===before.network?.sweepInputId&&i.value!==after.network?.inputs.find(next=>next.id===i.id)?.value)===true,viewport };
+  const projection=(d:LabDocument)=>mathItems(d).filter(i=>i.source.trim()).map(i=>[i.id,i.source,i.binding,i.legacySyntax,i.parameterBounds,i.sliderBounds,i.shuffleOrders,i.connectPoints,i.featureBinding,i.presentation] as const).sort((a,b)=>a[0].localeCompare(b[0]));
+  return { changed, math:(before.viewport.coordinates?.angle??'radians')!==(after.viewport.coordinates?.angle??'radians')||networkChanged&&JSON.stringify(networkMath(before.network))!==JSON.stringify(networkMath(after.network))||JSON.stringify(projection(before))!==JSON.stringify(projection(after))||JSON.stringify(before.items.filter(i=>i.kind==='table').map(({id,rowIds,columns,shuffleOrders})=>[id,rowIds,shuffleOrders,columns.map(({id,symbol,formula,cells,plotId,connectPoints,presentation})=>[id,symbol,formula,cells,plotId,connectPoints,presentation])]))!==JSON.stringify(after.items.filter(i=>i.kind==='table').map(({id,rowIds,columns,shuffleOrders})=>[id,rowIds,shuffleOrders,columns.map(({id,symbol,formula,cells,plotId,connectPoints,presentation})=>[id,symbol,formula,cells,plotId,connectPoints,presentation])]))||numericChanged('parameter'),input:numericChanged('input')||before.network?.inputs.some(i=>i.id===before.network?.sweepInputId&&i.value!==after.network?.inputs.find(next=>next.id===i.id)?.value)===true,viewport };
 
 }

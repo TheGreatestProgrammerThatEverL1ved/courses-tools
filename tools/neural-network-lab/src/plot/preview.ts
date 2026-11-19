@@ -1,3 +1,4 @@
+import { displayViewport, displayPoint, worldPoint } from './coordinates/transform.ts';
 import type { NumericPoint } from '../math/contract.ts';
 import type { PlotViewport, SampledCurve } from './sampling/contract.ts';
 import { clipSegments } from './clip.ts';
@@ -13,11 +14,13 @@ export interface PreviewOrigin {
  * Gaps/diagnostics describe origin sampling, not the target viewport. */
 export type PlotPreview = Readonly<{ origin: PreviewOrigin } & (
   { kind: 'point'; point: NumericPoint } |
-  { kind: 'curve'; segments: SampledCurve['segments']; gaps: SampledCurve['gaps'];
+  { kind: 'curve'; topology?:'path'|'region'|'points';elementIndices?:readonly number[];elementPositions?:readonly number[];connectionPairs?:SampledCurve['connectionPairs'];elementKeys?:readonly string[];branchKeys?:readonly string[];connectionSegments?:SampledCurve['segments'];markers?:SampledCurve['markers'];boundary?:'strict'|'inclusive';boundarySegments?:readonly (readonly import('./sampling/contract.ts').Point[])[];boundaryKinds?:readonly ('strict'|'inclusive')[]; segments: SampledCurve['segments']; gaps: SampledCurve['gaps'];
     diagnostics: SampledCurve['diagnostics']; partial: boolean }
 )>;
 
 export function projectPreview(base: PlotPreview, viewport: PlotViewport): PlotPreview {
+  if(base.kind==='curve'&&base.topology)return base;
+  if (base.kind==='curve' && viewport.coordinates) return Object.freeze({...base,segments:clipSegments(base.segments.map(s=>s.map(p=>displayPoint(p,viewport))),displayViewport(viewport)).map(s=>s.map(p=>worldPoint(p,viewport)))});
   return base.kind === 'point' ? base : Object.freeze({ ...base, segments: clipSegments(base.segments, viewport) });
 }
 

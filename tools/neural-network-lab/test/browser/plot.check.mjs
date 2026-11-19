@@ -1,4 +1,4 @@
-import { chooseTheme } from './disclosures.mjs';
+import { chooseTheme, tabToControl } from './disclosures.mjs';
 import { waitingPreview } from './plot-helpers.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -443,7 +443,7 @@ test('E2.7c: продуктовий renderer, числові координат�
     assert.equal(undo.undo, true);
     await page.keyboard.press('Tab'); await page.waitForFunction(() => document.activeElement?.classList.contains('keypad-toggle'));
     await page.keyboard.press('Tab'); const toggle = page.getByRole('checkbox', { name: 'Показувати графік', exact: true });
-    assert.equal(await toggle.evaluate(el => el === document.activeElement), true); await page.keyboard.press('Space');
+    await tabToControl(page,toggle);assert.equal(await toggle.evaluate(el => el === document.activeElement), true); await page.keyboard.press('Space');
     await page.locator('.plot-panel[data-visible="false"]').waitFor();
     assert.match(await page.locator('.plot-notice').innerText(), /Графік приховано/);
     await page.keyboard.press('Tab'); const controls = page.locator('.expression-visibility-controls');

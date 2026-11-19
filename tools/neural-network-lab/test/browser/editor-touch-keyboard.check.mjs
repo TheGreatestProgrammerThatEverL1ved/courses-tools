@@ -102,7 +102,7 @@ test('E2.2 touchscreen: життєвий цикл MathLive-клавіатури'
       assert.ok((await page.evaluate(() => window.__keyboardTransitions)).every(visible => !visible));
       assert.equal(await field(page).evaluate(el => el.hasFocus()), true);
       await field(page).tap(); await keyboard(page, true); // fresh tap while still focused
-      await page.locator('.calculator-help > summary').tap();
+      await page.getByLabel('Введення й керування',{exact:true}).tap();
       await keyboard(page, false);
       await page.clock.runFor(1000);
       assert.equal(await field(page).evaluate(el => el.hasFocus()), false);
@@ -119,7 +119,7 @@ test('E2.2 touchscreen: життєвий цикл MathLive-клавіатури'
       await page.keyboard.press('Enter');
       assert.equal(await field(page).evaluate(el => el.hasFocus()), true);
       assert.equal(await page.evaluate(() => window.mathVirtualKeyboard.visible), true);
-      await page.locator('.calculator-help > summary').tap(); await keyboard(page, false);
+      await page.getByLabel('Введення й керування',{exact:true}).tap(); await keyboard(page, false);
       await page.clock.runFor(1000);
       assert.equal(await field(page).evaluate(el => el.hasFocus()), false);
     }

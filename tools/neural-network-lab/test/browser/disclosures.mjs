@@ -23,3 +23,10 @@ export async function exportDemonstration(page){
  const button=page.getByRole('button',{name:'Експортувати демонстрацію',exact:true,includeHidden:true});
  await reveal(button);await button.click();
 }
+
+// Assert native keyboard reachability without pinning the number of controls
+// introduced by later product packages. No programmatic focus or app mutation.
+export async function tabToControl(page,control,limit=32,key='Tab'){
+ for(let i=0;i<=limit;i++){if(await control.evaluate(el=>el===document.activeElement))return i;if(i<limit)await page.keyboard.press(key);}
+ throw new Error('Control was not reached by native Tab: '+await control.evaluate(el=>el.getAttribute('aria-label')||el.textContent));
+}

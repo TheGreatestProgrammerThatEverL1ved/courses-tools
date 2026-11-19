@@ -43,7 +43,7 @@ test('f.1: незалежні числа, authoritative definitions, Y-offscreen
   }
   const m = await result('f(x)', r => { r.snapshot.rows = [{ id: 'a', source: 'a=2' }, { id: 'f', source: 'f(t)=a*t+1' }]; });
   const offscreen = await result('f(x)', r => {
-    r.snapshot.rows = [...m.snapshot.rows]; r.snapshot.viewport.yMin = 100; r.snapshot.viewport.yMax = 200;
+    r.snapshot.rows = JSON.parse(JSON.stringify(m.snapshot.rows)); r.snapshot.viewport.yMin = 100; r.snapshot.viewport.yMax = 200;
   });
   assert.equal(offscreen.result.status, 'estimated');
   if (m.result.status === 'estimated' && offscreen.result.status === 'estimated') assert.deepEqual(m.result.bounds, offscreen.result.bounds);

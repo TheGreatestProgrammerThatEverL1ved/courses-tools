@@ -1,4 +1,4 @@
-import { chooseTheme } from './disclosures.mjs';
+import { chooseTheme, tabToControl } from './disclosures.mjs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pngPixels } from './painted-frame.mjs';
@@ -228,7 +228,7 @@ test('E2.7c hint input: visibility keeps live pan; notice wheel and touch retain
     await currentPlot(page,'point','hint pan committed');
     assert.equal((await plotSnapshot(page)).snapshot.history.undoDepth,1);
     await page.locator('.plot-board').focus(); await page.keyboard.press('Tab');
-    assert.equal(await page.locator('.plot-lock').evaluate(el=>el===document.activeElement),true);
+    await tabToControl(page,page.locator('.plot-lock'));assert.equal(await page.locator('.plot-lock').evaluate(el=>el===document.activeElement),true);
     assert.ok(await page.locator('.plot-lock').evaluate(el=>parseFloat(getComputedStyle(el).outlineWidth)>=2));
     await page.keyboard.press('Tab');await page.keyboard.press('Tab');
     assert.equal(await page.getByRole('button',{name:'Збільшити масштаб',exact:true}).evaluate(el=>el===document.activeElement),true);

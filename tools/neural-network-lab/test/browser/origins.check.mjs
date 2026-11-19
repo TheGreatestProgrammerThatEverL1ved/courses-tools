@@ -53,7 +53,7 @@ test('P3 HTTP/LAN origin: CSPRNG IDs, media-free files and explicit PNG capabili
   const candidate=JSON.parse(await readFile(new URL('../fixtures/persistence/v1-golden.nnlab.json',import.meta.url),'utf8'));candidate.requiredCapabilities.push('resources.png.v1');candidate.resources=[record];candidate.resourceIds=[record.id];const buffer=Buffer.from(JSON.stringify(candidate));
   await picker(page).setInputFiles({name:'PNG.nnlab.json',mimeType:'application/json',buffer});await page.getByRole('alert').filter({hasText:/PNG-ресурси потребують SHA-256.*HTTPS або localhost/}).waitFor();assert.deepEqual((await exported(page)).data,before.data);
   const secure=await open(child,local);assert.equal(evidence.origins.at(-1).secure,true);await picker(secure).setInputFiles({name:'PNG.nnlab.json',mimeType:'application/json',buffer});await secure.getByRole('status').filter({hasText:'Демонстрацію відкрито.'}).waitFor();const restored=(await exported(secure)).data;
-  assert.deepEqual(restored.document,candidate.document);assert.equal(restored.resources[0].sha256,record.sha256);assert.deepEqual(Buffer.from(restored.resources[0].data,'base64'),png);
+  const expected=structuredClone(candidate.document);if(!candidate.requiredCapabilities.includes('calculator.extended-real.v1'))for(const item of expected.items)if(item.kind==='math')item.legacySyntax=true;assert.deepEqual(restored.document,expected);assert.equal(restored.resources[0].sha256,record.sha256);assert.deepEqual(Buffer.from(restored.resources[0].data,'base64'),png);
   assert.ok(await secure.evaluate(()=>window.__workerTraffic.some(w=>w.requests.some(r=>r.type==='import')&&w.responses.some(r=>r.type==='prepared')&&w.terminated)));
  });
 });

@@ -1,0 +1,4 @@
+export const COLLECTION_LIMITS=Object.freeze({maxElements:4096,maxKeyLength:4096});
+export const COLLECTION_OPERATORS=Object.freeze({TableScope:[2,4097],Column:[1,4097],ColumnFormula:[2,2],AbsentCell:[0,0],Interval:[4,4],KeyedInterval:[5,5],Unbounded:[1,1],Range:[2,3],KeyedRange:[3,4],ProgressionTerm:[3,3],For:[2,33],KeyedFor:[3,34],Bind:[2,2],List:[0,4096],KeyedList:[1,4097],At:[2,2],Join:[2,1000],Sort:[1,2],Unique:[1,1],Repeat:[2,2],Shuffle:[1,1],KeyedShuffle:[2,2]} as const);
+export const COLLECTION_NAMES:Readonly<Record<string,keyof typeof COLLECTION_OPERATORS>>=Object.freeze({join:'Join',sort:'Sort',unique:'Unique',repeat:'Repeat',shuffle:'Shuffle'});
+export const isCollectionOperator=(name:unknown):name is keyof typeof COLLECTION_OPERATORS=>typeof name==='string'&&Object.hasOwn(COLLECTION_OPERATORS,name);

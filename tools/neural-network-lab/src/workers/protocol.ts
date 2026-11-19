@@ -1,3 +1,14 @@
+import {copyPresentationSources,presentationSourceLength,isPresentationValue,PRESENTATION_FIELDS} from '../plot/presentation/model.ts';
+import type {PresentationField} from '../plot/presentation/model.ts';
+import {copyTableCell,copyTableColumn,tableRowCounts,TABLE_LIMITS} from '../calculator/tables/row-contract.ts';
+import {copyColumnSlots} from '../math/column-slots.ts';
+import {isCurveInspection,isInspectionOutcome} from './inspection-protocol.ts';
+import {isFeatureBinding,featureSource} from '../math/analysis/feature-binding.ts';
+import type {CurveInspection,InspectionOutcome} from '../math/analysis/inspection.ts';
+import {copyShuffleOrders,shuffleOrdersLength} from '../math/shuffle-orders.ts';
+import {COLLECTION_LIMITS} from '../math/collections-operators.ts';
+import { copySliderBounds, copyResolvedSliderBounds, sliderBoundsLength } from '../calculator/sliders/bounds.ts';
+import { copyParameterBounds } from '../plot/coordinates/parameter-bounds.ts';
 import { bindingValue } from '../network/compute.ts';
 import { bindingExists, bindingSource, isNetworkBinding, parameterInNetwork } from '../network/bindings.ts';
 import { isNetwork,isOwnedNetwork } from '../network/model.ts';
@@ -42,7 +53,7 @@ export interface PlotGeometry {
   // Existing plot input slots can hold a sampled curve or an atomic point.
   readonly curves: readonly (CalculatorRow & { readonly result: CalculatorResult<SampledCurve | NumericPoint> })[];
 }
-export interface ComputeSnapshot { readonly network?:NetworkRequest; readonly rows: readonly CalculatorRow[]; readonly budget?: DocumentBudget; readonly plot?: PlotSnapshot }
+export interface ComputeSnapshot {readonly inspection?:CurveInspection; readonly network?:NetworkRequest; readonly rows: readonly CalculatorRow[]; readonly budget?: DocumentBudget; readonly plot?: PlotSnapshot;readonly realizeShuffle?:string;readonly environment?:PlotViewport }
 export type ComputeInit = Readonly<{ type: 'init'; protocol: 1; sessionId: string }>;
 export type ComputeRequest = ComputationMetadata & Readonly<{
   type: 'evaluate'; sessionId: string; snapshot: ComputeSnapshot;
@@ -51,7 +62,7 @@ export type ComputeCancel = ComputationMetadata & Readonly<{ type: 'cancel'; ses
 export type ComputeInput = ComputeInit | ComputeRequest | ComputeCancel;
 export type ComputeResponse = Readonly<{ type: 'ready'; protocol: 1; sessionId: string }>
   | (ComputationMetadata & Readonly<{
-    type: 'result'; sessionId: string; result: CalculatorResult<CalculatorDocument>; geometry?: PlotGeometry; network?:NetworkFrame;
+    type: 'result'; sessionId: string; result: CalculatorResult<CalculatorDocument>; geometry?: PlotGeometry; network?:NetworkFrame;inspection?:InspectionOutcome;
   }>)
   | (ComputationMetadata & Readonly<{ type: 'cancelled'; sessionId: string }>)
   | Readonly<{ type: 'fault'; sessionId: string; code: 'protocol-error' }>
@@ -147,15 +158,26 @@ export function sameComputation(left: ComputationMetadata, right: ComputationMet
 const metadataKeys = ['documentEpoch', 'mathRevision', 'inputRevision', 'viewportRevision', 'requestId'];
 
 export function isComputeSnapshot(value: unknown): value is ComputeSnapshot {
-  if (!isWireData(value) || !record(value) || !keys(value, ['rows'], ['budget', 'plot', 'network'])
-    || !Array.isArray(value.rows) || value.rows.length > DOCUMENT_LIMITS.maxRows) return false;
+  if (!isWireData(value) || !record(value) || !keys(value, ['rows'], ['budget', 'plot', 'network','realizeShuffle','environment','inspection'])
+    || !Array.isArray(value.rows) || value.rows.length > DOCUMENT_LIMITS.maxRows+2*TABLE_LIMITS.maxCells) return false;
+  if(value.inspection!==undefined&&(!isCurveInspection(value.inspection)||value.plot!==undefined||value.realizeShuffle!==undefined))return false;
+  if(value.environment!==undefined&&(!value.realizeShuffle||value.plot!==undefined||!isViewport(value.environment)))return false;
   if(value.network!==undefined&&!isNetworkRequest(value.network,value.rows))return false;
   let length = 0;
   for (const row of value.rows) {
-    if (!record(row) || !keys(row, ['id', 'source']) || !token(row.id) || !text(row.source)) return false;
-    length += row.source.length;
+    if (!record(row) || !keys(row, ['id', 'source'],['legacySyntax','parameterBounds','sliderBounds','shuffleOrders','connectPoints','featureBinding','tableCell','tableColumn','presentation']) || !token(row.id) || !text(row.source)||row.legacySyntax!==undefined&&row.legacySyntax!==true) return false;
+    try{if(row.tableCell!==undefined)copyTableCell(row.tableCell);if(row.tableColumn!==undefined)copyTableColumn(row.tableColumn);}catch{return false;}
+    if(row.featureBinding!==undefined&&(!isFeatureBinding(row.featureBinding)||row.source!==featureSource(row.featureBinding)||row.legacySyntax!==undefined||row.parameterBounds!==undefined||row.sliderBounds!==undefined))return false;
+    if(row.parameterBounds!==undefined){try{copyParameterBounds(row.parameterBounds as never);}catch{return false;}}
+    if(row.connectPoints!==undefined&&row.connectPoints!==true)return false;
+    if(row.shuffleOrders!==undefined){try{copyShuffleOrders(row.shuffleOrders);}catch{return false;}}
+    if(row.sliderBounds!==undefined){try{copySliderBounds(row.sliderBounds as never);}catch{return false;}}
+    if(row.presentation!==undefined&&!validPresentationSources(row.presentation))return false;
+    length += presentationSourceLength(row.presentation as never)+shuffleOrdersLength(row.shuffleOrders as never)+sliderBoundsLength(row.sliderBounds as never)+row.source.length+(row.parameterBounds?(row.parameterBounds as {min:string;max:string}).min.length+(row.parameterBounds as {min:string;max:string}).max.length:0);
   }
+  try{if(tableRowCounts(value.rows as unknown as CalculatorRow[]).ordinary>DOCUMENT_LIMITS.maxRows)return false;}catch{return false;}
   if (length > DOCUMENT_LIMITS.maxTotalSourceLength) return false;
+  if(value.realizeShuffle!==undefined&&(!token(value.realizeShuffle)||!value.rows.some(row=>row.id===value.realizeShuffle)))return false;
   if (value.budget !== undefined) {
     if (!record(value.budget)) return false;
     const limits: Record<string, number> = { ...REAL_LIMITS, ...DOCUMENT_LIMITS };
@@ -212,12 +234,24 @@ function ast(value: unknown): boolean {
   if (record(value)) return keys(value, ['num']) && text(value.num);
   if (!Array.isArray(value) || !value.length) return false;
   if (value[0] === 'Call') return value.length >= 2 && token(value[1]) && value.slice(2).every(ast);
+  if(value[0]==='Polar')return value.length===4&&value.slice(1).every(ast);
+  if(value[0]==='Parametric')return value.length===5&&value.slice(1).every(ast);
   if (value[0] === 'Point') return value.length === 3 && value.slice(1).every(ast);
   if (isActivationName(value[0])) return value.length === ACTIVATIONS[value[0]].arity + 1 && value.slice(1).every(ast);
   return text(value[0]) && (value[0] === 'Delimiter' || Object.hasOwn(REAL_OPERATORS, value[0])) && value.slice(1).every(ast);
 }
+function validColumnSlots(slots:unknown,values:unknown):boolean{
+ if(!record(slots)||!keys(slots,['length','positions'],['errors'])||!Array.isArray(values))return false;
+ if(slots.errors!==undefined&&(!Array.isArray(slots.errors)||!slots.errors.every(e=>record(e)&&keys(e,['position','diagnostic'])&&diagnostic(e.diagnostic))))return false;
+ try{copyColumnSlots(slots as never,values.length);return true;}catch{return false;}
+}
+function numericColor(value:unknown):boolean{
+ return record(value)&&keys(value,['kind','rgb'])&&value.kind==='color'&&Array.isArray(value.rgb)&&value.rgb.length===3&&[0,1,2].every(i=>typeof (value.rgb as unknown[])[i]==='number'&&Number.isFinite((value.rgb as number[])[i])&&(value.rgb as number[])[i]>=0&&(value.rgb as number[])[i]<=1);
+}
 function calculatorValue(value: unknown): boolean {
-  if (numericPoint(value)) return true;
+  if (numericPoint(value)||numericColor(value)) return true;
+  if(record(value)&&value.kind==='list')return keys(value,['kind','elementType','values','keys'],['slots'])&&(value.slots===undefined||validColumnSlots(value.slots,value.values))&&['empty','scalar','point','color'].includes(value.elementType as string)&&Array.isArray(value.values)&&Array.isArray(value.keys)&&value.values.length<=COLLECTION_LIMITS.maxElements&&value.keys.length===value.values.length&&value.keys.every(k=>typeof k==='string'&&k.length>0&&k.length<=COLLECTION_LIMITS.maxKeyLength)&&new Set(value.keys).size===value.keys.length&&(value.elementType==='empty'?value.values.length===0:value.elementType==='scalar'?value.values.every(n=>typeof n==='number'&&Number.isFinite(n)):value.elementType==='color'?value.values.every(numericColor):value.values.every(numericPoint));
+  if(record(value)&&value.kind==='polygon')return keys(value,['kind','vertices','degenerate'])&&typeof value.degenerate==='boolean'&&Array.isArray(value.vertices)&&value.vertices.length>=3&&value.vertices.length<=1000&&value.vertices.every(p=>Array.isArray(p)&&p.length===2&&p.every(n=>typeof n==='number'&&Number.isFinite(n)));
   return record(value) && (value.kind === 'scalar'
     ? keys(value, ['kind', 'value']) && typeof value.value === 'number' && Number.isFinite(value.value)
     : value.kind === 'function' && keys(value, ['kind', 'symbol', 'parameters']) && token(value.symbol) && strings(value.parameters));
@@ -226,14 +260,40 @@ function result(value: unknown, valid: (value: unknown) => boolean): boolean {
   return record(value) && (value.ok === true ? keys(value, ['ok', 'value']) && valid(value.value)
     : value.ok === false && keys(value, ['ok', 'diagnostic']) && diagnostic(value.diagnostic));
 }
+function validSliderSources(value:unknown):boolean{try{copySliderBounds(value as never);return true;}catch{return false;}}
+function validResolvedSlider(value:unknown):boolean{
+  if(!record(value)||!keys(value,['min','max','step']))return false;
+  try{copyResolvedSliderBounds(value as never);return true;}catch{return false;}
+}
+function validShuffleOrders(value:unknown):boolean{try{copyShuffleOrders(value);return true;}catch{return false;}}
+function validTableRowMetadata(row:Record<string,unknown>):boolean{try{if(row.tableCell!==undefined)copyTableCell(row.tableCell);if(row.tableColumn!==undefined)copyTableColumn(row.tableColumn);return !(row.tableCell&&row.tableColumn);}catch{return false;}}
+function validPresentationSources(value:unknown):boolean{try{copyPresentationSources(value);return true;}catch{return false;}}
+function validPresentationLabels(v:unknown):boolean{
+ return record(v)&&keys(v,['kind','values','keys'],['slots'])&&v.kind==='labels'&&Array.isArray(v.values)&&Array.isArray(v.keys)&&v.values.length<=COLLECTION_LIMITS.maxElements&&v.keys.length===v.values.length&&v.values.every(s=>typeof s==='string'&&s.length<=120)&&v.keys.every(k=>typeof k==='string'&&k.length>0&&k.length<=COLLECTION_LIMITS.maxKeyLength)&&new Set(v.keys).size===v.keys.length&&(v.slots===undefined||validColumnSlots(v.slots,v.values));
+}
+function validPresentationPublication(row:Record<string,unknown>):boolean{
+ if(row.presentation===undefined)return row.presentationResult===undefined&&row.presentationDependencies===undefined&&row.presentationHasShuffle===undefined;
+ if(!validPresentationSources(row.presentation)||!record(row.presentationResult)||!record(row.presentationDependencies)||row.presentationHasShuffle!==undefined&&row.presentationHasShuffle!==true)return false;
+ const fields=Object.keys(row.presentation as object);
+ if(!keys(row.presentationResult,fields)||!keys(row.presentationDependencies,fields))return false;
+ return fields.every(field=>Object.hasOwn(PRESENTATION_FIELDS,field)&&strings((row.presentationDependencies as Record<string,unknown>)[field])&&result((row.presentationResult as Record<string,unknown>)[field],v=>
+  (typeof v==='string'||typeof v==='number'||validPresentationLabels(v)||numericColor(v)||record(v)&&v.kind==='list'&&calculatorValue(v))&&isPresentationValue(field as PresentationField,v)));
+}
 function calculatorDocument(value: unknown): boolean {
-  return record(value) && keys(value, ['rows', 'symbols']) && Array.isArray(value.rows)
-    && value.rows.length <= DOCUMENT_LIMITS.maxRows && value.rows.every(row =>
-      record(row) && keys(row, ['id', 'source', 'kind', 'parameters', 'dependencies', 'result'], ['symbol', 'ast'])
-      && token(row.id) && text(row.source) && ['expression', 'variable', 'function', 'curve', 'point', 'invalid'].includes(row.kind as string)
+  return record(value) && keys(value, ['rows', 'symbols'],['shuffleProposal']) && Array.isArray(value.rows)
+    && (value.shuffleProposal===undefined||Array.isArray(value.shuffleProposal)&&value.shuffleProposal.length<=DOCUMENT_LIMITS.maxRows&&value.shuffleProposal.every(entry=>record(entry)&&keys(entry,['rowId','orders'])&&token(entry.rowId)&&validShuffleOrders(entry.orders))&&new Set(value.shuffleProposal.map(entry=>entry.rowId)).size===value.shuffleProposal.length)
+    && value.rows.length <= DOCUMENT_LIMITS.maxRows+2*TABLE_LIMITS.maxCells && value.rows.every(row =>
+      record(row) && keys(row, ['id', 'source', 'kind', 'parameters', 'dependencies', 'result'], ['tableExpression','symbol', 'ast','legacySyntax','parameterBounds','sliderBounds','sliderResult','sliderDependencies','shuffleOrders','connectPoints','featureBinding','tableCell','tableColumn','presentation','presentationResult','presentationDependencies','presentationHasShuffle'])
+      && (row.tableExpression===undefined||typeof row.tableExpression==='string'&&row.tableExpression.length>0&&row.tableExpression.length<=REAL_LIMITS.maxSourceLength)
+      && token(row.id) && text(row.source) && (row.legacySyntax===undefined||row.legacySyntax===true) && ['expression', 'variable', 'function', 'curve', 'point', 'invalid'].includes(row.kind as string)
       && strings(row.parameters) && strings(row.dependencies) && result(row.result, calculatorValue)
+      && validTableRowMetadata(row) && validPresentationPublication(row)
+      && (row.featureBinding===undefined||isFeatureBinding(row.featureBinding)&&row.source===featureSource(row.featureBinding))
+      && (row.connectPoints===undefined||row.connectPoints===true)
+      && (row.shuffleOrders===undefined||validShuffleOrders(row.shuffleOrders))
+      && (row.sliderBounds===undefined?row.sliderResult===undefined&&row.sliderDependencies===undefined:validSliderSources(row.sliderBounds)&&result(row.sliderResult,validResolvedSlider)&&strings(row.sliderDependencies))
       && (row.symbol === undefined || token(row.symbol)) && (row.ast === undefined || ast(row.ast)))
-    && Array.isArray(value.symbols) && value.symbols.length <= DOCUMENT_LIMITS.maxRows && value.symbols.every(symbol =>
+    && Array.isArray(value.symbols) && value.symbols.length <= DOCUMENT_LIMITS.maxRows+2*TABLE_LIMITS.maxCells && value.symbols.every(symbol =>
       record(symbol) && keys(symbol, ['symbol', 'kind', 'rowIds']) && token(symbol.symbol)
       && ['variable', 'function', 'conflict'].includes(symbol.kind as string) && strings(symbol.rowIds));
 }
@@ -258,7 +318,7 @@ export function isPlotGeometry(value: unknown): value is PlotGeometry {
       totalEvaluations++; totalVertices++;
       return totalEvaluations <= limits.maxEvaluations && totalVertices <= limits.maxVertices;
     }
-    if (!record(sample) || !keys(sample, ['status', 'segments', 'gaps', 'diagnostics', 'stats', 'tolerancePx'])
+    if (!record(sample) || !keys(sample, ['status', 'segments', 'gaps', 'diagnostics', 'stats', 'tolerancePx'],['markers','topology','elementPositions','elementIndices','connectionPairs','elementKeys','branchKeys','connectionSegments','boundary','boundarySegments','boundaryKinds'])
       || !['sampled', 'unresolved', 'budget-exhausted'].includes(sample.status as string)
       || sample.tolerancePx !== SAMPLING_POLICY.tolerancePx || !record(sample.stats)
       || !keys(sample.stats, ['evaluations', 'vertices', 'depth', 'yields', 'elapsedMs'])
@@ -267,19 +327,33 @@ export function isPlotGeometry(value: unknown): value is PlotGeometry {
       || (sample.stats.depth as number) > limits.maxDepth
       || !Array.isArray(sample.segments) || !Array.isArray(sample.gaps) || sample.gaps.length > limits.maxIntervals + 1
       || !Array.isArray(sample.diagnostics) || sample.diagnostics.length > 8 || !sample.diagnostics.every(diagnostic)) return false;
+    if(sample.topology!==undefined&&!['path','region','points'].includes(sample.topology as string)||sample.boundary!==undefined&&(sample.topology!=='region'||!['strict','inclusive'].includes(sample.boundary as string)))return false;
+    if(sample.topology==='points'?!Array.isArray(sample.elementKeys)||sample.elementKeys.length!==sample.segments.length||new Set(sample.elementKeys).size!==sample.elementKeys.length||sample.elementKeys.some(k=>typeof k!=='string'||!k||k.length>COLLECTION_LIMITS.maxKeyLength):sample.elementKeys!==undefined)return false;
+    if(sample.branchKeys!==undefined&&(sample.topology!=='path'||!Array.isArray(sample.branchKeys)||sample.branchKeys.length!==sample.segments.length||sample.branchKeys.some(k=>typeof k!=='string'||!k||k.length>COLLECTION_LIMITS.maxKeyLength)))return false;
+    if(sample.elementIndices!==undefined&&(!['points','path'].includes(String(sample.topology))||!Array.isArray(sample.elementIndices)||sample.elementIndices.length!==sample.segments.length||sample.elementIndices.some(n=>!counter(n)||n>=COLLECTION_LIMITS.maxElements)))return false;
+    if(sample.elementPositions!==undefined&&(!['points','path'].includes(String(sample.topology))||!Array.isArray(sample.elementPositions)||sample.elementPositions.length!==sample.segments.length||sample.elementPositions.some(n=>!counter(n)||n>=COLLECTION_LIMITS.maxElements)))return false;
+    if(sample.connectionPairs!==undefined&&(!Array.isArray(sample.connectionSegments)||!Array.isArray(sample.connectionPairs)||sample.connectionPairs.length!==sample.connectionSegments.length||sample.connectionPairs.some(pair=>!Array.isArray(pair)||pair.length!==2||pair.some(k=>typeof k!=='string'||!(sample.elementKeys as unknown[]|undefined)?.includes(k)))))return false;
     let vertices = 0, lastX = -Infinity;
     const edges: [number, number][] = [];
     for (const segment of sample.segments) {
-      if (!Array.isArray(segment) || segment.length < 2) return false;
+      if (!Array.isArray(segment) || (sample.topology==='points'?segment.length!==1:segment.length<2)) return false;
       let x = -Infinity;
       for (const point of segment) {
         if (!Array.isArray(point) || point.length !== 2 || !point.every(v => typeof v === 'number' && Number.isFinite(v))
-          || point[0] < viewport.xMin || point[0] > viewport.xMax || point[0] <= x) return false;
+          || !sample.topology&&(point[0] < viewport.xMin || point[0] > viewport.xMax || point[0] <= x)) return false;
         x = point[0]; vertices++;
       }
-      if (segment[0][0] < lastX) return false;
+      if (!sample.topology&&segment[0][0] < lastX) return false;
+      if(sample.topology==='region'&&(segment.length<4||segment[0][0]!==segment.at(-1)[0]||segment[0][1]!==segment.at(-1)[1]))return false;
       lastX = x; edges.push([segment[0][0], x]);
     }
+    if(sample.boundaryKinds!==undefined&&(!Array.isArray(sample.boundaryKinds)||!Array.isArray(sample.boundarySegments)||sample.boundaryKinds.length!==sample.boundarySegments.length||sample.boundaryKinds.some(k=>k!=='strict'&&k!=='inclusive')))return false;
+    if(sample.boundarySegments!==undefined){
+      if(sample.topology!=='region'||!Array.isArray(sample.boundarySegments))return false;
+      for(const path of sample.boundarySegments){if(!Array.isArray(path)||path.length<2)return false;for(const p of path){if(!Array.isArray(p)||p.length!==2||!p.every(n=>typeof n==='number'&&Number.isFinite(n)))return false;vertices++;}}
+    }
+    if(sample.connectionSegments!==undefined){if(sample.topology!=='points'||!Array.isArray(sample.connectionSegments))return false;for(const path of sample.connectionSegments){if(!Array.isArray(path)||path.length<2)return false;for(const p of path){if(!Array.isArray(p)||p.length!==2||!p.every(n=>typeof n==='number'&&Number.isFinite(n)))return false;vertices++;}}}
+    if(sample.markers!==undefined){if(!Array.isArray(sample.markers)||sample.markers.length>limits.maxVertices||new Set(sample.markers.map(m=>record(m)?m.key:undefined)).size!==sample.markers.length)return false;for(const marker of sample.markers){if(!record(marker)||!keys(marker,['key','coordinates','closed'],['elementIndex','elementPosition'])||typeof marker.key!=='string'||!marker.key||marker.key.length>COLLECTION_LIMITS.maxKeyLength||marker.elementIndex!==undefined&&(!counter(marker.elementIndex)||marker.elementIndex>=COLLECTION_LIMITS.maxElements)||marker.elementPosition!==undefined&&(!counter(marker.elementPosition)||marker.elementPosition>=COLLECTION_LIMITS.maxElements)||typeof marker.closed!=='boolean'||!Array.isArray(marker.coordinates)||marker.coordinates.length!==2||!marker.coordinates.every(n=>typeof n==='number'&&Number.isFinite(n)))return false;vertices++;}}
     let gapX = viewport.xMin;
     for (const gap of sample.gaps) {
       if (!record(gap) || !keys(gap, ['xMin', 'xMax', 'reason']) || typeof gap.xMin !== 'number' || typeof gap.xMax !== 'number'
@@ -289,8 +363,8 @@ export function isPlotGeometry(value: unknown): value is PlotGeometry {
     }
     const coverage = [...edges, ...sample.gaps.map(g => [g.xMin as number, g.xMax as number])].sort((a, b) => a[0] - b[0]);
     let cursor = viewport.xMin;
-    for (const [a, b] of coverage) { if (a !== cursor) return false; cursor = b; }
-    if (cursor !== viewport.xMax) return false;
+    for (const [a, b] of sample.topology?[]:coverage) { if (a !== cursor) return false; cursor = b; }
+    if (!sample.topology&&cursor !== viewport.xMax) return false;
     if (sample.status === 'sampled' && sample.gaps.some(gap => gap.reason !== 'domain' && gap.reason !== 'offscreen')) return false;
     if (sample.status !== 'sampled' && sample.gaps.length === 0) return false;
     totalEvaluations += sample.stats.evaluations as number; totalVertices += vertices;
@@ -310,9 +384,10 @@ export function isComputeResponse(value: unknown): value is ComputeResponse {
   if (value.type === 'fault') return value.code === 'protocol-error'
     ? keys(value, ['type', 'sessionId', 'code'])
     : value.code === 'runtime-error' && keys(value, ['type', 'sessionId', 'code', ...metadataKeys]) && isComputationMetadata(value);
-  return value.type === 'result' && keys(value, ['type', 'sessionId', 'result', ...metadataKeys], ['geometry','network'])
+  return value.type === 'result' && keys(value, ['type', 'sessionId', 'result', ...metadataKeys], ['geometry','network','inspection'])
     && (value.network===undefined||isNetworkFrame(value.network))
     && result(value.result, calculatorDocument)
+    && (value.inspection===undefined||isInspectionOutcome(value.inspection))
     && (value.geometry === undefined || isPlotGeometry(value.geometry)) && isComputationMetadata(value);
 }
 

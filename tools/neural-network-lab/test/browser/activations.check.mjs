@@ -1,4 +1,4 @@
-import { chooseTheme } from './disclosures.mjs';
+import { chooseTheme, tabToControl } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -92,6 +92,7 @@ test('E2.6: штатна довідка, MathLive source та справжній
     await field.focus(); await page.keyboard.press('Tab');
     await page.waitForFunction(() => document.activeElement?.classList.contains('keypad-toggle'));
     await page.keyboard.press('Tab');
+    await tabToControl(page,page.getByRole('checkbox',{name:'Показувати графік',exact:true}));
     assert.equal(await page.getByRole('checkbox', { name: 'Показувати графік', exact: true }).evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
     await page.keyboard.press('Tab');
     assert.equal(await page.locator('.curve-style-controls summary').evaluate(el => el === document.activeElement), true);
@@ -132,8 +133,10 @@ test('E2.6: штатна довідка, MathLive source та справжній
     await page.keyboard.press('Shift+Tab');
     assert.equal(await page.locator('.curve-style-controls summary').evaluate(el => el === document.activeElement), true);
     await page.keyboard.press('Shift+Tab');
+    await tabToControl(page,page.getByRole('checkbox',{name:'Показувати графік',exact:true}));
     assert.equal(await page.getByRole('checkbox', { name: 'Показувати графік', exact: true }).evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
     await page.keyboard.press('Shift+Tab');
+    await tabToControl(page,page.getByRole('button',{name:'Математична клавіатура',exact:true}),32,'Shift+Tab');
     assert.equal(await page.getByRole('button', { name: 'Математична клавіатура' }).evaluate(el => el === document.activeElement), true);
   });
 

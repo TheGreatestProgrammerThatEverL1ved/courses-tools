@@ -22,6 +22,30 @@ async function response(request: ComputeRequest) {
   assert.ok(value);return { type: 'result', ...metadata, ...value };
 }
 
+test('P4 scheduler: changed bounds metadata cannot acquire the active request identity',async()=>{
+  for(const field of ['sliderBounds','parameterBounds','legacySyntax'] as const){
+    const worker=new WorkerStub(),scheduler=createComputationScheduler({createWorker:()=>worker,maxAutomaticRestarts:0});
+    try{
+      const ticket=scheduler.submit({rows:[{id:'a',source:'a=2',sliderBounds:{min:'0',max:'4',step:'1'}}]},versions);worker.ready();
+      const result=await response(worker.requests[0]);assert.ok(result.result.ok);
+      const row=result.result.value.rows[0];
+      const patch=field==='sliderBounds'?{sliderBounds:{min:'0',max:'5',step:'1'}}:field==='parameterBounds'?{parameterBounds:{min:'0',max:'1'}}:{legacySyntax:true as const};
+      worker.reply({...result,result:{ok:true,value:{...result.result.value,rows:[{...row,...patch}]}}});
+      const done=await ticket.completion;assert.equal(done.status,'error');if(done.status==='error')assert.equal(done.failure.code,'malformed-response');
+    }finally{scheduler.dispose();}
+  }
+});
+test('P4 scheduler: aggregate polygon output refusal is an accepted atomic diagnostic, never a malformed frame',async()=>{
+ const rows=[{id:'P',source:'P=polygon('+Array.from({length:300},(_,i)=>`(${i},${i%2})`).join(',')+')'},...Array.from({length:160},(_,i)=>({id:'p'+i,source:'P'}))];
+ for(const automatic of [false,true]){
+  const worker=new WorkerStub(),scheduler=createComputationScheduler({createWorker:()=>worker,maxAutomaticRestarts:0});
+  try{
+   const ticket=scheduler.submit({rows,plot:{...snapshot.plot!,...(automatic?{automatic:true as const,curves:[]}:{curves:[{id:'c',source:'y=x'}]})}},versions);worker.ready();worker.reply(await response(worker.requests[0]));
+   const done=await ticket.completion;assert.equal(done.status,'current');if(done.status==='current'){assert.ok(!done.publication.result.ok);if(!done.publication.result.ok)assert.equal(done.publication.result.diagnostic.code,'document-budget');assert.equal(done.publication.geometry!.curves.length,automatic?0:1);}
+  }finally{scheduler.dispose();}
+ }
+});
+
 test('E2.7b scheduler: matching geometry + scalar publication immutable та атомарна; stale session/revisions відхилені', async t => {
   const worker = new WorkerStub();
   const scheduler = createComputationScheduler({ createWorker: () => worker }); t.after(() => scheduler.dispose());

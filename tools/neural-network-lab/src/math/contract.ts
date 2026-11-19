@@ -1,3 +1,8 @@
+import {COLOR_OPERATORS} from './color-operators.ts';
+import { COLLECTION_OPERATORS } from './collections-operators.ts';
+import { GEOMETRY_OPERATORS } from './geometry-operators.ts';
+import { CONDITION_OPERATORS } from './condition-operators.ts';
+import { SCALAR_FUNCTIONS } from './catalog/registry.ts';
 export { GREEK_NAMES } from './symbols.ts';
 import type { ActivationName } from './activations.ts';
 
@@ -20,6 +25,7 @@ export type Result<T> = { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly diagnostic: Diagnostic };
 
 export const REAL_OPERATORS = Object.freeze({
+  ...COLOR_OPERATORS, ...SCALAR_FUNCTIONS, ...GEOMETRY_OPERATORS, ...COLLECTION_OPERATORS, ...CONDITION_OPERATORS, ConditionValue:[1,1], Restrict:[2,2], Which:[2,1000],
   Add: [2, 10_000], Subtract: [2, 2], Multiply: [2, 10_000], Divide: [2, 2],
   Negate: [1, 1], Power: [2, 2], Sqrt: [1, 1], Root: [2, 2],
 } as const);
@@ -27,6 +33,13 @@ export type RealOperator = keyof typeof REAL_OPERATORS;
 export interface RealNumberLiteral { readonly num: string }
 /** Atomic finite coordinates, independent of the visible viewport. */
 export interface NumericPoint { readonly kind: 'point'; readonly coordinates: readonly [number, number] }
+export interface NumericColor {readonly kind:'color';readonly rgb:readonly [number,number,number]}
+export type ListElement=number|NumericPoint|NumericColor;
+export type ListElementType='empty'|'scalar'|'point'|'color';
+export interface ColumnSlots {readonly length:number;readonly positions:readonly number[];readonly errors?:readonly {readonly position:number;readonly diagnostic:Diagnostic}[]}
+export interface NumericList {readonly slots?:ColumnSlots; readonly kind:'list'; readonly elementType:ListElementType; readonly values:readonly ListElement[]; readonly keys:readonly string[] }
+export type RuntimeValue=number|NumericPoint|NumericPolygon|NumericList|NumericColor;
+export interface NumericPolygon { readonly kind:'polygon'; readonly vertices:readonly (readonly [number,number])[]; readonly degenerate:boolean }
 // WithArguments is an internal composition node: check every argument, then
 // return the body. It has no source syntax and is never sent to CE.
 export type RealAst = number | RealNumberLiteral | string | readonly [RealOperator | ActivationName | 'Delimiter' | 'WithArguments', ...RealAst[]];

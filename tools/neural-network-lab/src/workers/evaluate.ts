@@ -1,3 +1,15 @@
+import {tableSymbol} from '../calculator/tables/projection.ts';
+import {definitionEqual} from '../calculator/syntax/conditions.ts';
+import {inspectCurve,resolveFeatureRows} from './feature-evaluate.ts';
+import type {ResolvedFeatureRows,InspectionOutcome} from '../math/analysis/inspection.ts';
+import {sampleGeneratedCurve} from '../plot/sampling/generated.ts';
+import {displayViewport,worldPoint} from '../plot/coordinates/transform.ts';
+import {sampleCurveFamily} from '../plot/sampling/curve-family.ts';
+import { isWireData } from './protocol.ts';
+import { samplePointSet } from '../plot/sampling/point-set.ts';
+import { samplePolygon } from '../plot/sampling/polygon.ts';
+import { sampleParametric } from '../plot/sampling/parametric.ts';
+import { sampleImplicit } from '../plot/sampling/implicit.ts';
 import { computeNetwork, networkCurve } from '../network/compute.ts';
 import { bindingExists } from '../network/bindings.ts';
 import type { CalculatorResult, CalculatorDocument, EvaluatedRow } from '../calculator/dependencies.ts';
@@ -12,25 +24,55 @@ import type { ComputeSnapshot, PlotGeometry } from './protocol.ts';
 
 /** Worker-owned runtime. No preparation cache outlives its authoritative request. */
 export function createSnapshotEvaluator() {
-  const calculator = createCalculatorRuntime();
-  return async (snapshot: ComputeSnapshot, cancelled: () => boolean):Promise<{result:CalculatorResult<CalculatorDocument>;geometry?:PlotGeometry;network?:import('../network/compute.ts').NetworkFrame}|undefined> => {
-    const meter = snapshot.plot ? createSamplingMeter(snapshot.plot.budget) : undefined;
+  const radians=createCalculatorRuntime();let degrees:ReturnType<typeof createCalculatorRuntime>|undefined,featureCache:{key:string;value:ResolvedFeatureRows}|undefined;
+
+  return async (snapshot: ComputeSnapshot, cancelled: () => boolean):Promise<{result:CalculatorResult<CalculatorDocument>;geometry?:PlotGeometry;network?:import('../network/compute.ts').NetworkFrame;inspection?:InspectionOutcome}|undefined> => {
+    const environment=snapshot.plot?.viewport??snapshot.environment??snapshot.inspection?.viewport;
+    const calculator=environment?.coordinates?.angle==='degrees'?(degrees??=createCalculatorRuntime('degrees')):radians;
+    calculator.setViewportDimensions(environment?{width:environment.width,height:environment.height}:undefined);
+    const probes=snapshot.realizeShuffle&&environment?[.5,.25,.75].map(u=>{const d=displayViewport(environment),point=worldPoint([d.xMin*(1-u)+d.xMax*u,d.yMin*(1-u)+d.yMax*u],environment);return {x:point[0],y:point[1]};}):undefined;
+    const meter = snapshot.plot||snapshot.inspection||snapshot.rows.some(r=>r.featureBinding)?createSamplingMeter(snapshot.plot?.budget??snapshot.inspection?.budget):undefined;
     const budget = (remaining: number) => ({ ...snapshot.budget,
       maxTimeMs: Math.min(snapshot.budget?.maxTimeMs ?? REAL_LIMITS.maxTimeMs, Math.max(1, remaining)),
       maxDocumentTimeMs: Math.min(snapshot.budget?.maxDocumentTimeMs ?? DOCUMENT_LIMITS.maxDocumentTimeMs, Math.max(1, remaining)) });
     const network=snapshot.network?computeNetwork(snapshot.network):undefined;
     const bindings=new Map(snapshot.network?.bindings.map(b=>[b.rowId,b.binding]));
-    const ordinary=calculator.evaluate(snapshot.rows.filter(r=>!bindings.has(r.id)),meter?budget(meter.limits.maxTimeMs):snapshot.budget);
+    const baseRows=snapshot.rows.filter(r=>!bindings.has(r.id)),hasFeatures=baseRows.some(r=>r.featureBinding);
+    const featureKey=hasFeatures?JSON.stringify([baseRows,snapshot.network,environment?.width,environment?.height,environment?.coordinates?.angle??'radians',snapshot.budget]):'';
+    const resolved=hasFeatures?(featureCache?.key===featureKey?featureCache.value:await resolveFeatureRows(calculator,baseRows,meter!,cancelled,budget(meter!.limits.maxTimeMs-(performance.now()-meter!.start)),snapshot.network,snapshot.rows.filter(row=>bindings.has(row.id)))):{rows:baseRows,failures:new Map()};
+    if(!hasFeatures)featureCache=undefined;
+    else if(resolved&&!resolved.failures.size&&!cancelled())featureCache={key:featureKey,value:{rows:structuredClone(resolved.rows),failures:new Map()}};
+    if(!resolved||cancelled())return;
+    const styleCarriers=snapshot.rows.filter(row=>bindings.has(row.id)&&row.presentation).map(row=>({id:row.id,source:'0',presentation:row.presentation,...(row.shuffleOrders?{shuffleOrders:row.shuffleOrders}:{})}));
+    const ordinary=calculator.evaluate([...resolved.rows,...styleCarriers],meter?budget(meter.limits.maxTimeMs):snapshot.budget,snapshot.realizeShuffle,probes);
     const evaluated=new Map(ordinary.ok?ordinary.value.rows.map(r=>[r.id,r]):[]);
-    const result:CalculatorResult<CalculatorDocument>=ordinary.ok?{ok:true,value:{symbols:ordinary.value.symbols,rows:snapshot.rows.map(row=>{
-      const binding=bindings.get(row.id);if(!binding)return evaluated.get(row.id)!;
+    const result:CalculatorResult<CalculatorDocument>=ordinary.ok?{ok:true,value:{...ordinary.value,symbols:ordinary.value.symbols,rows:snapshot.rows.map(row=>{
+      const binding=bindings.get(row.id);if(!binding){const evaluatedRow=evaluated.get(row.id)!;return {...evaluatedRow,...(row.featureBinding?{source:row.source,featureBinding:row.featureBinding}:{}),...(row.featureBinding?{dependencies:[...new Set([...evaluatedRow.dependencies,...row.featureBinding.sources])]}:{}),...(resolved.failures.has(row.id)?{result:{ok:false as const,diagnostic:resolved.failures.get(row.id)!}}:{})};}
       const exists=bindingExists(snapshot.network?.model,binding);
-      return {...row,kind:'curve',parameters:[],dependencies:[],result:exists?{ok:true,value:{kind:'function',symbol:'y',parameters:['x']}}:{ok:false,diagnostic:{code:'dependency-error',message:'missing-source: джерело мережі видалено.'}}} as EvaluatedRow;
+      const carrier=evaluated.get(row.id);
+      return {...row,...(row.presentation?{presentationResult:carrier?.presentationResult,presentationDependencies:carrier?.presentationDependencies,...(carrier?.presentationHasShuffle?{presentationHasShuffle:true as const}:{})}:{}),kind:'curve',parameters:[],dependencies:[],result:exists?{ok:true,value:{kind:'function',symbol:'y',parameters:['x']}}:{ok:false,diagnostic:{code:'dependency-error',message:'missing-source: джерело мережі видалено.'}}} as EvaluatedRow;
     })}}:ordinary;
-    if (!snapshot.plot) return { result, ...(network?{network}:{}) };
+    // Typed collections may be copied through many variables even when source
+    // ASTs are small. Check the complete transport envelope before publication;
+    // a resource refusal must not masquerade as a malformed Worker response.
+    // Scalar/NN-only frames retain their established fast path.
+    const tableExpressions=new Map<string,string>();
+    if(result.ok)for(const row of result.value.rows)if(!bindings.has(row.id)&&!row.featureBinding&&!row.tableCell&&!row.tableColumn&&row.kind==='variable'&&row.symbol&&row.result.ok&&row.result.value.kind==='scalar')tableExpressions.set(row.id,tableSymbol(row.symbol));
+    type Outcome={result:CalculatorResult<CalculatorDocument>;geometry?:PlotGeometry;network?:import('../network/compute.ts').NetworkFrame;inspection?:InspectionOutcome};
+    const seal=(outcome:Outcome):Outcome=>{
+      if(tableExpressions.size&&outcome.result.ok)outcome={...outcome,result:{ok:true,value:{...outcome.result.value,rows:outcome.result.value.rows.map(row=>tableExpressions.has(row.id)?{...row,tableExpression:tableExpressions.get(row.id)}:row)}}};
+      if(!outcome.result.ok||!outcome.result.value.shuffleProposal&&!outcome.result.value.rows.some(r=>r.tableExpression||r.presentationResult||r.result.ok&&(r.result.value.kind==='polygon'||r.result.value.kind==='list')))return outcome;
+      const reserved={type:'result',sessionId:'s'.repeat(128),requestId:'r'.repeat(128),documentEpoch:Number.MAX_SAFE_INTEGER,mathRevision:Number.MAX_SAFE_INTEGER,inputRevision:Number.MAX_SAFE_INTEGER,viewportRevision:Number.MAX_SAFE_INTEGER};
+      if(isWireData({...reserved,...outcome}))return outcome;
+      const failure:CalculatorResult<never>={ok:false,diagnostic:{code:'document-budget',message:'Обчислені значення документа перевищують бюджет передачі. Зменште кількість або розмір типізованих значень.'}};
+      return {result:failure,...(snapshot.inspection?{inspection:failure}:{}),...(network?{network}:{}),...(snapshot.plot?{geometry:{...(snapshot.plot.automatic?{automatic:true as const}:{}),viewport:snapshot.plot.viewport,limits:meter!.limits,
+        curves:snapshot.plot.automatic?[]:snapshot.plot.curves.map(({id,source})=>({id,source,result:failure}))}}:{})};
+    };
+    if(snapshot.inspection){const inspection=result.ok?await inspectCurve(calculator,[...resolved.rows,...snapshot.rows.filter(row=>bindings.has(row.id))],snapshot.inspection,meter!,cancelled,snapshot.budget,snapshot.network):{ok:false as const,diagnostic:result.diagnostic};if(!inspection||cancelled())return;return seal({result,inspection,...(network?{network}:{})});}
+    if (!snapshot.plot) return seal({ result, ...(network?{network}:{}) });
     const curves: PlotGeometry['curves'][number][] = [];
     const candidates=snapshot.plot.automatic&&result.ok?drawableRows(result.value):snapshot.plot.curves;
-    if(snapshot.plot.automatic&&candidates.length>PLOT_LIMITS.maxCurves)return {result,...(network?{network}:{}),geometry:{automatic:true as const,viewport:snapshot.plot.viewport,limits:meter!.limits,curves:[],diagnostic:{code:'operation-budget' as const,message:'Перевищено чинний ліміт 8 одночасних побудов. Зменште кількість графічних рядків.'}}};
+    if(snapshot.plot.automatic&&candidates.length>PLOT_LIMITS.maxCurves)return seal({result,...(network?{network}:{}),geometry:{automatic:true as const,viewport:snapshot.plot.viewport,limits:meter!.limits,curves:[],diagnostic:{code:'operation-budget' as const,message:'Перевищено чинний ліміт 8 одночасних побудов. Зменште кількість графічних рядків.'}}});
     for (const candidate of candidates) {
       const row={id:candidate.id,source:candidate.source};
       if (cancelled()) return undefined;
@@ -49,7 +91,7 @@ export function createSnapshotEvaluator() {
         if(cancelled())return undefined;
         continue;
       }
-      const prepared = calculator.preparePlot(row, snapshot.rows, budget(remaining));
+      const prepared = calculator.preparePlot(resolved.rows.find(r=>r.id===row.id)??row, resolved.rows, budget(remaining));
       let sampled: PlotGeometry['curves'][number]['result'];
       if (prepared.ok && prepared.value.kind === 'point') {
         if (performance.now() - meter!.start >= meter!.limits.maxTimeMs
@@ -59,9 +101,20 @@ export function createSnapshotEvaluator() {
           meter!.evaluations++; meter!.vertices++;
           sampled = { ok: true, value: { kind: 'point', coordinates: prepared.value.coordinates } };
         }
+      } else if(prepared.ok&&prepared.value.kind==='list'){sampled=await samplePointSet(prepared.value,snapshot.plot.viewport,meter!,cancelled);
+      } else if(prepared.ok&&prepared.value.kind==='polygon'){sampled={ok:true,value:await samplePolygon(prepared.value,snapshot.plot.viewport,meter!,{cancelled})};
+      } else if(prepared.ok&&prepared.value.kind==='generated-curve'){sampled={ok:true,value:await sampleGeneratedCurve(prepared.value,snapshot.plot.viewport,meter!,{cancelled})};
+      } else if(prepared.ok&&prepared.value.kind==='curve-family'){sampled={ok:true,value:await sampleCurveFamily(prepared.value,snapshot.plot.viewport,meter!,{cancelled})};
       } else if (prepared.ok && prepared.value.kind === 'explicit-curve') {
+        const original=snapshot.rows.find(r=>r.id===row.id),evaluatedRow=evaluated.get(row.id);
+        if(original&&!original.featureBinding&&!original.legacySyntax&&evaluatedRow){
+          const equal=definitionEqual(original.source),expression=evaluatedRow.kind==='function'&&evaluatedRow.symbol?tableSymbol(evaluatedRow.symbol)+'(x)':equal>=0?original.source.slice(equal+1):original.source;
+          tableExpressions.set(row.id,expression);
+        }
         sampled = { ok: true, value: await sampleExplicitCurve(prepared.value,
           snapshot.plot.viewport, snapshot.plot.budget, { cancelled }, meter) };
+      } else if(prepared.ok&&(prepared.value.kind==='parametric-curve'||prepared.value.kind==='polar-curve')){sampled={ok:true,value:await sampleParametric(prepared.value,snapshot.plot.viewport,meter!,{cancelled})};
+      } else if(prepared.ok&&(prepared.value.kind==='implicit-curve'||prepared.value.kind==='inequality')){sampled={ok:true,value:await sampleImplicit(prepared.value,snapshot.plot.viewport,meter!,{cancelled})};
       } else if (!prepared.ok) sampled = prepared;
       else throw new Error('Невідомий тип побудови.');
       if (cancelled()) return undefined;
@@ -76,11 +129,11 @@ export function createSnapshotEvaluator() {
           curves[i] = { ...row, result: { ok: false, diagnostic: { code: 'operation-budget', message: 'Перевищено розмір геометрії.' } } };
           continue;
         }
-        curves[i] = { ...row, result: { ok: true, value: { ...row.result.value, status: 'budget-exhausted', segments: [],
+        curves[i] = { ...row, result: { ok: true, value: { ...row.result.value, status: 'budget-exhausted', segments: [],...(row.result.value.elementIndices?{elementIndices:[]}:{}),...(row.result.value.elementPositions?{elementPositions:[]}:{}),...(row.result.value.connectionPairs?{connectionPairs:[]}:{}),...(row.result.value.topology==='region'?{boundarySegments:[],boundaryKinds:[]}:{}),...(row.result.value.topology==='points'?{elementKeys:[]}:{}),...(row.result.value.branchKeys?{branchKeys:[]}:{}),...(row.result.value.connectionSegments?{connectionSegments:[]}:{}),...(row.result.value.markers?{markers:[]}:{}),
           gaps: [{ xMin: snapshot.plot.viewport.xMin, xMax: snapshot.plot.viewport.xMax, reason: 'message' }],
           stats: { ...row.result.value.stats, vertices: 0 } } } };
       }
     }
-    return { result, geometry, ...(network?{network}:{}) };
+    return seal({ result, geometry, ...(network?{network}:{}) });
   };
 }

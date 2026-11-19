@@ -1,3 +1,7 @@
+import {CurveExplorer} from './CurveExplorer.tsx';
+import { PointDragLayer } from './PointDragLayer.tsx';
+import { PlaneGrid } from './coordinates/PlaneGrid.tsx';
+import { CoordinateControls } from './coordinates/CoordinateControls.tsx';
 import { CurveLabelOverlay } from './CurveLabelOverlay.tsx';
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { DocumentStore } from '../state/index.ts';
@@ -90,6 +94,8 @@ export function PlotPanel({ store, transactionActive, onCalculation }: { store: 
     <div className="plot-surface">
       <div className="plot-board" ref={host} data-locked={locked} tabIndex={0} role="application" aria-label="Координатна площина графіка" aria-describedby={instructionsId}>
         <div className="plot-renderer" ref={boardHost} aria-hidden="true" />
+        <PlaneGrid viewport={state.viewport}/>
+        <PointDragLayer state={state} store={store} report={setPanError}/>
       </div>
       {state.plots?.map(plot=><div key={plot.id} data-plot-item={plot.id} className="plot-item-labels" style={{position:'absolute',left:0,top:0,width:plot.viewport?.width,height:plot.viewport?.height,pointerEvents:'none'}}><PointLabelOverlay display={plot} /><CurveLabelOverlay display={plot} /></div>)}
     </div>
@@ -97,6 +103,7 @@ export function PlotPanel({ store, transactionActive, onCalculation }: { store: 
       <p id={instructionsId} className="visually-hidden">{locked ? 'Навігацію графіка заблоковано. ' : 'Стрілки рухають графік на 10 пікселів, Shift зі стрілкою — на 40. '}Tab або Shift+Tab — вихід із площини. Коліщатко / Ctrl+коліщатко — масштаб графіка. Shift+коліщатко біля осі масштабує тільки її. Для масштабу сторінки перемістіть курсор за площину. Один палець рухає графік; два — рухають і масштабують. Третій скасовує жест. Для прокрутки сторінки заблокуйте вид або почніть поза площиною. Escape — скасувати жест.</p>
       <p id={`${instructionsId}-fit-target`} className="plot-fit-target visually-hidden">Ціль fit: {selectedItem?.kind === 'math' ? `рядок ${snapshot.document.items.slice(0, selectedIndex + 1).filter(item => item.kind === 'math').length}: ${selectedItem.binding ? 'пов’язана формула мережі; для fit створіть незалежну копію' : selectedItem.source ? selectedItem.source.slice(0,40)+(selectedItem.source.length>40?'…':'') : 'порожній'}` : 'оберіть математичний рядок'}</p>
       <div className="plot-navigation">
+        <CoordinateControls store={store} viewport={snapshot.document.viewport} disabled={transactionActive || locked}/>
         <button type="button" className="plot-lock" aria-label="Блокування виду" aria-pressed={locked}
           title={locked ? 'Розблокувати навігацію графіка' : 'Заблокувати навігацію графіка'}
           onClick={() => viewportLock.setLocked(!viewportLock.getSnapshot())}><span aria-hidden="true">{locked ? '🔒' : '🔓'}</span><span className="visually-hidden">{locked ? 'Вид замкнено' : 'Вид вільний'}</span></button>
@@ -104,6 +111,7 @@ export function PlotPanel({ store, transactionActive, onCalculation }: { store: 
           zoomAxis={(axis,direction)=>{ session.current?.zoomAxis(axis,direction,extent()); }}
           zoom={direction => { session.current?.zoom(direction, extent()); }} home={() => { session.current?.home(); }}
           canFitPoint={!!session.current?.canFitPoint(extent())} fitPoint={() => { session.current?.fitPoint(extent()); }} />
+        <CurveExplorer store={store} host={host} getTarget={()=>session.current?.inspectionTarget()} display={state}/>
       </div>
       <details className="plot-help"><summary className="plot-wheel-hint" aria-label="Керування графіком" title="Керування графіком">?</summary><p>Коліщатко / Ctrl+коліщатко — масштаб. Shift біля осі — масштаб однієї осі; або оберіть X/Y біля +/−. Один палець — рух, два — масштаб. Escape скасовує жест; блокування виду дозволяє прокручувати сторінку над графіком.</p></details>
       <CurveFitControl navigationError={panError} fallbackRetry={state.phase==='error'?()=>session.current?.retry():undefined} fallbackMessage={`${!state.visible?'Графік приховано. ':''}${state.message}`} targetId={`${instructionsId}-fit-target`} state={curveFitState} available={!!session.current?.canFitCurve()} disabled={transactionActive || locked}

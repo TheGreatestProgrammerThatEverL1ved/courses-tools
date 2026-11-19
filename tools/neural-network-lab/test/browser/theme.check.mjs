@@ -201,7 +201,7 @@ test('E1.4: теми на production build', { timeout: 90000 }, async t => {
         const panelColor = await colors(panel);
         const label = await panel.getAttribute('id');
         check(theme, `${label}: заголовок`, (await colors(panel.locator('h2'))).color, panelColor.background, 4.5);
-        const content = panel.locator(label === 'functions-panel' ? '.calculator-help > summary'
+        const content = panel.locator(label === 'functions-panel' ? '.calculator-help > summary[aria-label="Введення й керування"]'
           : label === 'graphs-panel' ? '.plot-notice [role="status"]' : label === 'controls-panel' ? '.network-controls > .control-section > summary' : '.empty-state');
         check(theme, `${label}: вміст`, (await colors(content)).color, panelColor.background, 4.5);
       }

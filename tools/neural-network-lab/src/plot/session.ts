@@ -1,4 +1,9 @@
-import { bindingExists, bindingSource } from '../network/bindings.ts';
+import {presentationResolver} from './presentation/resolve.ts';
+import type {ResolvedPresentation} from './presentation/resolve.ts';
+import type {EvaluatedRow} from '../calculator/dependencies.ts';
+import {calculatorRows,plotItems} from '../calculator/tables/projection.ts';
+import { planeViewport, coordinateSettings } from './coordinates/transform.ts';
+import { bindingExists } from '../network/bindings.ts';
 import type { NetworkRequest, NetworkFrame } from '../network/compute.ts';
 import { pointInViewport } from './preview.ts';
 import { projectPreview } from './preview.ts';
@@ -26,6 +31,10 @@ import { createViewportGesture } from './viewport-gesture.ts';
 
 export const EDITOR_CURVE_ID = 'editor-expression';
 export interface PlotDisplay {
+  elementStyles?:readonly ResolvedPresentation[];
+  markerStyles?:readonly ResolvedPresentation[];
+  curveVisible?:boolean;pointVisible?:boolean;
+  presentationErrors?:ResolvedPresentation['errors'];
   network?: NetworkFrame;
   visible: boolean; style: CurveStyle; pointStyle: PointStyle; pointLabel: PointLabel; curveLabel: CurveLabel;
   phase: 'empty' | 'waiting' | 'ready' | 'partial' | 'domain' | 'error'; message: string;
@@ -48,36 +57,42 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   clock = frameClock, fitOptions?: CurveFitSessionOptions, viewportLock = createViewportLock()) {
   let width=0,height=0,wanted='',frame:number|undefined,disposed=false,refreshGeneration=0,acceptanceGeneration=0,submittedKey='';
   let lastDisplay:PlotDisplay|undefined,lastPresentation='';
-  const presentationKey=()=>JSON.stringify([mathItems(store.getSnapshot().document).map(i=>[i.id,presentation(i)]),store.getSnapshot().session.selectedItemId]);
+  const presentationKey=()=>JSON.stringify([plotItems(store.getSnapshot().document.items).map(i=>[i.id,presentation(i)]),store.getSnapshot().session.selectedItemId]);
   let previewBase:{compatibility:string;geometry:ReadonlyMap<string,PlotPreview>}|undefined;
+  let acceptedPresentation:{compatibility:string;rows:ReadonlyMap<string,EvaluatedRow>}|undefined;
   let accepted:{key:string;publication:ComputationPublication}|undefined;
   let staleNetwork:{epoch:number;frame:NetworkFrame;bases:ReadonlyMap<string,PlotPreview>}|undefined;
   const modelKeys=new WeakMap<object,number>();let nextModelKey=0;
   const modelKey=(model:object|undefined)=>{if(!model)return null;let key=modelKeys.get(model);if(key===undefined){key=++nextModelKey;modelKeys.set(model,key);}return key;};
   const target=()=>{
-    const s=store.getSnapshot(),items=mathItems(s.document),rows=items.filter(i=>i.binding||i.source.trim()).map(({id,source,binding})=>({id,source:binding?bindingSource(binding):source})).sort((a,b)=>a.id.localeCompare(b.id));
+    const s=store.getSnapshot(),items=mathItems(s.document),rows=calculatorRows(s.document.items);
     const bindings=items.flatMap(i=>i.binding?[{rowId:i.id,binding:i.binding}]:[]);
     const network:NetworkRequest|undefined=s.document.network||bindings.length?{...(s.document.network?{model:s.document.network}:{}),bindings}:undefined;
-    const viewport={...s.document.viewport,width,height},selected=mathItems(s.document).find(i=>i.id===s.session.selectedItemId);
+    const viewport=planeViewport({...s.document.viewport,width,height}),selected=mathItems(s.document).find(i=>i.id===s.session.selectedItemId);
     return {rows,network,hasWork:!!rows.length||!!network,source:selected?.source??'',selected,versions:s.versions,viewport,
-      key:JSON.stringify([rows,bindings,modelKey(network?.model),s.versions,viewport]),compatibility:JSON.stringify([rows,bindings,modelKey(network?.model),s.versions.documentEpoch,s.versions.mathRevision,s.versions.inputRevision,width,height])};
+      key:JSON.stringify([rows,bindings,modelKey(network?.model),s.versions,viewport]),compatibility:JSON.stringify([rows,bindings,modelKey(network?.model),s.versions.documentEpoch,s.versions.mathRevision,s.versions.inputRevision,coordinateSettings(s.document.viewport),width,height])};
   };
   const curveFit=createCurveFitCommand(store,currentCurve,fitOptions?.createFitScheduler);
   const viewportGestures=createViewportGesture(store,viewportLock,curveFit.cancel);
   const unsubscribeLock=viewportLock.subscribe(()=>{if(viewportLock.getSnapshot())curveFit.cancel();});
   function show(next:PlotDisplay){
     if(disposed)return;
-    const current=target(),byId=new Map(next.plots?.map(p=>[p.id,p])??[]);
-    const plots=mathItems(store.getSnapshot().document).flatMap(item=>{
+    const current=target(),byId=new Map(next.plots?.map(p=>[p.id,p])??[]),calculated=next.calculation?.ok?new Map(next.calculation.value.rows.map(row=>[row.id,row])):acceptedPresentation?.compatibility===current.compatibility?acceptedPresentation.rows:undefined;
+    const plots=plotItems(store.getSnapshot().document.items).flatMap<PlotItemDisplay>(item=>{
       const old=byId.get(item.id);if(!old)return [];
-      const curve={...old,...presentation(item)},point=item.binding&&bindingExists(store.getSnapshot().document.network,item.binding)?next.network?.points[item.id]:undefined;
-      return point?[curve,{...curve,id:item.id+':current',curve:undefined,preview:undefined,point}]:[curve];
+      const base={...old,elementStyles:undefined,markerStyles:undefined,curveVisible:undefined,pointVisible:undefined,presentationErrors:undefined,...presentation(item)},point=item.binding&&bindingExists(store.getSnapshot().document.network,item.binding)?next.network?.points[item.id]:undefined;
+      if(!item.presentation)return point?[base,{...base,id:item.id+':current',curve:undefined,preview:undefined,point}]:[base];
+      const resolver=presentationResolver(item,calculated?.get(item.id)),root=resolver.resolve(),shape=old.curve??(old.preview?.kind==='curve'?old.preview:undefined);
+      const elementStyles=resolver.hasLists&&(shape?.topology==='points'||shape?.branchKeys)?shape.segments.map((_,i)=>resolver.resolve(shape.elementIndices?.[i]??i,shape.elementPositions?.[i]??shape.elementIndices?.[i]??i)):undefined;
+      const markerStyles=resolver.hasLists&&shape?.markers?shape.markers.map(marker=>resolver.resolve(marker.elementIndex??0,marker.elementPosition??marker.elementIndex??0)):undefined;
+      const curve={...base,...root,presentationErrors:root.errors,...(elementStyles?{elementStyles}:{}),...(markerStyles?{markerStyles}:{}),visible:elementStyles?item.visible:root.visible&&(!base.point||root.pointVisible)};
+      return point?[curve,{...curve,id:item.id+':current',curve:undefined,preview:undefined,point,elementStyles:undefined,markerStyles:undefined,visible:root.visible&&root.pointVisible}]:[curve];
     });
     const selected=plots.find(p=>p.id===current.selected?.id),view=current.selected?presentation(current.selected):defaults;
     lastDisplay={...next,...view,curve:selected?.curve,point:selected?.point,preview:selected?.preview,plots};
     lastPresentation=presentationKey();display(lastDisplay);
   }
-  function revoke(fenceAcceptance=true){if(fenceAcceptance)++acceptanceGeneration;previewBase=undefined;accepted=undefined;}
+  function revoke(fenceAcceptance=true){if(fenceAcceptance)++acceptanceGeneration;previewBase=undefined;accepted=undefined;acceptedPresentation=undefined;}
   function accept(publication:ComputationPublication,key:string,generation:number){
     const computation=scheduler.getSnapshot(),current=target();
     if(disposed||generation!==acceptanceGeneration||current.key!==key||computation.phase!=='current'||computation.publication!==publication)return;
@@ -90,11 +105,12 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     for(const row of geometry.curves){
       if(!row.result.ok)continue;
       const value=row.result.value,origin=Object.freeze({key,source:row.source,viewport:current.viewport,requestId:publication.metadata.requestId,sessionId:publication.sessionId});
-      const preview:PlotPreview=Object.freeze('kind' in value?{kind:'point',point:value,origin}:{kind:'curve',segments:value.segments,gaps:value.gaps,diagnostics:value.diagnostics,partial:value.status!=='sampled',origin});
+      const preview:PlotPreview=Object.freeze('kind' in value?{kind:'point',point:value,origin}:{kind:'curve',...(value.topology?{topology:value.topology}:{}),...(value.elementPositions?{elementPositions:value.elementPositions}:{}),...(value.elementIndices?{elementIndices:value.elementIndices}:{}),...(value.connectionPairs?{connectionPairs:value.connectionPairs}:{}),...(value.elementKeys?{elementKeys:value.elementKeys}:{}),...(value.branchKeys?{branchKeys:value.branchKeys}:{}),...(value.connectionSegments?{connectionSegments:value.connectionSegments}:{}),...(value.markers?{markers:value.markers}:{}),...(value.boundary?{boundary:value.boundary}:{}),...(value.boundarySegments?{boundarySegments:value.boundarySegments}:{}),...(value.boundaryKinds?{boundaryKinds:value.boundaryKinds}:{}),segments:value.segments,gaps:value.gaps,diagnostics:value.diagnostics,partial:value.status!=='sampled',origin});
       bases.set(row.id,preview);
-      const partial=!('kind' in value)&&value.status!=='sampled',domain=!('kind' in value)&&!value.segments.length&&value.gaps.some(g=>g.reason==='domain');
+      const partial=!('kind' in value)&&value.status!=='sampled',domain=!('kind' in value)&&!value.segments.length&&!value.markers?.length&&value.gaps.some(g=>g.reason==='domain');
       plots.push({...defaults,id:row.id,source:row.source,viewport:current.viewport,phase:partial?'partial':domain?'domain':'ready',message:'',...('kind' in value?{point:value}:{curve:value})});
     }
+    acceptedPresentation={compatibility:current.compatibility,rows:new Map(publication.result.value.rows.map(row=>[row.id,row]))};
     previewBase={compatibility:current.compatibility,geometry:bases};accepted={key,publication};
     staleNetwork=publication.network?{epoch:current.versions.documentEpoch,frame:publication.network,bases:new Map([...bases].filter(([id])=>current.network?.bindings.some(b=>b.rowId===id)))}:undefined;
     const selected=geometry.curves.find(r=>r.id===current.selected?.id),selectedError=selected&&!selected.result.ok?selected.result.diagnostic:undefined;
@@ -139,10 +155,10 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     return row?.result.ok?{current,publication:accepted.publication,value:row.result.value}:undefined;
   }
   function currentCurve(){
-    if(!fitOptions||target().selected?.binding)return;const selected=currentGeometry(fitOptions.readExtent());if(!selected||'kind' in selected.value)return;
+    if(!fitOptions||target().selected?.binding)return;const selected=currentGeometry(fitOptions.readExtent());if(!selected||'kind' in selected.value||selected.value.topology)return;
     const {current,publication}=selected;
     return {key:current.key+'|'+current.selected!.id,publication,versions:current.versions,
-      snapshot:{curve:{id:current.selected!.id,source:current.selected!.source},rows:current.rows,viewport:{...store.getSnapshot().document.viewport},extent:{width,height},interval:{xMin:current.viewport.xMin,xMax:current.viewport.xMax}}};
+      snapshot:{curve:current.rows.find(row=>row.id===current.selected!.id)!,rows:current.rows,viewport:{...store.getSnapshot().document.viewport,xMin:current.viewport.xMin,xMax:current.viewport.xMax,yMin:current.viewport.yMin,yMax:current.viewport.yMax},extent:{width,height},interval:{xMin:current.viewport.xMin,xMax:current.viewport.xMax}}};
   }
   const unsubscribeScheduler=scheduler.subscribe(()=>{
     const previous=refreshGeneration;curveFit.revalidate();if(disposed||previous!==refreshGeneration)return;
@@ -156,12 +172,19 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   const unsubscribe=store.subscribe(refresh);refresh();
   return {
     viewportLock,viewportGestures,
+    inspectionTarget(){
+      const current=target(),snapshot=store.getSnapshot(),computation=scheduler.getSnapshot(),extent=fitOptions?.readExtent()??{width,height};
+      if(disposed||snapshot.history.transactionActive||!current.selected?.visible||!accepted||accepted.key!==current.key||!isViewport(current.viewport)||extent.width!==width||extent.height!==height||computation.phase!=='current'||computation.publication!==accepted.publication)return;
+      const value=accepted.publication.geometry?.curves.find(r=>r.id===current.selected!.id&&r.source===current.selected!.source)?.result;
+      if(!value?.ok||'kind'in value.value||value.value.topology==='region'||value.value.topology==='points')return;
+      return {key:current.key+'|'+current.selected.id,publication:accepted.publication,versions:current.versions,rows:current.rows,network:current.network,viewport:current.viewport,selectedId:current.selected.id};
+    },
     zoom(direction:ZoomDirection,extent:Readonly<{width:number;height:number}>){if(disposed||viewportLock.getSnapshot()||store.getSnapshot().history.transactionActive)return false;return store.dispatch({type:'set-viewport',viewport:zoomViewport(store.getSnapshot().document.viewport,direction,extent)});},
     zoomAxis(axis:'x'|'y',direction:ZoomDirection,extent:Readonly<{width:number;height:number}>){
       if(disposed||viewportLock.getSnapshot()||store.getSnapshot().history.transactionActive)return false;
       return store.dispatch({type:'set-viewport',viewport:transformViewport(store.getSnapshot().document.viewport,{u:.5,v:.5},{u:.5,v:.5},direction==='in'?.5:2,extent,axis)});
     },
-    home(){if(disposed||viewportLock.getSnapshot()||store.getSnapshot().history.transactionActive)return false;return store.dispatch({type:'set-viewport',viewport:defaultViewport});},
+    home(){if(disposed||viewportLock.getSnapshot()||store.getSnapshot().history.transactionActive)return false;return store.dispatch({type:'set-viewport',viewport:store.getSnapshot().document.viewport.coordinates?{...defaultViewport,xMin:coordinateSettings(store.getSnapshot().document.viewport).x.scale==='log'?.1:-10,yMin:coordinateSettings(store.getSnapshot().document.viewport).y.scale==='log'?.1:-10,coordinates:store.getSnapshot().document.viewport.coordinates}:defaultViewport});},
     canFitCurve:curveFit.canFit,fitCurve:curveFit.execute,getCurveFitSnapshot:curveFit.getSnapshot,subscribeCurveFit:curveFit.subscribe,cancelCurveFit:curveFit.cancel,
     canFitPoint:(extent:Readonly<{width:number;height:number}>)=>{const g=currentGeometry(extent);return !!g&&'kind' in g.value;},
     fitPoint(extent:Readonly<{width:number;height:number}>){const g=currentGeometry(extent);if(!g||!('kind' in g.value))return false;return store.dispatch({type:'set-viewport',viewport:fitPointViewport(store.getSnapshot().document.viewport,g.value.coordinates,extent)});},

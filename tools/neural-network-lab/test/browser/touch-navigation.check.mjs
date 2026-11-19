@@ -347,7 +347,8 @@ test('E2.9h.1/h.2: Chromium CDP touch pan/pinch/capture, cancellation and native
 
   await scenario('native reverse mouse/wheel → touch and foreign-transaction page-scroll control', async (page, touch) => {
     await observeCompetition(page); await load(page);
-    const p = await position(page); await page.mouse.move(p.x, p.y); await page.mouse.down();
+    const p = await position(page); p.x-=p.r.width/4; // Start navigation on empty plane; the center is now an editable point.
+    await page.mouse.move(p.x, p.y); await page.mouse.down();
     const mouse = await competitionState(page); assert.equal(mouse.mouseCapture, true); assert.equal(mouse.marker, 'true');
     await touch('touchStart', [point(p)]); await touch('touchEnd');
     await nativeCompetitionWheel(page, -100);

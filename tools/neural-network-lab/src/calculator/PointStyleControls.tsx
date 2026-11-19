@@ -21,7 +21,7 @@ export function PointStyleControls({ store, snapshot }: { store: DocumentStore; 
     <summary>Вигляд точки</summary>
     <fieldset disabled={snapshot.history.transactionActive}>
       <legend>Маркер поточного виразу</legend>
-      <p className="curve-style-help">Ці налаштування застосовуються до окремої точки. Стиль кривої зберігається окремо.</p>
+      <p className="curve-style-help">Ці налаштування застосовуються до точки або всіх маркерів її набору. Лінія з’єднання використовує вигляд кривої.</p>
       <label>Колір точки<select value={style.color === 'theme' ? 'theme' : 'custom'} onChange={event => change({ color: event.target.value === 'theme' ? 'theme' : '#c74440' })}>
         <option value="theme">Із теми</option><option value="custom">Власний</option>
       </select></label>
@@ -33,6 +33,7 @@ export function PointStyleControls({ store, snapshot }: { store: DocumentStore; 
       <label>Маркер точки<select value={style.marker} onChange={event => change({ marker: event.target.value as PointStyle['marker'] })}>
         <option value="filled">Заповнений круг</option><option value="open">Порожній круг</option>
       </select></label>
+      <label><input type="checkbox" checked={!!item.connectPoints} onChange={event=>{try{store.dispatch({type:'set-point-connections',id,enabled:event.target.checked});setError('');}catch(e){setError((e as Error).message);}}}/>З’єднати точки набору</label>
       <label>Текст підпису точки<input type="text" value={item.pointLabel.text} maxLength={POINT_LABEL_MAX_LENGTH}
         aria-describedby="point-label-help" onChange={event => changeLabel({ text: event.target.value })} /></label>
       <label><input type="checkbox" checked={item.pointLabel.visible}

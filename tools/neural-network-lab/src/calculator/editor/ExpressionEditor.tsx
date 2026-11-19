@@ -1,3 +1,6 @@
+import {COLLECTION_NAMES} from '../../math/collections-operators.ts';
+import { GEOMETRY_NAMES } from '../../math/geometry.ts';
+import { SCALAR_NAMES } from '../../math/catalog/registry.ts';
 import { useEffect, useRef, useState } from 'react';
 import { MathfieldElement } from 'mathlive';
 import type { DocumentStore } from '../../state/index.ts';
@@ -19,7 +22,7 @@ function nextFocus(field: HTMLElement, backwards: boolean): HTMLElement | null {
   return target ?? null;
 }
 
-export function ExpressionEditor({ store, source, itemId='editor-expression', index=0, pasteMany, addRow }: { store: DocumentStore; source: string; itemId?:string; index?:number; pasteMany?:(sources:readonly string[])=>void; addRow?:()=>void }) {
+export function ExpressionEditor({ store, source, itemId='editor-expression', index=0, pasteMany, pasteData, addRow }: { store: DocumentStore; source: string; itemId?:string; index?:number; pasteMany?:(sources:readonly string[])=>void;pasteData?:(text:string)=>boolean; addRow?:()=>void }) {
   const host = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<MathfieldElement | null>(null);
   const keypad = useRef<HTMLButtonElement>(null);
@@ -41,7 +44,9 @@ export function ExpressionEditor({ store, source, itemId='editor-expression', in
     host.current!.append(field);
     field.inlineShortcuts = {
       ...field.inlineShortcuts,
-      ...Object.fromEntries(ACTIVATION_NAMES.map(name => [name, `\\operatorname{${name}}`])),
+      for:'\\operatorname{for} ',
+      and:'\\land ',or:'\\lor ',
+      ...Object.fromEntries([...ACTIVATION_NAMES,...Object.keys(SCALAR_NAMES),...Object.keys(GEOMETRY_NAMES),...Object.keys(COLLECTION_NAMES),'cases'].map(name => [name, `\\operatorname{${name}}`])),
     };
     field.inlineShortcutTimeout = 0;
     field.value = source;
@@ -147,7 +152,9 @@ export function ExpressionEditor({ store, source, itemId='editor-expression', in
     const onPaste = (event: ClipboardEvent) => {
       event.preventDefault();
       if(!mounted||store.getSnapshot().versions.documentEpoch!==epoch)return;
-      const prepared = prepareDocumentPaste(event.clipboardData?.getData('text/plain') ?? '');
+      const text=event.clipboardData?.getData('text/plain')??'';
+      try{if(pasteData?.(text)){setMessage('');return;}}catch(error){setMessage((error as Error).message);return;}
+      const prepared = prepareDocumentPaste(text);
       if (!prepared.ok) { setMessage(prepared.message); return; }
       if(prepared.sources.length>1){if(!pasteMany){setMessage('Список не підключений. Вставлення скасовано.');return;}try{pasteMany(prepared.sources);setMessage('');}catch(error){setMessage((error as Error).message);}return;}
       field.insert(prepared.sources[0], { format: 'latex', selectionMode: 'after' });

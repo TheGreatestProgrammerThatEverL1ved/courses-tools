@@ -152,6 +152,7 @@ export function createExponentProof(limits: Limits, deadline: number) {
       case 'Delimiter': return a;
       case 'Negate': return fraction(-a.numerator, a.denominator);
       case 'Add': return exact.reduce(add);
+      case 'ProgressionTerm':return add(a,multiply(b,exact[2]));
       case 'Subtract': return add(a, { numerator: -b.numerator, denominator: b.denominator });
       case 'Multiply': return exact.reduce(multiply);
       case 'Divide': return multiply(a, fraction(b.denominator, b.numerator));

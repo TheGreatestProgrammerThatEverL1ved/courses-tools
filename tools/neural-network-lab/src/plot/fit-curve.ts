@@ -1,3 +1,4 @@
+import { displayViewport, worldViewport, axisForward, coordinateSettings } from './coordinates/transform.ts';
 import type { Viewport } from '../state/index.ts';
 import type { EstimatedCurveBounds } from './sampling/bounds.ts';
 import { isViewport } from './sampling/contract.ts';
@@ -23,6 +24,17 @@ export function fitCurveViewport(viewport: Viewport, estimate: EstimatedCurveBou
     ({ status: 'numeric-failure', reason });
   const validViewport = (v: Viewport) => isViewport({ ...v, width: extent.width, height: extent.height });
   if (!validViewport(viewport)) return failure('invalid-viewport');
+
+  const settings=coordinateSettings(viewport);
+  if(viewport.coordinates){
+    if(settings.y.scale==='log' && (!estimate.bounds || estimate.bounds[0]<=0))return failure('invalid-estimate');
+    const mapped={...estimate,bounds:[axisForward(estimate.bounds[0],settings.y.scale),axisForward(estimate.bounds[1],settings.y.scale)] as const,interval:{xMin:displayViewport(viewport).xMin,xMax:displayViewport(viewport).xMax}};
+    const next=fitCurveViewport(displayViewport(viewport),mapped,extent,shape.kind==='singleton'?{kind:'singleton',value:axisForward(shape.value,settings.y.scale)}:shape);
+    if(next.status==='candidate'||next.status==='no-op'){
+      try{return {...next,viewport:next.status==='no-op'?viewport:worldViewport(next.viewport,viewport)};}catch{return failure('unrepresentable');}
+    }
+    return next;
+  }
   const bounds = estimate.bounds;
   if (!Array.isArray(bounds) || bounds.length !== 2 || !bounds.every(Number.isFinite)) return failure('invalid-estimate');
   const [L, U] = bounds;

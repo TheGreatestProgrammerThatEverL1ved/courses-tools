@@ -1,4 +1,4 @@
-import { reveal } from './disclosures.mjs';
+import { reveal, tabToControl } from './disclosures.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -153,6 +153,7 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
     await page.waitForFunction(() => document.activeElement?.tagName !== 'MATH-FIELD');
     assert.equal(await page.getByRole('button', { name: 'Математична клавіатура' }).evaluate(element => element === document.activeElement), true);
     await page.keyboard.press('Tab');
+    await tabToControl(page,page.getByRole('checkbox',{name:'Показувати графік',exact:true}));
     assert.equal(await page.getByRole('checkbox', { name: 'Показувати графік', exact: true }).evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
     await page.keyboard.press('Tab');
     assert.equal(await page.locator('.curve-style-controls summary').evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
@@ -319,7 +320,7 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
     const mountedMedia = await page.evaluate(() => window.__workspaceMedia);
     const mountedObservers = await page.evaluate(() => window.__observers);
     for (let cycle = 0; cycle < 3; cycle++) {
-      assert.deepEqual(await page.evaluate(() => [window.__fixture.subscriptions(), window.__observers, window.__workspaceMedia]), [7, mountedObservers, mountedMedia]);
+      assert.deepEqual(await page.evaluate(() => [window.__fixture.subscriptions(), window.__observers, window.__workspaceMedia]), [8, mountedObservers, mountedMedia]);
       const start = await beginDrag(page, separator(page, 'Функції'));
       await page.mouse.move(start.x + 30, start.y); await settle(page);
       const worker = page.workers()[0];

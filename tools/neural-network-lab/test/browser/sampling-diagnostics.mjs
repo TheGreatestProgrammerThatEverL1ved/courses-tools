@@ -23,12 +23,12 @@ export function samplingDiagnosticsPlugin(onGraph = () => {}) {
     } else if (id.endsWith('/src/workers/evaluate.ts')) {
       out = replace(out, '    const budget = (remaining: number)',
         "    if (meter) samplingTiming.meter(meter);\n    samplingTiming.mark('document-start');\n    const budget = (remaining: number)");
-      out = replace(out, '    if (!snapshot.plot) return { result, ...(network?{network}:{}) };',
-        "    samplingTiming.mark('document-end');\n    if (!snapshot.plot) return { result, ...(network?{network}:{}) };");
+      out = replace(out, '    if (!snapshot.plot) return seal({ result, ...(network?{network}:{}) });',
+        "    samplingTiming.mark('document-end');\n    if (!snapshot.plot) return seal({ result, ...(network?{network}:{}) });");
       out = replace(out, '      if (remaining < 1) {',
         "      if (remaining < 1) {\n        samplingTiming.refusal('before-preparation', meter!);");
-      out = replace(out, '      const prepared = calculator.preparePlot(row, snapshot.rows, budget(remaining));',
-        "      samplingTiming.mark('preparation-start');\n      const prepared = calculator.preparePlot(row, snapshot.rows, budget(remaining));\n      samplingTiming.mark('preparation-end');");
+      out = replace(out, '      const prepared = calculator.preparePlot(resolved.rows.find(r=>r.id===row.id)??row, resolved.rows, budget(remaining));',
+        "      samplingTiming.mark('preparation-start');\n      const prepared = calculator.preparePlot(resolved.rows.find(r=>r.id===row.id)??row, resolved.rows, budget(remaining));\n      samplingTiming.mark('preparation-end');");
       out = replace(out, "        sampled = { ok: true, value: await sampleExplicitCurve(prepared.value,",
         "        samplingTiming.mark('sampling-call-start');\n        sampled = { ok: true, value: await sampleExplicitCurve(prepared.value,");
       out = replace(out, '          snapshot.plot.viewport, snapshot.plot.budget, { cancelled }, meter) };',

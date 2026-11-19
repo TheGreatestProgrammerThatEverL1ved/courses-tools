@@ -159,7 +159,7 @@ test('E2.7a: unknown/cycles/conflicts локальні; незалежні по�
 
 test('E2.7a: unsupported рівняння й конструкції не стають явною кривою', () => {
   for (const source of ['x=2', 'x^2+y^2=1', 'y^2=x', 'y+0=x', '2x=y', 'a=2', 'f(x)=x^2', 'y=x=2',
-    'y=y+x', '(x,2)', '[1,2]', 'y>x', 'y=x{x>0}', '\\tan(x)', '\\sin(x)', '\\begin{cases}x&x>0\\end{cases}',
+    'y=y+x', '(x,2)', '[1,2]', 'y>x', '\\unsupported(x)', '\\begin{matrix}x&x>0\\end{matrix}',
     'eval("x")', '\\href{x}{2}', 'y=', 'x+', 'sigmoid()', 'sigmoid(x,2)']) {
     const result = runtime.prepareExplicitCurve({ id: 'c', source });
     assert.equal(result.ok, false, source);

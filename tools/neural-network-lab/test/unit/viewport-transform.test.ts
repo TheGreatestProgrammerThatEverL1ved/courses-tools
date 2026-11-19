@@ -67,7 +67,7 @@ test('E2.9g.1 N3: pixel/line/page, accumulated delta independent of event/frame 
   const s = wheelScale(-300), ideal = Number(oracle.irrational.scale);
   assert.ok(Math.abs(s - ideal) <= Number.EPSILON * ideal);
   const candidate = transformViewport(base, anchor, anchor, s, extent);
-  for (const key of Object.keys(candidate) as (keyof Viewport)[]) {
+  for (const key of Object.keys(candidate) as (keyof Omit<Viewport,'coordinates'>)[]) {
     const expected = Number(oracle.irrational.bounds[key]);
     assert.ok(Math.abs(candidate[key] - expected) <= 4 * Number.EPSILON * Math.abs(expected), key);
   }

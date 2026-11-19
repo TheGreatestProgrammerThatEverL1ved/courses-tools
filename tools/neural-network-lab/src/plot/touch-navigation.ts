@@ -19,7 +19,7 @@ export function mountTouchNavigation(host: HTMLDivElement, store: DocumentStore,
   function cancel() { if (drag?.token) gestures.cancel(drag.token); }
   function reset() { cancel(); group?.detach(); }
   const interactive = (event: PointerEvent) =>
-    !!(event.target as Element | null)?.closest('button, input, select, textarea, a, [contenteditable], math-field');
+    !!(event.target as Element | null)?.closest('button:not(.plot-point-handle), input, select, textarea, a, [contenteditable], math-field');
   function down(event: PointerEvent) {
     if (disposed || group || event.pointerType !== 'touch' || lock.getSnapshot() || event.defaultPrevented
       || interactive(event)) return;

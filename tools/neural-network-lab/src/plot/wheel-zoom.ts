@@ -99,7 +99,7 @@ export function mountWheelZoom(host: HTMLDivElement, store: DocumentStore, repor
       || event.clientY < rect.top || event.clientY > rect.top + rect.height;
     const excluded = event.composedPath().some(node =>
       typeof (node as Element)?.matches === 'function'
-      && (node as Element).matches('button, input, select, textarea, a, [contenteditable], math-field'));
+      && (node as Element).matches('button:not(.plot-point-handle), input, select, textarea, a, [contenteditable], math-field'));
     const cursor: Cursor = { x: event.clientX, y: event.clientY, motion: mouseMotion };
     const previous = burst ?? tail;
     // A preview moves the axis lines, not the physical cursor. Keep this

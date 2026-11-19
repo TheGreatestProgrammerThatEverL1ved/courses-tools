@@ -1,3 +1,9 @@
+import {copyPresentationSources,presentationSourceLength} from '../plot/presentation/model.ts';
+import {copyTableCell,copyTableColumn,tableRowCounts,TABLE_LIMITS} from '../calculator/tables/row-contract.ts';
+import {isFeatureBinding,featureSource} from '../math/analysis/feature-binding.ts';
+import {copyShuffleOrders,shuffleOrdersLength} from '../math/shuffle-orders.ts';
+import { copySliderBounds, sliderBoundsLength } from '../calculator/sliders/bounds.ts';
+import { copyParameterBounds } from '../plot/coordinates/parameter-bounds.ts';
 import type { CalculatorDiagnostic, CalculatorRow } from '../calculator/dependencies.ts';
 import { DOCUMENT_LIMITS } from '../calculator/limits.ts';
 import type { DocumentLimits } from '../calculator/limits.ts';
@@ -76,7 +82,7 @@ function accuracy(v: unknown): v is BoundsAccuracy {
 }
 function snapshot(v: unknown): v is FitSnapshot {
   if (!record(v) || !keys(v, ['curve', 'rows', 'viewport', 'extent', 'interval', 'accuracy', 'limits'])
-    || !record(v.viewport) || !keys(v.viewport, ['xMin', 'xMax', 'yMin', 'yMax'])
+    || !record(v.viewport) || !keys(v.viewport, ['xMin', 'xMax', 'yMin', 'yMax'],['coordinates'])
     || !record(v.extent) || !keys(v.extent, ['width', 'height']) || !isViewport({ ...v.viewport, ...v.extent })
     || !interval(v.interval) || !Object.is(v.interval.xMin, v.viewport.xMin) || !Object.is(v.interval.xMax, v.viewport.xMax)
     || !accuracy(v.accuracy) || !record(v.limits) || !keys(v.limits, ['preparation', 'sampling'])
@@ -87,16 +93,24 @@ function snapshot(v: unknown): v is FitSnapshot {
   const ids = new Map<string, string>();
   let included = false;
   for (const row of [v.curve, ...v.rows]) {
-    if (!record(row) || !keys(row, ['id', 'source']) || !token(row.id)
-      || typeof row.source !== 'string' || row.source.length > preparation.maxSourceLength) return false;
+    if (!record(row) || !keys(row, ['id', 'source'],['legacySyntax','parameterBounds','sliderBounds','shuffleOrders','connectPoints','featureBinding','tableCell','tableColumn','presentation']) || !token(row.id)
+      ||row.legacySyntax!==undefined&&row.legacySyntax!==true|| typeof row.source !== 'string' || row.source.length > preparation.maxSourceLength) return false;
+    try{if(row.tableCell!==undefined)copyTableCell(row.tableCell);if(row.tableColumn!==undefined)copyTableColumn(row.tableColumn);}catch{return false;}
+    if(row.featureBinding!==undefined&&(!isFeatureBinding(row.featureBinding)||row.source!==featureSource(row.featureBinding)||row.legacySyntax!==undefined||row.parameterBounds!==undefined||row.sliderBounds!==undefined))return false;
+    if(row.parameterBounds!==undefined){try{copyParameterBounds(row.parameterBounds as never);}catch{return false;}}
+    if(row.connectPoints!==undefined&&row.connectPoints!==true)return false;
+    if(row.presentation!==undefined){try{copyPresentationSources(row.presentation);}catch{return false;}}
+    if(row.shuffleOrders!==undefined){try{copyShuffleOrders(row.shuffleOrders);}catch{return false;}}
+    if(row.sliderBounds!==undefined){try{copySliderBounds(row.sliderBounds as never);}catch{return false;}}
     if (ids.has(row.id)) {
       // The selected row may also occur once in the authoritative document.
-      if (included || !record(v.curve) || row.id !== v.curve.id || ids.get(row.id) !== row.source) return false;
+      if (included || !record(v.curve) || row.id !== v.curve.id || JSON.stringify([row.legacySyntax,row.parameterBounds,row.sliderBounds,row.shuffleOrders,row.connectPoints,row.featureBinding,row.tableCell,row.tableColumn,row.presentation])!==JSON.stringify([v.curve.legacySyntax,v.curve.parameterBounds,v.curve.sliderBounds,v.curve.shuffleOrders,v.curve.connectPoints,v.curve.featureBinding,v.curve.tableCell,v.curve.tableColumn,v.curve.presentation]) || ids.get(row.id) !== row.source) return false;
       included = true; continue;
     }
-    ids.set(row.id, row.source); sourceLength += row.source.length;
+    ids.set(row.id, row.source); sourceLength += presentationSourceLength(row.presentation as never)+shuffleOrdersLength(row.shuffleOrders as never)+sliderBoundsLength(row.sliderBounds as never)+row.source.length+(row.parameterBounds?(row.parameterBounds as {min:string;max:string}).min.length+(row.parameterBounds as {min:string;max:string}).max.length:0);
   }
-  if (ids.size > preparation.maxRows) return false;
+  if (ids.size > preparation.maxRows+2*TABLE_LIMITS.maxCells) return false;
+  try{const unique=[...new Map(([v.curve,...v.rows] as unknown as CalculatorRow[]).map(row=>[row.id,row])).values()];if(tableRowCounts(unique).ordinary>preparation.maxRows)return false;}catch{return false;}
   return sourceLength <= preparation.maxTotalSourceLength;
 }
 export function isFitSnapshot(v: unknown): v is FitSnapshot {

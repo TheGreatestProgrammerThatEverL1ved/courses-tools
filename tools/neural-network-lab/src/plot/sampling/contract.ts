@@ -1,9 +1,13 @@
+import { isCoordinates } from '../coordinates/settings.ts';
+import { displayViewport } from '../coordinates/transform.ts';
+import type { CoordinateSettings } from '../coordinates/settings.ts';
 import type { Diagnostic, Result } from '../../math/contract.ts';
 
 export interface PlotViewport {
   readonly xMin: number; readonly xMax: number;
   readonly yMin: number; readonly yMax: number;
   readonly width: number; readonly height: number;
+  readonly coordinates?: CoordinateSettings;
 }
 export const SAMPLING_LIMITS = Object.freeze({
   maxEvaluations: 20_000, maxVertices: 8192, maxDepth: 24, maxTimeMs: 1500,
@@ -16,7 +20,19 @@ export const SAMPLING_POLICY = Object.freeze({ tolerancePx: 0.5, maxSpanPx: 32 }
 export type Point = readonly [number, number];
 export type GapReason = 'domain' | 'offscreen' | 'unresolved' | 'depth' | 'evaluations' | 'vertices' | 'time' | 'intervals' | 'message' | 'cancelled';
 export interface SamplingGap { readonly xMin: number; readonly xMax: number; readonly reason: GapReason }
+export interface SampledMarker {readonly elementIndex?:number;readonly elementPosition?:number;readonly key:string;readonly coordinates:Point;readonly closed:boolean}
 export interface SampledCurve {
+  readonly markers?:readonly SampledMarker[];
+  readonly topology?: 'path' | 'region' | 'points';
+  readonly elementPositions?:readonly number[];
+  readonly elementIndices?:readonly number[];
+  readonly connectionPairs?:readonly (readonly [string,string])[];
+  readonly elementKeys?:readonly string[];
+  readonly branchKeys?:readonly string[];
+  readonly connectionSegments?:readonly (readonly Point[])[];
+  readonly boundary?: 'strict' | 'inclusive';
+  readonly boundarySegments?: readonly (readonly Point[])[];
+  readonly boundaryKinds?: readonly ('strict'|'inclusive')[];
   readonly status: 'sampled' | 'unresolved' | 'budget-exhausted' | 'cancelled';
   readonly segments: readonly (readonly Point[])[];
   readonly gaps: readonly SamplingGap[];
@@ -63,7 +79,11 @@ export interface NumericalCurve {
 export function isViewport(value: unknown): value is PlotViewport {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const v = value as PlotViewport;
-  if (Object.keys(value).sort().join(',') !== 'height,width,xMax,xMin,yMax,yMin') return false;
+  if (Object.keys(value).some(k=>!['height','width','xMax','xMin','yMax','yMin','coordinates'].includes(k))) return false;
+  if (v.coordinates !== undefined) {
+    if (!isCoordinates(v.coordinates)) return false;
+    return isViewport(displayViewport(v));
+  }
   return [v.xMin, v.xMax, v.yMin, v.yMax, v.width, v.height].every(Number.isFinite)
     && v.xMin < v.xMax && v.yMin < v.yMax
     && Number.isFinite(v.xMax - v.xMin) && Number.isFinite(v.yMax - v.yMin)

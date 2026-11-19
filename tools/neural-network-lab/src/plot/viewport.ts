@@ -1,3 +1,4 @@
+import { displayViewport, displayPoint, worldViewport } from './coordinates/transform.ts';
 import type { Viewport } from '../state/index.ts';
 import { isViewport } from './sampling/contract.ts';
 
@@ -7,6 +8,7 @@ export type ZoomDirection = 'in' | 'out';
  * scale/center loss. The error contract is documented in plot/README.md. */
 export function fitPointViewport(viewport: Viewport, point: readonly [number, number],
   extent: Readonly<{ width: number; height: number }>): Viewport {
+  if (viewport.coordinates) return worldViewport(fitPointViewport(displayViewport({...viewport,...extent}),displayPoint(point,viewport),extent),viewport);
   const invalid = () => new RangeError('Не вдалося підлаштувати вид до точки: межі або збереження масштабу неможливі з поточною точністю чисел.');
   if (!isViewport({ ...viewport, ...extent }) || !point.every(Number.isFinite)) throw invalid();
   function axis(min: number, max: number, center: number): readonly [number, number] {
@@ -37,6 +39,7 @@ export function fitPointViewport(viewport: Viewport, point: readonly [number, nu
  * Screen Y grows down, so dragging down increases both Y bounds. */
 export function panViewport(viewport: Viewport, delta: Readonly<{ x: number; y: number }>,
   extent: Readonly<{ width: number; height: number }>): Viewport {
+  if (viewport.coordinates) return worldViewport(panViewport(displayViewport({...viewport,...extent}),delta,extent),viewport);
   const invalid = () => new RangeError('Не вдалося зсунути графік: межі або точність чисел виходять за допустимий діапазон графіка.');
   if (!isViewport({ ...viewport, ...extent }) || !Number.isFinite(delta.x) || !Number.isFinite(delta.y)) throw invalid();
   function axis(min: number, max: number, pixels: number, size: number): readonly [number, number] {
@@ -62,6 +65,7 @@ export function panViewport(viewport: Viewport, delta: Readonly<{ x: number; y: 
  * the caller dispatches the existing atomic set-viewport command. */
 export function zoomViewport(viewport: Viewport, direction: ZoomDirection,
   extent: Readonly<{ width: number; height: number }>): Viewport {
+  if (viewport.coordinates) return worldViewport(zoomViewport(displayViewport({...viewport,...extent}),direction,extent),viewport);
   function axis(min: number, max: number): readonly [number, number] {
     const divisor = direction === 'in' ? 4 : 2;
     const span = max - min;

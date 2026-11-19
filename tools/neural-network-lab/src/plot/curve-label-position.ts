@@ -1,3 +1,4 @@
+import { displayViewport, displayPoint } from './coordinates/transform.ts';
 import type { PlotViewport, Point, SampledCurve } from './sampling/contract.ts';
 import { clipChord } from './clip.ts';
 import { pointLabelScreenPosition } from './point-label-position.ts';
@@ -6,6 +7,7 @@ import { pointLabelScreenPosition } from './point-label-position.ts';
  * Its clipped screen midpoint is a visual annotation, not a function evaluation.
  * Contract: accepted finite numeric segments and an isViewport viewport. */
 export function curveLabelScreenPosition(segments: SampledCurve['segments'], v: PlotViewport): Point | undefined {
+  if (v.coordinates) return curveLabelScreenPosition(segments.map(s=>s.map(p=>displayPoint(p,v))),displayViewport(v));
   for (const segment of segments) for (let i = 1; i < segment.length; i++) {
     const clipped = clipChord(segment[i - 1], segment[i], v);
     if (!clipped) continue;

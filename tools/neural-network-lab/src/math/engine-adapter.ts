@@ -1,3 +1,11 @@
+import {COLOR_NAMES,isColorOperator} from './color-operators.ts';
+import {readColumnKeys} from './column-slots.ts';
+import {generatorBinder} from './generator-operators.ts';
+import {COLLECTION_NAMES,isCollectionOperator} from './collections-operators.ts';
+import { GEOMETRY_NAMES, isGeometryOperator } from './geometry.ts';
+import {parseGeneratorSource} from '../calculator/syntax/generators.ts';
+import { lowerAngleMode } from './angle-mode.ts';
+import { isScalarFunction, SCALAR_NAMES } from './catalog/scalar.ts';
 import { ComputeEngine, isFunction, isSymbol } from '@cortex-js/compute-engine';
 import type { Expression } from '@cortex-js/compute-engine';
 import {
@@ -10,13 +18,13 @@ import { ACTIVATIONS, isActivationName } from './activations.ts';
 
 export const COMPUTE_ENGINE_VERSION = '0.131.3';
 const numericLiteral = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
-const typeSymbols = new Set(['True', 'False', 'Nothing', 'Undefined']);
+const typeSymbols = new Set(['Nothing', 'Undefined']);
 const nonfiniteSymbols = new Set(['NaN', 'PositiveInfinity', 'NegativeInfinity', 'ComplexInfinity']);
 
 /** Read the original raw operator/operand tree. Numeric-leaf metadata retains
  * exact lexical numbers, not machine-rounded `num`, before AST validation.
  */
-function fromEngineRaw(raw: Expression, limits: Limits, deadline: number): unknown {
+function fromEngineRaw(raw: Expression, limits: Limits, deadline: number,colors=true): unknown {
   let nodes = 0;
   function walk(node: Expression, depth: number): unknown {
     checkTime(deadline);
@@ -24,8 +32,19 @@ function fromEngineRaw(raw: Expression, limits: Limits, deadline: number): unkno
     if (depth > limits.maxDepth) fail('depth-budget', 'Перевищено глибину дерева.');
     if (node.operator === 'Error') fail('syntax-error', 'Незавершений або некоректний вираз.');
     if (isFunction(node)) {
+      if(!colors&&(isColorOperator(node.operator)||Object.hasOwn(COLOR_NAMES,node.operator)))fail('unsupported-node','Color function не належить попередньому синтаксичному профілю.');
       if (node.ops.length > limits.maxNodes - nodes) fail('node-budget', 'Перевищено розмір дерева.');
-      return [node.operator, ...node.ops.map(arg => walk(arg, depth + 1))];
+      const op:string=node.operator==='RandomShuffle'?'Shuffle':node.operator==='nnlabPermutation'?'Permutation':node.operator==='Choose'?'Binomial':COLOR_NAMES[node.operator]??SCALAR_NAMES[node.operator]??GEOMETRY_NAMES[node.operator]??COLLECTION_NAMES[node.operator]??node.operator;
+      const children=node.ops.map(arg=>walk(arg,depth+1));
+      if(op==='At'&&children.length>2)return ['At',children[0],['List',...children.slice(1)]];
+      const comparison=(name:unknown)=>['Less','LessEqual','Greater','GreaterEqual','Equal','NotEqual'].includes(String(name));
+      if(comparison(op)&&children.some(c=>Array.isArray(c)&&comparison(c[0]))){
+        const tests:unknown[]=[];
+        const ends=children.map(c=>{if(Array.isArray(c)&&comparison(c[0])){tests.push(c);return [c[1],c.at(-1)];}return [c,c];});
+        for(let i=1;i<ends.length;i++)tests.push([op,ends[i-1][1],ends[i][0]]);
+        return ['And',...tests];
+      }
+      return [op,...children];
     }
     if (isSymbol(node)) return node.symbol;
     // Serialize ONLY a numeric leaf. Serializing an entire tree may rewrite
@@ -76,9 +95,11 @@ export function validateRealAst(raw: unknown, limits: Limits, deadline: number):
       return node;
     }
     if (typeof node === 'string') {
+      if (isColorOperator(node)||Object.hasOwn(COLOR_NAMES,node)||isCollectionOperator(node)||Object.hasOwn(COLLECTION_NAMES,node)||isGeometryOperator(node)||Object.hasOwn(GEOMETRY_NAMES,node)||isScalarFunction(node) || Object.hasOwn(SCALAR_NAMES,node)) fail('function-requires-call','Функцію потрібно викликати.',{symbol:node});
       if (isActivationName(node)) fail('function-requires-call', 'Функцію потрібно викликати з аргументом.', { symbol: node });
       if (nonfiniteSymbols.has(node)) fail('nonfinite-number', 'Число не є скінченним.', { path });
       if (typeSymbols.has(node)) fail('invalid-type', 'Потрібне дійсне число.', { path });
+      if(node==='True'||node==='False')return node;
       const symbol = normalizeSymbol(node);
       if (!symbol) fail('invalid-symbol', 'Непідтримуване ім’я символу.', { path, symbol: node });
       return symbol;
@@ -97,8 +118,11 @@ export function validateRealAst(raw: unknown, limits: Limits, deadline: number):
     if (!Array.isArray(node) || typeof node[0] !== 'string') fail('invalid-type', 'Некоректний тип AST.', { path });
     const original = node[0];
     if (original === 'Error') fail('syntax-error', 'Незавершений або некоректний вираз.', { path });
-    if (['List', 'Tuple', 'Sequence', 'Complex', 'String'].includes(original)
-      || (original === 'Delimiter' && Array.isArray(node[1]) && node[1][0] === 'Sequence')) {
+    if(original==='Delimiter'&&Array.isArray(node[1])&&node[1][0]==='Sequence'){
+      if(node[1].length!==3)fail('invalid-arity','Точка потребує двох координат.',{path});
+      return Object.freeze(['Point',walk(node[1][1],depth+1,[...path,1]),walk(node[1][2],depth+1,[...path,2])]) as RealAst;
+    }
+    if (['Tuple', 'Sequence', 'Complex', 'String'].includes(original)) {
       fail('invalid-type', 'E2.3 приймає лише дійсні scalar-вирази.', { path, operator: original });
     }
     // InvisibleOperator is raw CE's scalar juxtaposition, not a user function.
@@ -108,11 +132,23 @@ export function validateRealAst(raw: unknown, limits: Limits, deadline: number):
       : operator === 'Delimiter' ? [1, 1] : Object.hasOwn(REAL_OPERATORS, operator)
       ? REAL_OPERATORS[operator as RealOperator] : undefined;
     if (!arity) fail('unsupported-node', 'Цей вузол не підтримується E2.3.', { path, operator: original });
+    if(operator==='Which'&&(node.length-1)%2!==0)fail('invalid-arity','Piecewise потребує пари condition/value.',{path});
     if (node.length - 1 < arity[0] || node.length - 1 > arity[1]) {
       fail('invalid-arity', 'Неправильна кількість аргументів.', { path, operator: original });
     }
+    if(operator==='Column')readColumnKeys(node[1] as string,node.length-2);
+    if(operator==='ColumnFormula'){let data:unknown;try{data=JSON.parse(node[1] as string);}catch{fail('invalid-input','Некоректні ключі формули стовпця.');}if(!Array.isArray(data)||!Array.isArray(data[1]))fail('invalid-input','Некоректні ключі формули стовпця.');readColumnKeys(node[1] as string,data[1].length);}
+    if(operator==='For'||operator==='KeyedFor'){
+      const offset=operator==='KeyedFor'?2:1,bindings:RealAst[]=[],names=new Set<string>();
+      if(offset===2&&(typeof node[1]!=='string'||!node[1]||node[1].length>4096))fail('invalid-type','Некоректне походження генератора.');
+      for(let i=offset+1;i<node.length;i++){const binding=node[i];if(!Array.isArray(binding)||binding[0]!=='Bind'||binding.length!==3)fail('invalid-type','for потребує локальні Bind nodes.');const name=generatorBinder(binding[1]);if(names.has(name))fail('invalid-symbol','Повторено локальну змінну for.');names.add(name);bindings.push(['Bind',name,walk(binding[2],depth+1,[...path,i,2])]);}
+      return Object.freeze([operator,...(offset===2?[node[1] as string]:[]),walk(node[offset],depth+1,[...path,offset]),...bindings]) as RealAst;
+    }
+    if(operator==='Unbounded'&&(node[1]!==1&&node[1]!==-1))fail('invalid-type','Некоректний нескінченний endpoint.');
+    if((operator==='Interval'||operator==='KeyedInterval')&&![node.at(-2),node.at(-1)].every(v=>v==='True'||v==='False'))fail('invalid-type','Інтервал потребує flags відкритих/закритих меж.');
     const operands: RealAst[] = [];
-    for (let i = 1; i < node.length; i++) operands.push(walk(node[i], depth + 1, [...path, i]));
+    if((operator==='ColumnFormula'||operator==='Column'||operator==='KeyedList'||operator==='KeyedShuffle'||operator==='KeyedRange'||operator==='KeyedInterval')){if(typeof node[1]!=='string'||!node[1]||node[1].length>(operator==='Column'||operator==='ColumnFormula'?1_000_000:operator==='KeyedShuffle'?200_000:4096))fail('invalid-type','Некоректне походження списку.');operands.push(node[1]);}
+    for (let i = (operator==='ColumnFormula'||operator==='Column'||operator==='KeyedList'||operator==='KeyedShuffle'||operator==='KeyedRange'||operator==='KeyedInterval')?2:1; i < node.length; i++) operands.push(walk(node[i], depth + 1, [...path, i]));
     return Object.freeze([operator, ...operands]) as RealAst;
   }
   return walk(raw, 0, []);
@@ -120,18 +156,22 @@ export function validateRealAst(raw: unknown, limits: Limits, deadline: number):
 
 export function symbolsIn(ast: RealAst): readonly string[] {
   const symbols = new Set<string>();
-  function walk(node: RealAst): void {
-    if (typeof node === 'string' && !Object.hasOwn(REAL_CONSTANTS, node) && !['i', 'ImaginaryUnit'].includes(node)) symbols.add(node);
-    else if (Array.isArray(node)) for (let i = 1; i < node.length; i++) walk(node[i]);
+  function walk(node:RealAst,locals:ReadonlySet<string>):void{
+    if(typeof node==='string'){if(!locals.has(node)&&!Object.hasOwn(REAL_CONSTANTS,node)&&!['i','ImaginaryUnit','True','False'].includes(node))symbols.add(node);return;}
+    if(!Array.isArray(node))return;
+    if(node[0]==='For'||node[0]==='KeyedFor'){
+      const offset=node[0]==='KeyedFor'?2:1,scope=new Set(locals);
+      for(const binding of node.slice(offset+1) as readonly (readonly RealAst[])[]){walk(binding[2],scope);scope.add(binding[1] as string);}walk(node[offset],scope);return;
+    }
+    for(let i=['Column','ColumnFormula','KeyedList','KeyedShuffle','KeyedRange','KeyedInterval'].includes(node[0])?2:1;i<node.length;i++)walk(node[i],locals);
   }
-  walk(ast);
-  return Object.freeze([...symbols].sort());
+  walk(ast,new Set());return Object.freeze([...symbols].sort());
 }
 
 /** The only production import/instance of CE. No MathLive engine, definitions,
  * ambient bindings, simplify(), compile(), eval() or user-provided callbacks.
  */
-export function createEngineAdapter() {
+export function createEngineAdapter(angle:'radians'|'degrees'='radians') {
   const engine = new ComputeEngine({ precision: 'machine', tolerance: 0 });
   engine.iterationLimit = 1024;
   engine.recursionLimit = 128;
@@ -141,22 +181,20 @@ export function createEngineAdapter() {
    * The host supplies data-only scalar identities; other allowed heads retain
    * call syntax, so the document classifier can diagnose unknown applications.
    */
-  function parseRow(source: string, scalarSymbols: ReadonlySet<string>, budget: Partial<Limits> = {}) {
+  function parseRow(source: string, scalarSymbols: ReadonlySet<string>, budget: Partial<Limits> = {},legacy=false) {
     return guarded(() => {
       const limits = resolveLimits(budget);
       const deadline = performance.now() + limits.maxTimeMs;
-      const latex = prepareRealSource(source, limits, deadline);
-      const raw = engine.withTimeLimit({ ms: limits.maxTimeMs, label: 'nnlab:row-parse' }, () =>
-        engine.parse(latex, { form: 'raw', preserveLatex: true,
-          resolveSymbol: name => {
-            if (isActivationName(name)) return { type: 'function' };
-            const symbol = normalizeSymbol(name);
-            return symbol ? { type: scalarSymbols.has(symbol) ? 'real' : 'function' } : undefined;
-          },
-        }));
-      checkTime(deadline);
-      if (!raw) fail('syntax-error', 'Порожній вираз.');
-      const rawAst = fromEngineRaw(raw, limits, deadline);
+      const latex = prepareRealSource(source, limits, deadline,legacy);
+      const rawAst = lowerAngleMode(parseGeneratorSource(latex,(part,locals)=>{
+        part=prepareRealSource(part,limits,deadline,legacy);
+        const raw=engine.withTimeLimit({ms:Math.max(1,deadline-performance.now()),label:'nnlab:row-parse'},()=>engine.parse(part,{form:'raw',preserveLatex:true,resolveSymbol:name=>{
+          if(/^nnlabScoped\d+$/.test(name))return {type:'real'};
+          if(name==='nnlabPermutation'||isActivationName(name)||!legacy&&(Object.hasOwn(SCALAR_NAMES,name)||Object.hasOwn(GEOMETRY_NAMES,name)||Object.hasOwn(COLOR_NAMES,name)||Object.hasOwn(COLLECTION_NAMES,name)))return {type:'function'};
+          const symbol=normalizeSymbol(name);return symbol?{type:scalarSymbols.has(symbol)||locals.has(symbol)?'real':'function'}:undefined;
+        }}));
+        checkTime(deadline);if(!raw)fail('syntax-error','Порожній вираз.');return fromEngineRaw(raw,limits,deadline,!legacy);
+      },limits,deadline,legacy),angle);
       checkTime(deadline);
       return { source, rawAst };
     });
@@ -167,13 +205,12 @@ export function createEngineAdapter() {
       const limits = resolveLimits(budget);
       const deadline = performance.now() + limits.maxTimeMs;
       const latex = prepareRealSource(source, limits, deadline);
-      const raw = engine.withTimeLimit({ ms: limits.maxTimeMs, label: 'nnlab:parse' }, () =>
-        engine.parse(latex, { form: 'raw', preserveLatex: true,
-          resolveSymbol: name => isActivationName(name) ? { type: 'function' } : undefined,
-        }));
-      checkTime(deadline);
-      if (!raw) fail('syntax-error', 'Порожній вираз.');
-      const rawAst = validateRealAst(fromEngineRaw(raw, limits, deadline), limits, deadline);
+      const tree=parseGeneratorSource(latex,(part,locals)=>{
+        part=prepareRealSource(part,limits,deadline);
+        const raw=engine.withTimeLimit({ms:Math.max(1,deadline-performance.now()),label:'nnlab:parse'},()=>engine.parse(part,{form:'raw',preserveLatex:true,resolveSymbol:name=>/^nnlabScoped\d+$/.test(name)||locals.has(name)?{type:'real'}:name==='nnlabPermutation'||isActivationName(name)||Object.hasOwn(SCALAR_NAMES,name)||Object.hasOwn(GEOMETRY_NAMES,name)||Object.hasOwn(COLOR_NAMES,name)||Object.hasOwn(COLLECTION_NAMES,name)?{type:'function'}:undefined}));
+        checkTime(deadline);if(!raw)fail('syntax-error','Порожній вираз.');return fromEngineRaw(raw,limits,deadline);
+      },limits,deadline);
+      const rawAst=validateRealAst(lowerAngleMode(tree,angle),limits,deadline);
       const symbols = symbolsIn(rawAst);
       checkTime(deadline);
       return Object.freeze({ source, rawAst, symbols });
@@ -182,6 +219,7 @@ export function createEngineAdapter() {
 
   function operation(operator: RealOperator, values: readonly number[], timeMs: number): number {
     // Defensive boundary: even JS callers cannot submit arbitrary functions/types to CE.
+    if(isGeometryOperator(operator)||isCollectionOperator(operator))fail('invalid-type','Геометрія обчислюється типізованим runtime.');
     if (!Object.hasOwn(REAL_OPERATORS, operator)) fail('unsupported-node', 'Невідомий оператор.');
     const [min, max] = REAL_OPERATORS[operator];
     if (values.length < min || values.length > max) fail('invalid-arity', 'Неправильна кількість аргументів.');

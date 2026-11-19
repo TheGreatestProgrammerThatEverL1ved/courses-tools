@@ -1,3 +1,4 @@
+import { coordinateSettings, displayViewport, axisForward, axisInverse } from '../coordinates/transform.ts';
 import { createCalculatorRuntime } from '../../calculator/dependencies.ts';
 import type { PreparedExplicitCurve } from '../../calculator/dependencies.ts';
 import type { Diagnostic, Result } from '../../math/contract.ts';
@@ -22,7 +23,7 @@ const yieldTask = () => new Promise<void>(resolve => setTimeout(resolve, 0));
  * Their extrema occur at endpoints or at the intersection of the two lines.
  * Secant bounds also cover continuous corners without requiring a derivative
  * at the corner itself. Unknown bounds cannot certify an edge. */
-function slopeErrorBound(e0: number, e1: number, h: number, slope: SamplingRange, chordSlope: number) {
+export function slopeErrorBound(e0: number, e1: number, h: number, slope: SamplingRange, chordSlope: number) {
   const lo = slope[0] - chordSlope, hi = slope[1] - chordSlope;
   if (!Number.isFinite(lo) || !Number.isFinite(hi)) return Infinity;
   const endpoints = Math.max(Math.abs(e0), Math.abs(e1));
@@ -40,6 +41,37 @@ function slopeErrorBound(e0: number, e1: number, h: number, slope: SamplingRange
 export async function sampleNumericalCurve(curve: NumericalCurve, viewport: PlotViewport, meter: SamplingMeter,
   control: SamplingControl = {}): Promise<SampledCurve> {
   if (!isViewport(viewport)) throw new RangeError('Некоректний viewport.');
+  const coordinates=coordinateSettings(viewport);
+  if (coordinates.x.scale==='log'||coordinates.y.scale==='log') {
+    const displayed=displayViewport(viewport), ln10=Math.LN10;
+    const xBack=(x:number)=>x===displayed.xMin?viewport.xMin:x===displayed.xMax?viewport.xMax:axisInverse(x,coordinates.x.scale);
+    const rawValues=new Map<number,number>();
+    const product=(a:SamplingRange,b:SamplingRange):SamplingRange=>{
+      const values=[a[0]*b[0],a[0]*b[1],a[1]*b[0],a[1]*b[1]];
+      return values.every(Number.isFinite)?[Math.min(...values),Math.max(...values)]:[-Infinity,Infinity];
+    };
+    const sampled=await sampleNumericalCurve({
+      evaluate(x,remaining) {
+        const result=curve.evaluate(xBack(x),remaining);if(!result.ok)return result;
+        const value=axisForward(result.value,coordinates.y.scale);
+        if(Number.isFinite(value))rawValues.set(x,result.value);
+        return Number.isFinite(value)?{ok:true,value}:{ok:false,diagnostic:{code:'domain-error',message:'Логарифмічна вісь не відображає недодатні значення.',reason:'log-coordinate'}};
+      },
+      enclose(a,b) {
+        const lo=xBack(a),hi=xBack(b),e=curve.enclose(lo,hi);
+        if(coordinates.y.scale==='log'&&e.range[1]<=0)return {...e,domain:'invalid'};
+        if(coordinates.y.scale==='log'&&e.range[0]<=0)return {...e,domain:'uncertain',range:[-Infinity,Infinity],slope:[-Infinity,Infinity]};
+        const range:SamplingRange=[axisForward(e.range[0],coordinates.y.scale),axisForward(e.range[1],coordinates.y.scale)];
+        let slope=e.slope;
+        if(coordinates.x.scale==='log')slope=product(slope,[ln10*lo,ln10*hi]);
+        if(coordinates.y.scale==='log')slope=product(slope,[1/(ln10*e.range[1]),1/(ln10*e.range[0])]);
+        return {...e,range,slope};
+      },
+    },displayed,meter,control);
+    return {...sampled,segments:sampled.segments.map(s=>s.map(([x])=>[xBack(x),rawValues.get(x)!] as const)),
+      gaps:sampled.gaps.map(g=>({...g,xMin:xBack(g.xMin),xMax:xBack(g.xMax)}))};
+  }
+
   const { limits } = meter, start = performance.now();
   const before = { evaluations: meter.evaluations, vertices: meter.vertices };
   let yields = 0, depth = 0, unresolved = false, depthLimited = false, stopped: GapReason | undefined;

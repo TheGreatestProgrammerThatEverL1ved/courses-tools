@@ -1,3 +1,5 @@
+import {resolveFeatureRows} from './feature-evaluate.ts';
+import {createSamplingMeter} from '../plot/sampling/explicit.ts';
 import { createCalculatorRuntime } from '../calculator/dependencies.ts';
 import { estimateExplicitCurveBounds } from '../plot/sampling/bounds.ts';
 import { curveSingletonEvidence } from '../plot/sampling/singleton.ts';
@@ -8,8 +10,11 @@ export interface FitEvaluation { readonly result: FitOutcome; readonly singleton
 
 /** Worker-owned API. Runtime is shared by preparation and c's point probes;
  * no prepared expression/cache survives its authoritative request. */
-export function createFitEvaluator(runtime = createCalculatorRuntime()) {
+export function createFitEvaluator(injected?: ReturnType<typeof createCalculatorRuntime>) {
+  const radians=injected??createCalculatorRuntime();let degrees:ReturnType<typeof createCalculatorRuntime>|undefined;
   return async (snapshot: FitSnapshot, cancelled: () => boolean): Promise<FitEvaluation | undefined> => {
+    const runtime=injected??(snapshot.viewport.coordinates?.angle==='degrees'?(degrees??=createCalculatorRuntime('degrees')):radians);
+    runtime.setViewportDimensions(snapshot.extent);
     const startTime = performance.now();
     const remaining = () => Math.floor(snapshot.limits.sampling.maxTimeMs - (performance.now() - startTime));
     // Yield before synchronous preparation so an already queued cancel can run.
@@ -18,7 +23,10 @@ export function createFitEvaluator(runtime = createCalculatorRuntime()) {
     const left = remaining();
     if (left < 1) return { result: { status: 'preparation-failed', diagnostic: { code: 'time-budget', message: 'Вичерпано час fit до підготовки.' } } };
     const limits = snapshot.limits.preparation;
-    const prepared = runtime.prepareExplicitCurve(snapshot.curve, snapshot.rows, { ...limits,
+    const meter=createSamplingMeter(snapshot.limits.sampling);meter.start=startTime;
+    const resolved=snapshot.rows.some(row=>row.featureBinding)?await resolveFeatureRows(runtime,snapshot.rows,meter,cancelled,{...limits,maxTimeMs:Math.min(limits.maxTimeMs,left),maxDocumentTimeMs:Math.min(limits.maxDocumentTimeMs,left)}):{rows:snapshot.rows};
+    if(!resolved||cancelled())return undefined;
+    const prepared = runtime.prepareExplicitCurve(resolved.rows.find(r=>r.id===snapshot.curve.id)??snapshot.curve, resolved.rows, { ...limits,
       maxTimeMs: Math.min(limits.maxTimeMs, left), maxDocumentTimeMs: Math.min(limits.maxDocumentTimeMs, left) });
     if (!prepared.ok) return { result: { status: 'preparation-failed', diagnostic: prepared.diagnostic } };
     const estimate = await estimateExplicitCurveBounds(prepared.value, snapshot.interval, snapshot.accuracy,

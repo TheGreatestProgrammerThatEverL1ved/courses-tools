@@ -1,3 +1,6 @@
+import {isCollectionOperator} from '../../math/collections-operators.ts';
+import { scalarEnclosure } from './scalar-enclosure.ts';
+import {isScalarFunction} from '../../math/catalog/registry.ts';
 import { REAL_CONSTANTS } from '../../math/contract.ts';
 import type { Limits, RealAst } from '../../math/contract.ts';
 import { createExponentProof } from '../../math/exact-exponent.ts';
@@ -45,13 +48,17 @@ function powerSlope(a: Range, n: number, power: (x: number) => number): Range {
  * Every authored child participates, including WithArguments and cancelled
  * factors. Unsupported bounds stay uncertain and cannot certify a bridge.
  */
-export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') => void, limits: Limits): DomainAnalysis {
+export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') => void, limits: Limits, bindings:Readonly<Record<string,SamplingRange>>={},parameterSymbol='x'): DomainAnalysis {
   let runtime: ReturnType<typeof createRealRuntime> | undefined;
+  let usesCollections=false;const pending=[ast];while(pending.length){const node=pending.pop()!;if(Array.isArray(node)){if(isCollectionOperator(node[0])){usesCollections=true;break;}pending.push(...(node as readonly RealAst[]).slice(1));}}
+  const typedConstants=new Map<RealAst,NodeEnclosure>();
   const numericExponents = new Map<RealAst, Enclosure | undefined>();
   // A constant exponent must use the same operation order/rounding and raw
   // domain gates as point evaluation. Cache E2.3's result, never the exact p/q
   // or a second arithmetic implementation. WithArguments is evaluated too.
   const numericExponent = (node: RealAst): Enclosure | undefined => {
+    if(typeof node==='number')return {range:[node,node],slope:[0,0],domain:'valid'};
+    if(!Array.isArray(node)&&node&&typeof node==='object'){const n=Number((node as {num:string}).num);if(Number.isFinite(n))return {range:[n,n],slope:[0,0],domain:'valid'};}
     if (numericExponents.has(node)) return numericExponents.get(node);
     let enclosed: Enclosure | undefined;
     if (symbolsIn(node).length === 0) {
@@ -89,19 +96,116 @@ export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') =
     // Caller can meter every actual AST pass, including partition's parts.
     check('enclosure');
     let zeroBoundary = false;
+    let restrictedY:NodeEnclosure|undefined;
+    function truth(node:RealAst):boolean|undefined {
+      check();if(node==='True')return true;if(node==='False')return false;
+      if(!Array.isArray(node))return;
+      const [op,...args]=node;
+      if(op==='Not'){const t=truth(args[0]);return t===undefined?undefined:!t;}
+      if(op==='And'||op==='Or'){
+        let uncertain=false;
+        for(const arg of args){const t=truth(arg);if(op==='And'&&t===false)return false;if(op==='Or'&&t===true)return true;if(t===undefined)uncertain=true;}
+        return uncertain?undefined:op==='And';
+      }
+      const children=args.map(walk);if(children.some(c=>c.domain!=='valid'))return;
+      let uncertain=false;
+      for(let i=1;i<children.length;i++){
+        const a=children[i-1].range,b=children[i].range;
+        // Only the unchanged parameter carries endpoint openness. Arithmetic
+        // enclosures are widened and cannot inherit this exact boundary fact.
+        const left=children[i-1],right=children[i],openLess=(a[1]===b[0])&&
+          (left.parameter&&!xMaxClosed||right.parameter&&!xMinClosed),
+          openGreater=(a[0]===b[1])&&(left.parameter&&!xMinClosed||right.parameter&&!xMaxClosed);
+        const t=op==='Less'?a[1]<b[0]||openLess?true:a[0]>=b[1]?false:undefined
+          :op==='LessEqual'?a[1]<=b[0]?true:a[0]>b[1]||openGreater?false:undefined
+          :op==='Greater'?a[0]>b[1]||openGreater?true:a[1]<=b[0]?false:undefined
+          :op==='GreaterEqual'?a[0]>=b[1]?true:a[1]<b[0]||openLess?false:undefined
+          :op==='Equal'?a[0]===a[1]&&b[0]===b[1]&&a[0]===b[0]?true:a[1]<b[0]||b[1]<a[0]||openLess||openGreater?false:undefined
+          :op==='NotEqual'?a[1]<b[0]||b[1]<a[0]||openLess||openGreater?true:a[0]===a[1]&&a[0]===b[0]&&b[0]===b[1]?false:undefined:undefined;
+        if(t===false)return false;if(t===undefined)uncertain=true;
+      }
+      return uncertain?undefined:true;
+    }
+    const combine=(children:readonly NodeEnclosure[]):Enclosure['domain']=>children.some(c=>c.domain==='invalid')?'invalid':children.some(c=>c.domain==='uncertain')?'uncertain':'valid';
+    const uncertain=():NodeEnclosure=>({domain:'uncertain',range:unknown,slope:unknown});
+    function typedDomain(node:RealAst):NodeEnclosure {
+      check();
+      const p=pointBounds(node);if(p)return {...p[0],domain:combine(p)};
+      if(Array.isArray(node)&&(node[0]==='List'||node[0]==='KeyedList'))return {domain:combine((node as readonly RealAst[]).slice(node[0]==='KeyedList'?2:1).map(typedDomain)),range:[0,0],slope:[0,0]};
+      if(Array.isArray(node)&&node[0]==='Polygon')return {domain:combine((node as readonly RealAst[]).slice(1).map(typedDomain)),range:[0,0],slope:[0,0]};
+      if(Array.isArray(node)&&isCollectionOperator(node[0])&&symbolsIn(node).length===0){
+        const old=typedConstants.get(node);if(old)return old;runtime??=createRealRuntime();const value=runtime.evaluateValue({source:'',rawAst:node,symbols:[]},{},limits);
+        const result:NodeEnclosure={domain:value.ok?'valid':value.diagnostic.code==='domain-error'?'invalid':'uncertain',range:[0,0],slope:[0,0]};typedConstants.set(node,result);return result;
+      }
+      return walk(node);
+    }
+    function pointBounds(node:RealAst):readonly [NodeEnclosure,NodeEnclosure]|undefined {
+      check();if(!Array.isArray(node))return;
+      if(node[0]==='Point')return [walk(node[1]),walk(node[2])];
+      if(node[0]==='Delimiter')return pointBounds(node[1]);
+      if(node[0]==='Which'){
+        for(let i=1;i<node.length;i+=2){const t=truth(node[i]);if(t===true)return pointBounds(node[i+1]);if(t===undefined)return;}
+        return;
+      }
+      if(node[0]==='WithArguments'){
+        const p=pointBounds(node.at(-1)!);if(!p)return;
+        const domain=combine((node as readonly RealAst[]).slice(1,-1).map(typedDomain).concat([...p]));return p.map(c=>({...c,domain})) as unknown as readonly [NodeEnclosure,NodeEnclosure];
+      }
+      if(node[0]==='Midpoint'){
+        const a=pointBounds(node[1]),b=pointBounds(node[2]);if(!a||!b)return;
+        const mean=(a:number,b:number)=>Math.sign(a)===Math.sign(b)?a+(b-a)/2:a/2+b/2,domain=combine([...a,...b]);
+        return [0,1].map(i=>({domain,range:widen(mean(a[i].range[0],b[i].range[0]),mean(a[i].range[1],b[i].range[1])),slope:widen(mean(a[i].slope[0],b[i].slope[0]),mean(a[i].slope[1],b[i].slope[1]))})) as unknown as readonly [NodeEnclosure,NodeEnclosure];
+      }
+    }
     function walk(node: RealAst): NodeEnclosure {
       check();
       if (typeof node === 'number') return { range: [node, node], slope: [0, 0], domain: 'valid' };
-      if (typeof node === 'string') return node === 'x' ? { range: [xMin, xMax], slope: [1, 1], domain: 'valid', parameter: true }
+      if(node==='y'&&restrictedY)return restrictedY;
+      if(typeof node==='string'&&Object.hasOwn(bindings,node))return {range:bindings[node],slope:[0,0],domain:'valid'};
+      if (typeof node === 'string') return node === parameterSymbol ? { range: [xMin, xMax], slope: [1, 1], domain: 'valid', parameter: true }
         : Object.hasOwn(REAL_CONSTANTS, node) ? { range: [REAL_CONSTANTS[node], REAL_CONSTANTS[node]], slope: [0, 0], domain: 'valid' }
         : { range: unknown, slope: unknown, domain: 'uncertain' };
       if (!Array.isArray(node)) { const n = Number((node as { num: string }).num); return { range: [n, n], slope: [0, 0], domain: 'valid' }; }
       const [op, ...args] = node;
+      if(isScalarFunction(op)){const constant=numericExponent(node);if(constant)return constant;}
+      if(usesCollections){const constant=numericExponent(node);if(constant&&constant.domain!=='uncertain')return constant;}
+      if(op==='Coordinate'){const pair=pointBounds(args[0]),axis=numericExponent(args[1]);return pair&&axis&&axis.range[0]===axis.range[1]&&(axis.range[0]===0||axis.range[0]===1)?pair[axis.range[0]]:uncertain();}
+      if(op==='ProgressionTerm')return walk(['Add',args[0],['Multiply',args[1],args[2]]]);
+      if(op==='Restrict'){
+        const value=walk(args[0]),old=restrictedY;restrictedY=value;
+        try{const t=truth(args[1]);return {...value,domain:t===false?'invalid':t===true?value.domain:'uncertain'};}finally{restrictedY=old;}
+      }
+      if(op==='Which'){
+        for(let i=0;i<args.length;i+=2){const t=truth(args[i]);if(t===true)return walk(args[i+1]);if(t===undefined)return {domain:'uncertain',range:unknown,slope:unknown};}
+        return {domain:'invalid',range:unknown,slope:unknown};
+      }
+      if(op==='At'){
+        const constant=numericExponent(node);if(constant)return constant;
+        const selected=numericExponent(args[1]),list=args[0];
+        if(selected?.domain==='valid'&&selected.range[0]===selected.range[1]&&Number.isSafeInteger(selected.range[0])&&Array.isArray(list)&&(list[0]==='List'||list[0]==='KeyedList')){
+          const i=selected.range[0]+(list[0]==='KeyedList'?1:0),first=list[0]==='KeyedList'?2:1;if(i<first||i>=list.length)return {domain:'invalid',range:unknown,slope:unknown};
+          const value=walk(list[i]),others=(list as readonly RealAst[]).slice(list[0]==='KeyedList'?2:1).map(typedDomain);return {...value,domain:combine([value,...others])};
+        }
+        return uncertain();
+      }
+      if(op==='Distance'){
+        const a=pointBounds(args[0]),b=pointBounds(args[1]);if(!a||!b)return uncertain();
+        let domain=combine([...a,...b]);
+        const differences=a.map((c,i)=>({range:add(c.range,negate(b[i].range)),slope:add(c.slope,negate(b[i].slope))}));
+        const minAbs=(r:Range)=>containsZero(r)?0:Math.min(Math.abs(r[0]),Math.abs(r[1])),maxAbs=(r:Range)=>Math.max(Math.abs(r[0]),Math.abs(r[1]));
+        const lo=Math.hypot(...differences.map(c=>minAbs(c.range))),hi=Math.hypot(...differences.map(c=>maxAbs(c.range))),slopeMax=Math.hypot(...differences.map(c=>maxAbs(c.slope)));
+        if(!Number.isFinite(hi))domain=domain==='invalid'?'invalid':'uncertain';
+        const range=widen(lo,hi);return {domain,range:[Math.max(0,range[0]),range[1]],slope:widen(-slopeMax,slopeMax)};
+      }
+      if(op==='WithArguments'){
+        const last=walk(args.at(-1)!),others=args.slice(0,-1).map(typedDomain);return {...last,domain:combine([...others,last])};
+      }
       const children: NodeEnclosure[] = args.map((arg, i) => op === 'Power' && i === 1 ? numericExponent(arg) ?? walk(arg) : walk(arg));
       let domain: Enclosure['domain'] = children.some(c => c.domain === 'invalid') ? 'invalid'
         : children.some(c => c.domain === 'uncertain') ? 'uncertain' : 'valid';
       const ranges = children.map(c => c.range), [a, b] = ranges;
       const slopes = children.map(c => c.slope), [da, db] = slopes;
+      if(domain==='valid'&&(op==='Multiply'&&children.some(c=>c.range[0]===0&&c.range[1]===0&&c.slope[0]===0&&c.slope[1]===0)||['Add','Subtract','Negate'].includes(op)&&ranges.every(r=>r[0]===0&&r[1]===0)&&slopes.every(s=>s[0]===0&&s[1]===0)))return {domain:'valid',range:[0,0],slope:[0,0]};
       let range: Range = unknown, slope: Range = unknown;
       if (op === 'Delimiter' || op === 'identity') { range = a; slope = da; }
       else if (op === 'WithArguments') { range = ranges.at(-1)!; slope = slopes.at(-1)!; }
@@ -163,7 +267,13 @@ export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') =
         if (b[0] < -limits.maxAbsExponent || b[1] > limits.maxAbsExponent) uncertain();
         else if (a[0] === 0 && a[1] === 0) {
           if (b[1] <= 0) domain = 'invalid';
-          else if (b[0] > 0) { range = [0, 0]; slope = [0, 0]; }
+          else if (b[0] > 0) {
+            range = [0, 0];
+            // A zero point value does not make the base a constant: x^1
+            // still has slope 1 at x=0, while sqrt(x) has no finite slope.
+            slope = da[0]===0&&da[1]===0 ? [0,0]
+              : b[0]===b[1]&&db[0]===0&&db[1]===0 ? b[0]===1 ? da : b[0]>1 ? [0,0] : unknown : unknown;
+          }
           else uncertain();
         } else if (a[0] >= 0 && b[0] === b[1] && db[0] === 0 && db[1] === 0) {
           const n = b[0];
@@ -183,7 +293,7 @@ export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') =
           else if (a[1] >= 0 && (b[0] !== b[1] || b[0] !== exact.value || b[0] <= 0)) uncertain();
           else fixedPower(exact.value, x => (x < 0 && exact.oddNumerator ? -1 : 1) * Math.pow(Math.abs(x), exact.value));
         } else uncertain();
-      } else domain = domain === 'invalid' ? domain : 'uncertain';
+      } else {try{const scalar=scalarEnclosure(op,children);if(scalar){range=scalar.range;slope=scalar.slope;domain=scalar.domain;}else domain=domain==='invalid'?domain:'uncertain';}catch{domain=domain==='invalid'?domain:'uncertain';}}
       if (domain === 'valid' && !range.every(Number.isFinite)) domain = 'uncertain';
       if (op === 'Divide' && children[1].parameter) zeroBoundary = true;
       const parameter = (op === 'Delimiter' || op === 'identity') ? children[0].parameter

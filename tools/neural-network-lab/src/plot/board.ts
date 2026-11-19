@@ -40,15 +40,17 @@ export function mountPlotBoard(host: HTMLDivElement) {
   const board = JXG.JSXGraph.initBoard(host, options);
   const primary=createNumericRenderer<JXG.GeometryElement>(board,()=>{});
   const empty=Object.freeze([]);
-  const slots=new Map<string,ReturnType<typeof createNumericRenderer<JXG.GeometryElement>>>();let disposed=false;
+  const slots=new Map<string,ReturnType<typeof createNumericRenderer<JXG.GeometryElement>>>();let disposed=false, nativeAxesVisible=true;
   return {...primary,
     renderScene(plots:readonly PlotItemDisplay[],viewport?:PlotViewport){
-      if(disposed)return;if(!plots.length)primary.render(empty,viewport);
+      if(disposed)return;
+      if(nativeAxesVisible!==!viewport?.coordinates){nativeAxesVisible=!viewport?.coordinates;for (const axis of Object.values(board.defaultAxes ?? {})) (axis as unknown as JXG.GeometryElement).setAttribute({visible:nativeAxesVisible});}
+      if(!plots.length)primary.render(empty,viewport);
       const ids=new Set(plots.map(p=>p.id));for(const [id,slot] of slots)if(!ids.has(id)){slot.dispose();slots.delete(id);}
       for(const plot of plots){let slot=slots.get(plot.id);if(!slot){slot=createNumericRenderer<JXG.GeometryElement>(board,()=>{},plot.id);slots.set(plot.id,slot);}
         const preview=plot.phase==='waiting'?plot.preview:undefined;
         const geometry=plot.point??plot.curve?.segments??(preview?.kind==='curve'?preview.segments:preview?.kind==='point'&&viewport&&pointInViewport(preview.point,viewport)?preview.point:[]);
-        slot.render(geometry,viewport,plot.style,plot.pointStyle,plot.visible);
+        slot.render(geometry,viewport,plot.style,plot.pointStyle,plot.visible,plot.curve??(preview?.kind==='curve'?preview:undefined),plot.curveVisible!==undefined?plot:undefined);
       }
     },
     dispose(){if(disposed)return;disposed=true;for(const slot of slots.values())slot.dispose();slots.clear();primary.dispose();JXG.JSXGraph.freeBoard(board);},

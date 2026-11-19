@@ -315,3 +315,73 @@ summary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 1
 
 /* Completing a background raster must not resize/cancel an active camera gesture. */
 .network-preparation { height: 1.5em; flex: none; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.plane-grid { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.plane-grid-lines { stroke: var(--color-text-muted); stroke-opacity: .18; fill: none; }
+.plane-axes { stroke: var(--color-text-muted); stroke-width: 1; }
+.plane-axes text { fill: var(--color-text-muted); stroke: none; font: 11px system-ui; }
+.coordinate-form { display: grid; gap: .75rem; }
+.coordinate-form fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; min-width: 0; }
+.coordinate-form label { display: grid; gap: .2rem; font-size: .85rem; }
+.coordinate-form input,.coordinate-form select { min-width: 0; width: 100%; }
+.coordinate-form input[type=checkbox] { width: auto; }
+
+.scalar-help > summary { padding-inline: .5rem; font-size: 13px; }
+.scalar-help code { display: inline-block; margin-inline-end: .5rem; margin-block: .2rem; }
+
+.scalar-slider .slider-bound-summary { margin: 0; color: var(--color-text-muted); font-size: 12px; line-height: 1.4; }
+
+.plot-point-handles { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.plot-point-handle { position: absolute; width: 28px; height: 28px; padding: 0; transform: translate(-50%,-50%); background: transparent; border: 0; border-radius: 50%; pointer-events: auto; cursor: grab; }
+.plot-point-handle:hover, .plot-point-handle:focus-visible { background: transparent; outline: 2px dashed var(--color-focus); outline-offset: 1px; }
+.plot-point-handle:active { cursor: grabbing; }
+.plot-point-handles[data-updating="true"] { opacity: .6; }
+
+.list-values { margin-inline-start: 30px; font-size: 13px; }
+.list-values table { width: 100%; border-collapse: collapse; }
+.list-values th, .list-values td { padding: 3px; text-align: start; border-bottom: 1px solid var(--color-divider); overflow-wrap: anywhere; }
+.list-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 5px; }
+
+.shuffle-control { display: flex; flex-wrap: wrap; gap: .35rem; margin-block: .35rem; }
+.shuffle-control output { flex-basis: 100%; font-size: .85rem; overflow-wrap: anywhere; }
+
+.curve-explorer { position:relative; z-index:4; border:1px solid var(--color-border); border-radius:4px; background:var(--color-surface); font-size:13px; }
+.curve-explorer > summary { cursor:pointer; padding:6px 9px; }
+.curve-explorer-body { position:absolute; top:8px; right:8px; z-index:4; width:280px; max-width:calc(100% - 32px); overflow:auto; padding:8px; display:flex; flex-direction:column; gap:6px; border:1px solid var(--color-border); border-radius:4px; background:var(--color-surface); font-size:13px; }
+.curve-explorer-body p { margin:0; }
+.curve-explorer-body label { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.curve-explorer-body input[type=number],.curve-explorer-body select { min-width:0; max-width:100%; flex:1; padding:4px; color:var(--color-control-text); background:var(--color-control); border:1px solid var(--color-control-border); }
+.feature-actions { display:flex; flex-wrap:wrap; gap:4px; }
+.curve-feature-list { padding-left:20px; margin:0; }
+.curve-feature-list li { padding:5px 0; }
+.curve-feature-list output { display:block; }
+.curve-feature-list button { font-size:12px; margin:3px 3px 0 0; }
+.feature-semantics { font-size:12px; color:var(--color-text-muted); }
+.curve-feature-overlay { position:absolute; top:0; left:0; pointer-events:none; overflow:hidden; z-index:2; }
+.curve-feature-overlay circle { fill:var(--color-surface); stroke:var(--color-focus); stroke-width:2; }
+.data-table-editor { min-width: 0; padding: .4rem; }
+.table-help { font-size: .8rem; margin: .2rem 0 .5rem; }
+.table-scroll { max-width: 100%; max-height: 34rem; overflow: auto; border: 1px solid var(--color-border); border-radius: .35rem; }
+.data-table-editor table { border-collapse: collapse; width: max-content; min-width: 100%; font-size: .8rem; }
+.data-table-editor caption { text-align: start; padding: .35rem; font-weight: 600; }
+.data-table-editor th, .data-table-editor td { border: 1px solid var(--color-border); padding: .25rem; vertical-align: top; }
+.data-table-editor thead th { min-width: 5.5rem; max-width: 6rem; width: 6rem; }
+.data-table-editor thead th:first-child { min-width: 2rem; max-width: 2.5rem; width: 2.5rem; }
+.data-table-editor input:not([type=checkbox]):not([type=color]) { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; }
+.data-table-editor output { display: block; min-height: 1.5rem; padding: .2rem; text-align: end; font-variant-numeric: tabular-nums; }
+.table-formula-toggle, .table-series-controls label { display: flex; align-items: center; gap: .2rem; font-weight: 400; }
+.table-column-actions, .table-row-actions, .table-actions, .table-series-controls { display: flex; flex-wrap: wrap; gap: .2rem; margin-top: .25rem; }
+.table-row-actions button, .table-column-actions button { padding: .1rem .35rem; min-width: 1.6rem; min-height: 1.6rem; }
+.table-series-controls input[type=color] { width: 2rem; height: 1.6rem; padding: .1rem; }
+.table-cell-error { display: block; max-width: 12rem; overflow-wrap: anywhere; color: var(--color-error-text); font-size: .7rem; }
+.table-row-menu summary { cursor: pointer; list-style: none; padding: .1rem; font-size: 1rem; line-height: 1; }
+.table-row-menu summary::-webkit-details-marker { display: none; }
+
+.presentation-controls { margin-top: .35rem; text-align: start; font-weight: 400; }
+.presentation-controls summary { cursor: pointer; font-size: .85rem; }
+.presentation-controls fieldset { min-width: 0; margin: .35rem 0; padding: .5rem; border: 1px solid var(--color-control-border); border-radius: .25rem; }
+.presentation-field { margin: .4rem 0; font-size: .85rem; }
+.presentation-field label { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; }
+.presentation-field label:has(input[type=text]) { display: grid; }
+.presentation-field input[type=text] { width: 100%; min-width: 0; box-sizing: border-box; color: var(--color-control-text); background: var(--color-control); border: 1px solid var(--color-control-border); padding: .3rem; border-radius: .2rem; }
+.presentation-field .row-error { display: block; overflow-wrap: anywhere; }

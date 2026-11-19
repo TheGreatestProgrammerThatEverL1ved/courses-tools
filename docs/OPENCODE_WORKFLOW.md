@@ -6,21 +6,37 @@
 
 ## Запуск
 
+На поточному desktop запускай з кореня репозиторію:
+
+```sh
+opencode --standalone
+opencode run --standalone --agent nn-route --model opencode/deepseek-v4.1-flash-free "Одна погоджена задача"
+```
+
+Перша команда відкриває TUI; друга виконує один запит без TUI. Після
+запланованого reboot окремо перевір фактичний керований сервер командою
+`opencode api get /api/info`. Звичайний запуск без `--standalone` використовуй
+після підтвердження серверної v2.3.2 або новішої сумісної версії.
+`opencode --version` показує версію CLI; `opencode reload` перечитує конфіг,
+але не оновлює серверний binary і не перемикає модель наявної сесії.
+
 - Відкрий корінь репозиторію як Location в OpenCode **v2.3.2 або новішому
   сумісному**. Для Sol у `/connect` вибери OpenAI → **Sign in with ChatGPT**,
   не API key. v2.3.1 додав discovery GPT‑6.2 через ChatGPT; v2.3.2 виправив
   кешування системного prompt на цьому маршруті.
-- У новій сесії введи `/nn-execute <одна погоджена задача>` або з кореня
-  виконай `opencode run --agent nn-route --model opencode/deepseek-v4.1-flash-free "…"`.
-  `/nn-execute-medium <та сама задача>` явно перемикає на Sol `#medium`
-  і витрачає allowance ChatGPT, якщо Flash недоступний.
+- У новій сесії TUI введи `/nn-execute <одна погоджена задача>`.
+  Якщо Flash недоступний, використовуй `/nn-execute-medium <та сама задача>`
+  або той самий `run --standalone --agent nn-route` з явним
+  `--model 'openai/gpt-6.2-sol#medium'`. Батько делегує обмежений
+  research/read-only review профілю `nn-review-medium`; маршрут витрачає
+  allowance ChatGPT. Якщо OpenAI також недоступний, повідом конкретний блокер.
 - `/review-flash <обмежений diff або питання>` запускає `nn-review-flash`;
   `/design-hard <питання про конкретний контракт>` запускає `nn-review-high`.
   Обидві команди запускають фонову дочірню сесію, не змінюючи модель батька.
   Не приймай сам `sessionID` за результат: дочекайся сповіщення `<subagent>`.
-- Після зміни конфігурації виконай `opencode reload`. Reload не перемикає
-  модель наявної сесії. Перевір модель та variant нової сесії, а не лише
-  ім'я агента. Для діагностики в Location: `opencode models`,
+- Після зміни конфігурації перечитай її через `/reload` у поточному TUI
+  або `opencode reload` для керованого сервера. Перевір модель та variant
+  нової сесії, а не лише ім'я агента. Для діагностики в Location: `opencode models`,
   `opencode debug agents`, `opencode debug config`, `opencode mcp list`.
   Переглянь локальні `.opencode` та глобальні перевизначення; не копіюй
   машинний конфіг і не публікуй сирі діагностичні виводи.
@@ -28,27 +44,27 @@
 | Профіль | Модель | Призначення |
 | --- | --- | --- |
 | `nn-route`, `nn-work-flash`, `nn-review-flash` | `opencode/deepseek-v4.1-flash-free` (default) | Виконавець, обмежені правки, пошук/попереднє review відповідно |
+| `nn-review-medium` | `openai/gpt-6.2-sol#medium` | Обмежений пошук/read-only review, коли Flash недоступний |
 | `nn-work-medium` | `openai/gpt-6.2-sol#medium` | Локалізований збій launcher/harness або інтеграції |
 | `nn-work-high`, `nn-review-high` | `openai/gpt-6.2-sol#high` | Високоризикова реалізація та незалежний розгляд |
 | `nn-local-lookup` | `strata/qwen3.8-flash-next-iq3_xxs` | Лише desktop, короткий read-only lookup; поки вимкнений |
 
-`nn-review-flash` виконує пошук, не виконавець. Якщо власний SearXNG
-недоступний, можна скористатися дозволеним користувачем Exa на цій машині
-або напряму відкрити відомий офіційний URL через `webfetch`. Передавай
-зовнішньому пошуку тільки публічне питання. Коли SearXNG повернеться,
-використай його чинний машинний bridge: підтвердь реальне ім'я search tool
-і перевір, що саме `nn-review-flash` отримує офіційний URL. Якщо потрібен
-дозвіл, додай лише для цього інструмента без послаблення чинних обмежень.
+Пошук виконує `nn-review-flash`, а без Flash — `nn-review-medium`,
+не батько чи worker. Порядок: доступний, налаштований і дозволений SearXNG
+→ налаштований і дозволений Exa → `webfetch` відомого офіційного URL.
+Передавай зовнішньому пошуку лише публічне питання. Якщо джерело недоступне,
+не вигадуй URL. Коли SearXNG повернеться, збережи Exa як резерв і перевір
+фактичний search tool у reviewer. Endpoint, credentials і bridge залишаються
+машинними. Не розширюй дозволи reviewer для інших MCP-інструментів.
 
 ## Перевірка на desktop · 2026-11-19
 
 - CLI штатно оновлено з v2.3.0 до v2.3.2 у тому самому npm prefix.
   Керований сервер залишено на v2.3.0, щоб не переривати живі сесії.
   `opencode reload` завершився з `0`; smoke-сесії виконані через
-  `opencode run --standalone` на v2.3.2. Перед рутинним використанням
-  керованого сервера перевір його версію (`opencode api get /api/info`);
-  доки він старий, використовуй `--standalone` або онови сервер після
-  завершення активних сесій.
+  `opencode run --standalone` на v2.3.2. Під час refinement керований
+  сервер досі повідомив v2.3.0; його не перезапускали. Перевірка після
+  reboot ще не виконана.
 - Новий setup: `ses_e0a90eee1ffep3LowgRJdI0WmV`, built-in `build`,
   `openai/gpt-6.2-sol#high`; OpenAI має збережений OAuth, API key не
   додано. Setup навмисно лишився на `#high`, окремі батьківські smoke-сесії
@@ -57,12 +73,11 @@
 - Опублікована schema з її зовнішнім `$ref` пройдена спільним конфігом і
   новими приватними фрагментами. У повному приватному конфігу схема
   відхиляє давнє значення deprecated `small_model`; чинний loader його
-  приймає, поле не змінювали. У Location завантажились усі шість спільних
-  профілів; перевірено порядок effective permissions, наявність чотирьох
-  команд і їхні agent/model references. Колізій для `/review-flash` та
-  `/design-hard` не знайдено; окремого Sol-запуску через slash-команду не
-  робили. `opencode models`, `opencode debug agents`, `opencode debug config`,
-  `opencode mcp list` та `git diff --check` завершилися з `0`.
+  приймає, поле не змінювали. Перевірено порядок effective permissions,
+  наявність чотирьох команд і їхні agent/model references. Колізій для
+  `/review-flash` та `/design-hard` не знайдено. `opencode models`,
+  `opencode debug agents`, `opencode debug config`, `opencode mcp list`
+  та `git diff --check` завершилися з `0`.
 - Від базового `6af0d1180a20711ba7534ed2e2a3744e2b5525a9` нативний V2
   `subagent` викликав профілі без model override. У таблиці — metadata
   дочірніх сесій, які завершилися зі сповіщенням батькові; час `child`
@@ -74,6 +89,17 @@
 | `ses_e0a8b37b4ffe3gNTEuaZGcPupf` | `nn-work-medium` / Sol `#medium` | `package.json:14` — той самий build script | `0`; 5.25 / 11.06 с |
 | `ses_e0a8b0766ffejfdo9TaZpTbFt6` | `nn-work-high` / Sol `#high` | `package.json:14` — той самий build script | `0`; 4.41 / 11.76 с |
 | `ses_e0a8a150cffe4bVyoscvC0xqUT` | `nn-review-flash` / Flash `default` | Exa повернув [OpenCode Tools](https://opencode.ai/docs/tools/); той самий офіційний URL успішно прочитано `webfetch` | `0`; 6.23 / 12.46 с |
+
+Refinement від `6795faaa50f4be5a237d8be60a06ad3ba10ca7e3`:
+schema, standalone loader (7 профілів), references і effective permissions
+пройшли. Новий reviewer успадковує дозволи читання, пошуку й `webfetch`
+без додаткових `allow`. У двох нових сценаріях використано v2.3.2 та
+ChatGPT allowance; попередні smokes не повторювали.
+
+| Сценарій | Батько | Дочірня сесія | Фактичний результат |
+| --- | --- | --- | --- |
+| Імітація недоступності Flash, без зміни provider | `ses_e0a612952ffeG1Wn8RtJD0yjfz` · `nn-route` / Sol `#medium` | `ses_e0a61128affe6QhM9F73Q3GpgE` · `nn-review-medium` / Sol `#medium` | Сповіщення про завершення; один `exa_web_search_exa` → один успішний `webfetch` знайденої [офіційної сторінки Commands](https://opencode.ai/docs/commands/). Flash не викликався. Exit `0`; child 9.72 с, CLI 22.14 с. |
+| `/design-hard` через `session.command` на окремому локальному v2.3.2 | `ses_e0a5e8e64ffesoNhdQFhDBMeWY` · `nn-route` / Sol `#medium` до й після | `ses_e0a5e8c65ffeJ6lTXUaO65Nnsc` · `nn-review-high` / Sol `#high` | Дочірня сесія завершилась зі сповіщенням; один успішний `read` підтвердив `subagent: true` та child model override в `opencode.jsonc:132–137`. Dispatch і обидва `wait` — exit `0`; child 14.20 с, перевірка після dispatch 19.38 с. |
 
 - **Permissions.** Worker не може викликати дітей або виконати звичайні
   `git commit`/`git push`; це розподіл ролей, не sandbox для shell. Review
@@ -105,9 +131,10 @@
 На **ноутбуці** нічого не запускали. Потрібно перевірити CLI та runtime
 version, ефективні project/global overrides і дозволи, schema/loader,
 reload та реєстрацію команд, Flash parent і завершений Flash child,
-послідовні smokes Sol `#medium` і `#high` через ChatGPT, і один
-реальний SearXNG-пошук саме з `nn-review-flash` або офіційний `webfetch`
-fallback. Strata і `nn-local-lookup` на ноутбук не встановлювати.
+smokes Sol `#medium` і `#high` через ChatGPT (включно з fallback і
+`/design-hard`), і реальний SearXNG-пошук з reviewer або дозволений
+Exa/офіційний `webfetch` fallback. Strata і `nn-local-lookup` на ноутбук
+не встановлювати.
 Ці перевірки не є продуктовими/browser/performance gates.
 
 ## Що підкрутити

@@ -11,6 +11,7 @@
       "permissions": [
         { "action": "subagent", "resource": "*", "effect": "deny" },
         { "action": "subagent", "resource": "nn-review-flash", "effect": "allow" },
+        { "action": "subagent", "resource": "nn-review-medium", "effect": "allow" },
         { "action": "subagent", "resource": "nn-work-flash", "effect": "allow" },
         { "action": "subagent", "resource": "nn-work-medium", "effect": "allow" },
         { "action": "subagent", "resource": "nn-work-high", "effect": "allow" },
@@ -32,6 +33,25 @@
         { "action": "experimental_image_generate", "resource": "*", "effect": "deny" },
         { "action": "execute", "resource": "*", "effect": "deny" },
         { "action": "browser", "resource": "*", "effect": "deny" }
+      ]
+    },
+    "nn-review-medium": {
+      "description": "Bounded research or read-only review when Flash is unavailable. Uses ChatGPT allowance.",
+      "mode": "subagent",
+      "model": "openai/gpt-6.2-sol#medium",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "external_directory", "resource": "*", "effect": "deny" },
+        { "action": "experimental_image_generate", "resource": "*", "effect": "deny" },
+        { "action": "execute", "resource": "*", "effect": "deny" },
+        { "action": "browser", "resource": "*", "effect": "deny" },
+        { "action": "question", "resource": "*", "effect": "deny" },
+        { "action": "skill", "resource": "*", "effect": "deny" },
+        { "action": "websearch", "resource": "*", "effect": "deny" },
+        { "action": "opencode_list_mcp_resources", "resource": "*", "effect": "deny" },
+        { "action": "opencode_read_mcp_resource", "resource": "*", "effect": "deny" }
       ]
     },
     "nn-work-flash": {

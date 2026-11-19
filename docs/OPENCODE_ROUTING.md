@@ -22,13 +22,15 @@ After an explicit review, update this state sentence from that review's evidence
    system instructions/tool definitions is small. Start with roughly <=4k tokens
    or two short excerpts and a <=250-word answer; these are routing heuristics,
    not product limits or hardware claims. If that cannot be established, or local
-   latency exceeds a comparable Flash task, use nn-review-flash. Laptop always
-   uses nn-review-flash. Never queue a second local task, retry into a busy slot,
-   or send the entire goal/history to Qwen. Only one session may own local work.
-5. Use nn-review-flash for bounded code mapping, official-doc research, or a
-   low-risk preliminary review. Use nn-work-flash for a specified routine UI/docs
-   edit whose expected behavior and existing test are clear. If already in Flash,
-   do tiny work directly. Flash review is not the final mathematical/lifecycle gate.
+   latency exceeds a comparable Flash task, use the cloud reviewer in steps 5
+   and 10. Laptop uses only cloud reviewers. Never queue a second local task,
+   retry into a busy slot, or send the entire goal/history to Qwen. Only one
+   session may own local work.
+5. When Flash is available, delegate bounded code mapping, official-doc research,
+   or low-risk preliminary review to nn-review-flash. Use nn-work-flash for a
+   specified routine UI/docs edit whose expected behavior and existing test
+   are clear. If already in Flash, do tiny work directly. Flash review is not
+   the final mathematical/lifecycle gate.
 6. Use nn-work-medium for an understood, bounded launcher/harness or integration
    repair outside the invariants below. Use nn-work-high immediately for math or
    numeric/geometry oracles; implicit/inequality/polar/log semantics; Worker
@@ -60,15 +62,23 @@ After an explicit review, update this state sentence from that review's evidence
    acceptance; touchscreen work remains deferred under the current user policy.
    Preserve wheel 2^(D/600), burst anchor/180 ms, stale/epoch fences and
    accepted/Fit/history/export isolation unless the approved goal changes them.
-10. If Strata is busy/offline, skip it for Flash. If SearXNG is unavailable to
-    nn-review-flash, use official URLs through webfetch, or report the precise
-    missing source; do not rebuild Docker/bridge for a coding task. If Flash is
-    unavailable, switch explicitly to nn-route with Sol medium for routine work,
-    or nn-work-high/nn-review-high for high-risk work: this uses ChatGPT allowance.
+10. If Strata is busy/offline, skip it and use the appropriate cloud reviewer.
+    If Flash is unavailable, explicitly select nn-route with
+    `openai/gpt-6.2-sol#medium` and delegate bounded research/read-only review to
+    nn-review-medium; this fallback uses ChatGPT allowance. Keep the high-risk
+    gates on nn-work-high/nn-review-high.
+    Search from the reviewer, not the parent or a worker: use configured,
+    available and permitted SearXNG first, then configured and permitted Exa
+    as backup, then webfetch with a known official URL. Use only public search
+    terms. Keep search configuration machine-local and retain Exa when SearXNG
+    returns. Do not rebuild a bridge for a coding task or invent a URL/source
+    when search is unavailable; report the precise missing source instead.
     If a Sol variant cannot resolve, inspect the current catalog and use only a
     verified supported profile; never silently remove #variant. If OpenAI is
-    unavailable, finish only low-risk work with Flash and return a blocker for
-    high-risk acceptance. No silent paid API/provider/model substitution.
+    also unavailable while Flash is down, report the blocked research/review
+    and the required provider or evidence. If only OpenAI is unavailable, finish
+    only low-risk work with Flash and report the high-risk acceptance blocker.
+    No silent paid API/provider/model substitution.
 11. Parent runs the required checks, reviews the actual diff, integrates findings,
     updates canonical docs, and commits/pushes only within the approved goal.
     Use normal push to plan/neural-network-lab and verify remote SHA. Preserve

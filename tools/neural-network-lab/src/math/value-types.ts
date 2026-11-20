@@ -3,7 +3,7 @@ import {isCollectionOperator} from './collections-operators.ts';
 import { isConditionOperator } from './condition-operators.ts';
 import { fail } from './contract.ts';
 import type {RealAst} from './contract.ts';
-type ValueType='scalar'|'point'|'color'|'polygon'|'boolean'|'list-scalar'|'list-point'|'list-color'|'empty-list'|'endpoint';
+type ValueType='scalar'|'point'|'color'|'polygon'|'boolean'|'list-scalar'|'list-point'|'list-color'|'empty-list'|'endpoint'|'measurement'|'regression'|'complex';
 /** Type checks on an expanded inert tree. Lazy branches with a proven false
  * constant condition stay inactive; every branch still passed raw validation.
  * Unknown conditions retain every reachable value type, never a guessed cast. */
@@ -24,14 +24,21 @@ export function analyzeValueTypes(ast:RealAst,condition:(node:RealAst)=>boolean|
   check();const old=cache.get(node);if(old)return old;
   const value=new Set<ValueType>();
   if(typeof node==='string'&&boundTypes.has(node)){const value=boundTypes.get(node)!;cache.set(node,value);return value;}
-  if(Array.isArray(node)&&(node[0]==='For'||node[0]==='KeyedFor')){
+   if(Array.isArray(node)&&node[0]==='ScopedWith'){
+    boundTypes.set(node[1] as string,types(node[3]));return types(node[2]);
+   }
+   if(Array.isArray(node)&&(node[0]==='For'||node[0]==='KeyedFor')){
    const offset=node[0]==='KeyedFor'?2:1;
    for(const bind of node.slice(offset+1) as readonly (readonly RealAst[])[]){const inputs=types(bind[2]),elements=new Set<ValueType>();for(const t of inputs)elements.add(t==='list-point'?'point':t==='list-color'?'color':'scalar');boundTypes.set(bind[1] as string,elements);}
    for(const t of types(node[offset]))value.add(t==='point'||t==='list-point'?'list-point':t==='color'||t==='list-color'?'list-color':t==='empty-list'?'empty-list':'list-scalar');cache.set(node,value);return value;
   }
   if(Array.isArray(node)){
    const args=(node as readonly RealAst[]).slice(node[0]==='ColumnFormula'||node[0]==='Column'||node[0]==='KeyedList'||node[0]==='KeyedShuffle'||node[0]==='KeyedRange'||node[0]==='KeyedInterval'?2:1),op=node[0],lifted=args.some(arg=>listTypes(arg).length>0);
-   if(op==='ConditionValue'){const pending:RealAst[]=[args[0]];let list=false;while(pending.length){check();const n=pending.pop()!;if(Array.isArray(n)&&(isConditionOperator(n[0])||n[0]==='Delimiter'))pending.push(...(n as readonly RealAst[]).slice(1));else if([...types(n)].some(isList))list=true;}value.add(list?'list-scalar':'scalar');}
+    if(op==='AnalysisFault'){/* No values from this branch. */}
+    else if(op==='Integral'||op==='MeasurementLiteral')value.add('measurement');
+    else if(op==='FitModel')value.add('regression');
+    else if(op==='Conjugate'||(['Add','Subtract','Multiply','Divide','Negate','Power','Sqrt','Root','Exp','Ln','Log'].includes(op)&&args.some(a=>types(a).has('complex'))))value.add('complex');
+    else if(op==='ConditionValue'){const pending:RealAst[]=[args[0]];let list=false;while(pending.length){check();const n=pending.pop()!;if(Array.isArray(n)&&(isConditionOperator(n[0])||n[0]==='Delimiter'))pending.push(...(n as readonly RealAst[]).slice(1));else if([...types(n)].some(isList))list=true;}value.add(list?'list-scalar':'scalar');}
    else if(isColorOperator(op))value.add(lifted?'list-color':'color');
    else if(op==='TableScope')for(const t of types(args[0]))value.add(t);
    else if(op==='Column'||op==='ColumnFormula')value.add('list-scalar');
@@ -53,12 +60,15 @@ export function analyzeValueTypes(ast:RealAst,condition:(node:RealAst)=>boolean|
    else if(op==='WithArguments'||op==='Delimiter'||op==='Restrict')for(const t of types(op==='WithArguments'?node.at(-1)!:node[1]))value.add(t);
    else if(op==='Which')for(const body of reachable(node))for(const t of types(body))value.add(t);
    else value.add(lifted?'list-scalar':'scalar');
-  }else value.add(node==='True'||node==='False'?'boolean':'scalar');
+   }else value.add(node==='True'||node==='False'?'boolean':node==='ImaginaryUnit'||node==='i'?'complex':'scalar');
   cache.set(node,value);return value;
  }
  function walk(node:RealAst):void{
   check();if(!Array.isArray(node))return;
-  const args=(node as readonly RealAst[]).slice(node[0]==='ColumnFormula'||node[0]==='Column'||node[0]==='KeyedList'||node[0]==='KeyedShuffle'||node[0]==='KeyedRange'||node[0]==='KeyedInterval'?2:1),op=node[0];
+   const args=(node as readonly RealAst[]).slice(node[0]==='ColumnFormula'||node[0]==='Column'||node[0]==='KeyedList'||node[0]==='KeyedShuffle'||node[0]==='KeyedRange'||node[0]==='KeyedInterval'?2:1),op=node[0];
+   if(op==='AnalysisFault')return;
+   if(op==='ScopedWith'){types(node);walk(args[2]);walk(args[1]);return;}
+   if(['Differentiate','Integral','SumOver','ProductOver','Recursive','FitModel','FitParameter'].includes(op))return;
   if(op==='TableScope'){walk(args[0]);return;}
   if(op==='AbsentCell'||op==='ConditionValue')return;
   if(op==='ColumnFormula'){walk(args[0]);if([...types(args[0])].some(t=>!['scalar','list-scalar','empty-list'].includes(t)))fail('invalid-type','Формула стовпця дає числа або числовий список.');return;}
@@ -76,7 +86,11 @@ export function analyzeValueTypes(ast:RealAst,condition:(node:RealAst)=>boolean|
    return;
   }
   for(const arg of args)walk(arg);
-  const assertTypes=(node:RealAst,allowed:readonly ValueType[])=>{if([...types(node)].some(t=>!allowed.includes(t)))fail('invalid-type','Аргумент має неправильний тип.',{operator:op});};
+   const assertTypes=(node:RealAst,allowed:readonly ValueType[])=>{if([...types(node)].some(t=>!allowed.includes(t)))fail('invalid-type','Аргумент має неправильний тип.',{operator:op});};
+   if(op==='MeasurementValue'||op==='MeasurementError'){assertTypes(args[0],['measurement']);return;}
+   if(['Conjugate','Re','Im','Argument','Abs','Add','Subtract','Multiply','Divide','Negate','Power','Sqrt','Root','Exp','Ln','Log'].includes(op)&&args.some(a=>types(a).has('complex'))){
+    args.forEach(a=>assertTypes(a,['scalar','complex']));return;
+   }
   if(op==='List'||op==='KeyedList'){
    args.forEach(arg=>assertTypes(arg,['scalar','point','color']));const kinds=new Set(args.flatMap(arg=>[...types(arg)]));if(kinds.size>1)fail('invalid-type','Не можна змішувати числа й точки.');return;
   }

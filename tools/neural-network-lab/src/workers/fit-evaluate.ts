@@ -5,6 +5,7 @@ import { estimateExplicitCurveBounds } from '../plot/sampling/bounds.ts';
 import { curveSingletonEvidence } from '../plot/sampling/singleton.ts';
 import { encodeFitEstimate } from './fit-protocol.ts';
 import type { FitOutcome, FitSingleton, FitSnapshot } from './fit-protocol.ts';
+import {readAnalysis} from '../math/analysis/memo.ts';
 
 export interface FitEvaluation { readonly result: FitOutcome; readonly singleton?: FitSingleton }
 
@@ -14,6 +15,10 @@ export function createFitEvaluator(injected?: ReturnType<typeof createCalculator
   const radians=injected??createCalculatorRuntime();let degrees:ReturnType<typeof createCalculatorRuntime>|undefined;
   return async (snapshot: FitSnapshot, cancelled: () => boolean): Promise<FitEvaluation | undefined> => {
     const runtime=injected??(snapshot.viewport.coordinates?.angle==='degrees'?(degrees??=createCalculatorRuntime('degrees')):radians);
+    if(!injected)runtime.setMode({...(snapshot.complexMode?{complexMode:true as const}:{}),
+      ...(snapshot.analysis||snapshot.analysisFailure?{analysis:readAnalysis(snapshot.analysis??[],snapshot.analysisFailure&&{
+        code:'invalid-input',message:snapshot.analysisFailure.message,reason:snapshot.analysisFailure.reason??snapshot.analysisFailure.code,
+      })}:{})});
     runtime.setViewportDimensions(snapshot.extent);
     const startTime = performance.now();
     const remaining = () => Math.floor(snapshot.limits.sampling.maxTimeMs - (performance.now() - startTime));

@@ -3,7 +3,7 @@ import {definitionEqual} from '../calculator/syntax/conditions.ts';
 import {inspectCurve,resolveFeatureRows} from './feature-evaluate.ts';
 import type {ResolvedFeatureRows,InspectionOutcome} from '../math/analysis/inspection.ts';
 import {sampleGeneratedCurve} from '../plot/sampling/generated.ts';
-import {displayViewport,worldPoint} from '../plot/coordinates/transform.ts';
+import {displayPoint,displayViewport,worldPoint} from '../plot/coordinates/transform.ts';
 import {sampleCurveFamily} from '../plot/sampling/curve-family.ts';
 import { isWireData } from './protocol.ts';
 import { samplePointSet } from '../plot/sampling/point-set.ts';
@@ -21,6 +21,7 @@ import { REAL_LIMITS } from '../math/contract.ts';
 import { createSamplingMeter, sampleExplicitCurve } from '../plot/sampling/explicit.ts';
 import { PLOT_LIMITS } from '../plot/sampling/contract.ts';
 import type { ComputeSnapshot, PlotGeometry } from './protocol.ts';
+import {readAnalysis} from '../math/analysis/memo.ts';
 
 /** Worker-owned runtime. No preparation cache outlives its authoritative request. */
 export function createSnapshotEvaluator() {
@@ -29,6 +30,12 @@ export function createSnapshotEvaluator() {
   return async (snapshot: ComputeSnapshot, cancelled: () => boolean):Promise<{result:CalculatorResult<CalculatorDocument>;geometry?:PlotGeometry;network?:import('../network/compute.ts').NetworkFrame;inspection?:InspectionOutcome}|undefined> => {
     const environment=snapshot.plot?.viewport??snapshot.environment??snapshot.inspection?.viewport;
     const calculator=environment?.coordinates?.angle==='degrees'?(degrees??=createCalculatorRuntime('degrees')):radians;
+    calculator.setMode({
+      ...(snapshot.complexMode?{complexMode:true as const}:{}),
+      ...(snapshot.analysis||snapshot.analysisFailure?{analysis:readAnalysis(snapshot.analysis??[],snapshot.analysisFailure&&{
+        code:'invalid-input',message:snapshot.analysisFailure.message,reason:snapshot.analysisFailure.reason??snapshot.analysisFailure.code,
+      })}:{}),
+    });
     calculator.setViewportDimensions(environment?{width:environment.width,height:environment.height}:undefined);
     const probes=snapshot.realizeShuffle&&environment?[.5,.25,.75].map(u=>{const d=displayViewport(environment),point=worldPoint([d.xMin*(1-u)+d.xMax*u,d.yMin*(1-u)+d.yMax*u],environment);return {x:point[0],y:point[1]};}):undefined;
     const meter = snapshot.plot||snapshot.inspection||snapshot.rows.some(r=>r.featureBinding)?createSamplingMeter(snapshot.plot?.budget??snapshot.inspection?.budget):undefined;
@@ -38,7 +45,7 @@ export function createSnapshotEvaluator() {
     const network=snapshot.network?computeNetwork(snapshot.network):undefined;
     const bindings=new Map(snapshot.network?.bindings.map(b=>[b.rowId,b.binding]));
     const baseRows=snapshot.rows.filter(r=>!bindings.has(r.id)),hasFeatures=baseRows.some(r=>r.featureBinding);
-    const featureKey=hasFeatures?JSON.stringify([baseRows,snapshot.network,environment?.width,environment?.height,environment?.coordinates?.angle??'radians',snapshot.budget]):'';
+    const featureKey=hasFeatures?JSON.stringify([baseRows,snapshot.network,environment?.width,environment?.height,environment?.coordinates?.angle??'radians',snapshot.budget,snapshot.complexMode,snapshot.analysis]):'';
     const resolved=hasFeatures?(featureCache?.key===featureKey?featureCache.value:await resolveFeatureRows(calculator,baseRows,meter!,cancelled,budget(meter!.limits.maxTimeMs-(performance.now()-meter!.start)),snapshot.network,snapshot.rows.filter(row=>bindings.has(row.id)))):{rows:baseRows,failures:new Map()};
     if(!hasFeatures)featureCache=undefined;
     else if(resolved&&!resolved.failures.size&&!cancelled())featureCache={key:featureKey,value:{rows:structuredClone(resolved.rows),failures:new Map()}};
@@ -61,7 +68,7 @@ export function createSnapshotEvaluator() {
     type Outcome={result:CalculatorResult<CalculatorDocument>;geometry?:PlotGeometry;network?:import('../network/compute.ts').NetworkFrame;inspection?:InspectionOutcome};
     const seal=(outcome:Outcome):Outcome=>{
       if(tableExpressions.size&&outcome.result.ok)outcome={...outcome,result:{ok:true,value:{...outcome.result.value,rows:outcome.result.value.rows.map(row=>tableExpressions.has(row.id)?{...row,tableExpression:tableExpressions.get(row.id)}:row)}}};
-      if(!outcome.result.ok||!outcome.result.value.shuffleProposal&&!outcome.result.value.rows.some(r=>r.tableExpression||r.presentationResult||r.result.ok&&(r.result.value.kind==='polygon'||r.result.value.kind==='list')))return outcome;
+      if(!outcome.result.ok||!outcome.result.value.shuffleProposal&&!outcome.result.value.rows.some(r=>r.tableExpression||r.presentationResult||r.result.ok&&(r.result.value.kind==='polygon'||r.result.value.kind==='list'||r.result.value.kind==='regression')))return outcome;
       const reserved={type:'result',sessionId:'s'.repeat(128),requestId:'r'.repeat(128),documentEpoch:Number.MAX_SAFE_INTEGER,mathRevision:Number.MAX_SAFE_INTEGER,inputRevision:Number.MAX_SAFE_INTEGER,viewportRevision:Number.MAX_SAFE_INTEGER};
       if(isWireData({...reserved,...outcome}))return outcome;
       const failure:CalculatorResult<never>={ok:false,diagnostic:{code:'document-budget',message:'Обчислені значення документа перевищують бюджет передачі. Зменште кількість або розмір типізованих значень.'}};
@@ -93,8 +100,11 @@ export function createSnapshotEvaluator() {
       }
       const prepared = calculator.preparePlot(resolved.rows.find(r=>r.id===row.id)??row, resolved.rows, budget(remaining));
       let sampled: PlotGeometry['curves'][number]['result'];
-      if (prepared.ok && prepared.value.kind === 'point') {
-        if (performance.now() - meter!.start >= meter!.limits.maxTimeMs
+    if (prepared.ok && prepared.value.kind === 'point') {
+        const evaluatedPoint=evaluated.get(row.id)?.result;
+        if(evaluatedPoint?.ok&&evaluatedPoint.value.kind==='complex'&&!displayPoint(prepared.value.coordinates,snapshot.plot.viewport).every(Number.isFinite)){
+          sampled={ok:false,diagnostic:{code:'domain-error',message:'Ці комплексні координати не можна показати на логарифмічній осі.',reason:'complex-log-axis'}};
+        } else if (performance.now() - meter!.start >= meter!.limits.maxTimeMs
           || meter!.evaluations >= meter!.limits.maxEvaluations || meter!.vertices >= meter!.limits.maxVertices) {
           sampled = { ok: false, diagnostic: { code: 'operation-budget', message: 'Вичерпано бюджет побудови точки.' } };
         } else {

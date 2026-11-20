@@ -9,7 +9,7 @@
 | `schemaVersion`, `mathSemanticsVersion` | Обидві 1; невідомі значення відхиляються |
 | `requiredCapabilities` | Унікальні підтримані можливості; для наявних даних обов'язкові відповідні capabilities |
 | `metadata` | Stable `documentId`, непорожня `title` до 200 символів |
-| `document` | `entities`, `items`, `viewport`, `initialization`, необов'язкова `network` |
+| `document` | `entities`, `items`, `viewport`, `initialization`, необов'язкові `network`, `complexMode:true` |
 | `selection` | `selectedEntityId`, `selectedItemId`, `selectedNetworkId`, `numericDraft` (кожен nullable) |
 | `workspace` | Три додатні normalized `columns`, `networkRatio` між 0 і 1 |
 | `bindingStates` | Для кожного linked item: `itemId` та явний `live` або `missing-source` |
@@ -112,3 +112,8 @@ Worker-owned `tableExpression` є лише похідною пропозиціє
 `featureBinding.secondInterval:[min,max]` дозволений лише для `kind:intersection` разом із `parameter:true`; потрібний додатковий `plot.paired-features.v1`. Перший `interval` належить першому source, `secondInterval` — другому. Обидва перетинаються з чинними source bounds; гілки впорядковуються за першим, потім другим native параметром. Обчислені координати, proof boxes та runtime trace metadata не серіалізуються.
 
 Усі markers перевіряються до атомарного відкриття. Нові intervals/keys мають data-only validation; невідомі поля, getters, несумісні простори та недопустимі ordinal/count відхиляються.
+## Аналіз і комплексний режим P5
+
+`calculator.analysis.v1` потрібна за наявності [синтаксису аналізу](SYNTAX.md#профіль-аналізу-p5). Перевіряються source math items, формули стовпців і комірок, parameter/slider bounds та presentation, включно з чернетками. `calculator.complex.v1` потрібна за наявності `document.complexMode:true` або явних complex-викликів у modern source. Відсутність `complexMode` означає дійсний режим; `false`, `null` та інші значення поля відхиляються. Команда перемикача входить до Undo/Redo й змінює `mathRevision`. У разі відсутності необхідного marker імпорт відмовляє без заміни роботи.
+
+Немає полів для Measurement, regression-параметрів, залишків, метрик, recursion memo, job identity, analysis projection чи комплексної геометрії. Відновлюються authored source, list/table data і режим. Після застосування кандидата новий epoch відгороджує попередні результати; окремий Worker обчислює нові значення. Обидві версії envelope залишаються `1`; старі readers відхиляють нові обов’язкові markers, не втрачають нову семантику мовчки.

@@ -16,11 +16,20 @@ import type { Limits, RealAst, RealExpression, RealOperator, Result } from './co
 import { normalizeSymbol } from './symbols.ts';
 import { createExponentProof } from './exact-exponent.ts';
 import { ACTIVATIONS, isActivationName } from './activations.ts';
+import {complex,complexOperation} from './complex.ts';
+import {analysisUnavailable} from './analysis/memo.ts';
+import type {AnalysisAccess} from './analysis/memo.ts';
+import type {AnalysisValue} from './analysis/values.ts';
+import {aggregate} from './analysis/aggregate.ts';
+import {integrate} from './analysis/integral.ts';
+import {derivative,substituteLocal,symbolicDerivative} from './analysis/derivative.ts';
+import {recurrence} from './analysis/recursion.ts';
+import {affineDegree,regressionPairs,regress} from './analysis/regression.ts';
 export type { Diagnostic, DiagnosticCode, Limits, RealExpression, Result } from './contract.ts';
 export { REAL_LIMITS } from './contract.ts';
 
 export interface RuntimeTrace {readonly checks:RealAst[];readonly guards:RealAst[];elements?:readonly RealAst[];scalar?:RealAst;point?:RealAst;domainFailure?:boolean}
-export interface RuntimeOptions {readonly trace?:RuntimeTrace;readonly continuous?:ContinuousValue;readonly collectIntervals?:ContinuousDomain[];readonly shuffle?:(site:string,input:NumericList,meter:import('./collections.ts').CollectionMeter,extentOnly?:boolean)=>readonly string[]}
+export interface RuntimeOptions {readonly analysis?:AnalysisAccess;readonly trace?:RuntimeTrace;readonly continuous?:ContinuousValue;readonly collectIntervals?:ContinuousDomain[];readonly shuffle?:(site:string,input:NumericList,meter:import('./collections.ts').CollectionMeter,extentOnly?:boolean)=>readonly string[]}
 export type NumericBindings = Readonly<Record<string, number>>;
 
 export function createRealRuntime() {
@@ -54,11 +63,18 @@ export function createRealRuntime() {
         scope.set(symbol, descriptor.value);
       }
       let operations = pair ? 1 : 0;
+      let analysisDepth=0,analysisOperations=0;
+      const recursions:((n:number)=>number)[]=[];
+      const step=()=>analysisDepth?++analysisOperations>3_000_000:++operations>limits.maxOperations;
       const proof = createExponentProof(limits, deadline);
       function condition(node:RealAst,path:readonly number[]):boolean {
-        checkTime(deadline);if(++operations>limits.maxOperations)fail('operation-budget','Перевищено кількість кроків умови.',{path});
+        checkTime(deadline);if(step())fail('operation-budget','Перевищено кількість кроків умови.',{path});
         if(node==='True')return true;if(node==='False')return false;
         if(Array.isArray(node)&&node[0]==='Delimiter')return condition(node[1],[...path,1]);
+        if(Array.isArray(node)&&node[0]==='ScopedWith'){
+          const input=walk(node[3],[...path,3]);
+          return local(node[1] as string,input,exactAst(node[3]),()=>condition(node[2],[...path,2])?1:0)===1;
+        }
         if(!Array.isArray(node)||!isConditionOperator(node[0]))fail('invalid-type','Потрібна boolean-умова.',{path});
         const [op,...args]=node;
         if(op==='Not')return !condition(args[0],[...path,1]);
@@ -112,7 +128,7 @@ export function createRealRuntime() {
       function elementAst(list:NumericList,index:number):RealAst{
         const tree=origins.get(list)?.[index];if(tree===undefined)fail('invalid-input','Втрачено походження елемента списку.');return tree;
       }
-      const charge=()=>{checkTime(deadline);if(++operations>limits.maxOperations)fail('operation-budget','Перевищено кількість кроків списку.');};
+      const charge=()=>{checkTime(deadline);if(step())fail('operation-budget','Перевищено кількість кроків обчислення.');};
       const collectionMeter={check:()=>checkTime(deadline),charge};
       const traceGuard=(node:RealAst)=>{if(Array.isArray(node)&&['Equal','LessEqual','GreaterEqual'].includes(node[0])&&JSON.stringify(node[1])===JSON.stringify(node[2]))return;if(options.trace&&symbolsIn(node).includes('x')){charge();options.trace.guards.push(node);}};
       function traceCollection(operator:string,typed:readonly GeometryValue[],args:readonly RealAst[],result:import('./collections.ts').CollectionResult):void{
@@ -179,6 +195,24 @@ export function createRealRuntime() {
           if(!Number.isFinite(value))fail('nonfinite-result','Елемент діапазону не є скінченним.');return value;
         }
         if(isGeometryOperator(operator))return geometryOperation(operator,typed,charge);
+        if(operator==='MeasurementValue'||operator==='MeasurementError'){
+          const v=typed[0];if(typeof v==='number'||v.kind!=='measurement')fail('invalid-type','Потрібен результат інтеграла Measurement.',{operator});
+          return operator==='MeasurementValue'?v.value:v.error;
+        }
+        if(operator==='MeasurementLiteral'){
+          const v=typed.map(scalarValue);if(v[1]<0)fail('invalid-type','Похибка має бути невід’ємною.');
+          return {kind:'measurement',value:v[0],error:v[1]};
+        }
+        if(operator==='FitParameter'){
+          const [fit,index]=typed;
+          if(typeof fit==='number'||fit.kind!=='regression'||typeof index!=='number'||!Number.isSafeInteger(index)||!fit.parameters[index])
+            fail('invalid-type','Потрібен параметр завершеної регресії.');
+          return fit.parameters[index].value;
+        }
+        if(expression.complexMode||operator==='Conjugate'||operator==='Re'||operator==='Im'||operator==='Argument'){
+          const c=complexOperation(operator,typed,expression.complexMode===true,limits.maxAbsExponent);
+          if(c!==undefined)return c;
+        }
         const values = typed.map(scalarValue);
         if(isConditionOperator(operator)){return values.slice(1).every((b,i)=>operator==='Less'?values[i]<b:operator==='LessEqual'?values[i]<=b:operator==='Greater'?values[i]>b:operator==='GreaterEqual'?values[i]>=b:operator==='Equal'?values[i]===b:values[i]!==b)?1:0;}
         if(isColorOperator(operator))return colorFunction(operator,values,charge);
@@ -227,26 +261,111 @@ export function createRealRuntime() {
           fail('nonfinite-result', 'Переповнення степеня.', { path, operator });
         }
         checkTime(deadline);
+        if(analysisDepth&&['Add','Subtract','Multiply','Divide','Negate','Power','Sqrt'].includes(operator)){
+          const answer=operator==='Add'?values.reduce((s,v)=>s+v):operator==='Subtract'?a-b:
+            operator==='Multiply'?values.reduce((s,v)=>s*v):operator==='Divide'?a/b:operator==='Negate'?-a:
+            operator==='Power'?powerSign*Math.pow(Math.abs(a),powerExponent):Math.sqrt(a);
+          if(!Number.isFinite(answer))fail('nonfinite-result','Результат не є скінченним.',{path,operator});
+          return answer;
+        }
         if (operator === 'Power' && a < 0) {
           const magnitude = adapter.operation('Power', [-a, powerExponent], Math.max(1, deadline - performance.now()));
           return powerSign * magnitude;
         }
         return adapter.operation(operator as RealOperator, values, Math.max(1, deadline - performance.now()));
       }
+      const local=(name:string,value:GeometryValue,tree:RealAst,run:()=>GeometryValue):GeometryValue=>{
+          const old=valueScope.get(name),oldNumber=scope.get(name),oldTree=symbolicScope.get(name);
+          valueScope.set(name,value);symbolicScope.set(name,tree);
+          if(typeof value==='number')scope.set(name,value);else scope.delete(name);
+          try{return run();}finally{
+            if(old===undefined)valueScope.delete(name);else valueScope.set(name,old);
+            if(oldNumber===undefined)scope.delete(name);else scope.set(name,oldNumber);
+            if(oldTree===undefined)symbolicScope.delete(name);else symbolicScope.set(name,oldTree);
+          }
+      };
+      const sample=(name:string,value:number,tree:RealAst,path:readonly number[])=>scalarValue(local(name,value,{num:String(value)},()=>walk(tree,path)));
+      const stage=(node:RealAst,run:()=>number|AnalysisValue)=>{
+          let key=node;
+          // Only closed values are transferable. Runtime plot bindings are
+          // never captured; explicitly evaluated lexical scalars may be.
+          if(!analysisDepth)for(const name of symbolsIn(node)){
+            const v=valueScope.get(name);
+            if(typeof v!=='number')fail('invalid-type','Тривала операція потребує сталих меж і аргументів.',{reason:'dynamic-analysis'});
+            key=substituteLocal(key,name,{num:Object.is(v,-0)?'-0':String(v)},charge);
+          }
+          return (options.analysis??analysisUnavailable())(key,()=>{
+            analysisDepth++;try{return run();}finally{analysisDepth--;}
+          });
+      };
       function walk(node: RealAst, path: readonly number[]): GeometryValue {
         checkTime(deadline);
-        if (++operations > limits.maxOperations) fail('operation-budget', 'Перевищено кількість кроків обчислення.', { path });
+        if (step()) fail('operation-budget', 'Перевищено кількість кроків обчислення.', { path });
         if (typeof node === 'number') return node;
         if(node==='True'||node==='False')fail('invalid-type','Boolean не є scalar-числом.',{path});
         if (typeof node === 'string') {
           if(valueScope.has(node))return valueScope.get(node)!;
-          if (node === 'i' || node === 'ImaginaryUnit') fail('domain-error', 'Комплексне значення у real mode.', { path, reason: 'complex-in-real' });
+          if (node === 'i' || node === 'ImaginaryUnit'){
+            if(expression.complexMode)return complex(0,1);
+            fail('domain-error', 'Комплексне значення у real mode.', { path, reason: 'complex-in-real' });
+          }
           if (Object.hasOwn(REAL_CONSTANTS, node)) return REAL_CONSTANTS[node];
           if (!scope.has(node)) fail('unknown-symbol', 'Не передано числове значення символу.', { path, symbol: node });
           return scope.get(node)!;
         }
         if (!Array.isArray(node)) return Number((node as { num: string }).num);
         const [operator, ...args] = node;
+        if(operator==='AnalysisFault')fail('domain-error',args[0] as string,{reason:args[1] as string});
+        if(operator==='ScopedWith'){
+          const value=walk(args[2],[...path,3]),tree=exactAst(args[2]);
+          return local(args[0] as string,value,tree,()=>{
+            const result=walk(args[1],[...path,2]);
+            // Exact exponent provenance uses the evaluated lexical source, not
+            // a Float64 re-encoding of its value.
+            selected.set(node,exactAst(args[1]));
+            collectionsSeen=true;
+            return result;
+          });
+        }
+        if(operator==='Differentiate'){
+          const [name,body,arg]=args,binder=name as string;
+          const x=arg===undefined?scalarValue(walk(name,path)):scalarValue(walk(arg,path));
+          const symbolic=symbolicDerivative(body,binder,charge);
+          const result=derivative(t=>sample(binder,t,body,path),x,symbolic===undefined?undefined:()=>sample(binder,x,symbolic,path));
+          if(options.trace)options.trace.checks.push(node as RealAst);
+          return result;
+        }
+        if(operator==='Integral'||operator==='SumOver'||operator==='ProductOver'){
+          const [name,body,lower,upper]=args;
+          return stage(node as RealAst,()=>{
+            const endpoint=(tree:RealAst)=>operator==='Integral'&&Array.isArray(tree)&&tree[0]==='Unbounded'
+              ?tree[1]===-1?-Infinity:Infinity:scalarValue(walk(tree,path));
+            const lo=endpoint(lower),hi=endpoint(upper),f=(x:number)=>sample(name as string,x,body,path);
+            return operator==='Integral'?integrate(f,lo,hi,charge):aggregate(operator==='ProductOver',lo,hi,f,charge);
+          });
+        }
+        if(operator==='Recursive'){
+          const [name,body,arg]=args;
+          return stage(node as RealAst,()=>recurrence(scalarValue(walk(arg,path)),(n,call)=>{
+            recursions.push(call);try{return sample(name as string,n,body,path);}finally{recursions.pop();}
+          },charge));
+        }
+        if(operator==='Recur'){
+          const recur=recursions.at(-1);if(!recur)fail('invalid-input','Рекурсивний виклик поза визначенням.');
+          return recur(scalarValue(walk(args[0],path)));
+        }
+        if(operator==='FitModel'){
+          const [px,py,binder,...tail]=args,model=tail.pop()!,names=tail as string[];
+          return stage(node as RealAst,()=>{
+            const x=walk(px,path),y=walk(py,path);
+            if(typeof x==='number'||x.kind!=='list'||typeof y==='number'||y.kind!=='list')fail('invalid-type','Регресія потребує два числові списки.');
+            const fit=(x:number,p:readonly number[])=>{
+              const bind=(i:number):GeometryValue=>i===names.length?walk(model,path):local(names[i],p[i],{num:String(p[i])},()=>bind(i+1));
+              return scalarValue(local(binder as string,x,{num:String(x)},()=>bind(0)));
+            };
+            return regress(regressionPairs(x,y),names,fit,affineDegree(model,new Set(names))<=1,charge);
+          });
+        }
         if(operator==='TableScope'){
           const context={extents:new Map<string,number>(),read:new Set<string>()};columnExtentScopes.push(context);
           try{

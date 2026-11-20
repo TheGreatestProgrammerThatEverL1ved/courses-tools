@@ -5,12 +5,13 @@ import { SCALAR_NAMES } from '../../math/catalog/registry.ts';
 import { REAL_LIMITS } from '../../math/contract.ts';
 import { DOCUMENT_LIMITS } from '../limits.ts';
 import { ACTIVATION_NAMES } from '../../math/activations.ts';
+import {normalizeAnalysisSource} from '../syntax/analysis-source.ts';
 
 export type PasteResult = { ok: true; latex: string } | { ok: false; message: string };
 const incomplete = 'Незавершений або непідтримуваний вираз у буфері. Вставлення скасовано.';
 const ambiguous = 'Буфер містить кілька виразів або неоднозначні межі. Вставлення скасовано.';
-const namedFunctions = [...ACTIVATION_NAMES,...Object.keys(SCALAR_NAMES),...Object.keys(GEOMETRY_NAMES),...Object.keys(COLOR_NAMES),...Object.keys(COLLECTION_NAMES),'cases'];
-const operators: ReadonlySet<string> = new Set([...ACTIVATION_NAMES,...Object.keys(SCALAR_NAMES),...Object.keys(GEOMETRY_NAMES),...Object.keys(COLOR_NAMES),...Object.keys(COLLECTION_NAMES),'cases']);
+const namedFunctions = [...ACTIVATION_NAMES,...Object.keys(SCALAR_NAMES),...Object.keys(GEOMETRY_NAMES),...Object.keys(COLOR_NAMES),...Object.keys(COLLECTION_NAMES),'cases','measurementValue','measurementError','conj','conjugate','Re','Im','arg'];
+const operators: ReadonlySet<string> = new Set(namedFunctions);
 const constants = new Set(['pi', 'theta', 'alpha', 'beta', 'gamma']);
 
 class SyntaxErrorInClipboard extends Error {}
@@ -42,7 +43,7 @@ class ExpressionParser {
   }
   private startsPrimary(): boolean {
     const char = this.peek();
-    if(/^(?:for(?![A-Za-z])|\\(?:operatorname|mathrm)\{for\}|\.\.\.|…|\\(?:ldots|dots)(?![A-Za-z]))/.test(this.source.slice(this.index)))return false;
+    if(/^(?:(?:for|with)(?![A-Za-z])|\\(?:operatorname|mathrm)\{(?:for|with)\}|\.\.\.|…|\\(?:ldots|dots|sim)(?![A-Za-z]))/.test(this.source.slice(this.index)))return false;
     if(char==='{'||/^(?:and|or)(?![A-Za-z])|^\\(?:land|lor|leq?|geq?|neq?)(?![A-Za-z])/.test(this.source.slice(this.index)))return false;
     if (this.latex && /^\\(?:right|cdot|times)(?![A-Za-z])/.test(this.source.slice(this.index))) return false;
     return !!char && (/[\p{L}\d.(\[{]/u.test(char) || (this.latex && char === '\\'));
@@ -56,6 +57,11 @@ class ExpressionParser {
     let result=this.booleanAnd();
     while(this.take('or')||this.take('\\lor'))result+=`\\lor ${this.booleanAnd()}`;
     if(this.take('for')||this.take('\\operatorname{for}')||this.take('\\mathrm{for}')){result+=`\\operatorname{for} ${this.forClause()}`;while(this.take(','))result+=`,${this.forClause()}`;}
+    if(this.take('with')||this.take('\\operatorname{with}')||this.take('\\mathrm{with}')){
+      const bind=this.comparison();if(!bind.includes('='))throw new SyntaxErrorInClipboard();
+      result+=`\\operatorname{with} ${bind}`;
+    }
+    if(this.take('~')||this.take('∼')||this.take('\\sim'))result+=`\\sim ${this.booleanAnd()}`;
     return result;
   }
   private forClause():string {
@@ -123,6 +129,7 @@ class ExpressionParser {
   private power(): string {
     const start = this.index;
     let result = this.primary();
+    if(this.take("'")||this.take('^{\\prime}')||this.take('^\\prime'))result+='^{\\prime}';
     while(this.take('['))result+=`[${this.groupBody(']')}]`;
     if (this.take('^')) {
       // Scientific notation is one numeric token, including its mantissa.
@@ -180,6 +187,15 @@ class ExpressionParser {
     if (this.latex && char === '\\') {
       const command = this.command();
       if(command==='infty'&&this.intervalEndpoints)return '\\infty';
+      if(['int','sum','prod'].includes(command)){
+        const before=this.intervalEndpoints;this.intervalEndpoints=command==='int';
+        const bound=():string=>this.peek()==='{'?this.braced():this.take('-')?'-'+this.primary():this.primary();
+        try{
+          this.require('_');const lo=bound();this.require('^');const hi=bound();
+          if(!this.startsPrimary()&&!['+','-'].includes(this.peek()))throw new SyntaxErrorInClipboard();
+          return `\\${command}_{${lo}}^{${hi}}`;
+        }finally{this.intervalEndpoints=before;}
+      }
       if (command === 'frac') return `\\frac{${this.fractionArgument()}}{${this.fractionArgument()}}`;
       if (command === 'sqrt') return `\\sqrt{${this.sqrtArgument()}}`;
       if (command === 'operatorname' || command === 'mathrm') {
@@ -282,7 +298,7 @@ export function prepareSingleExpressionPaste(text: string): PasteResult {
   const dollar = !display && normalized.startsWith('$') && normalized.endsWith('$') && normalized.length > 2;
   const paren = normalized.startsWith('\\(') && normalized.endsWith('\\)');
   if ((normalized.includes('$') && !(display || dollar)) || ((normalized.startsWith('\\(') || normalized.endsWith('\\)')) && !paren)) return { ok: false, message: ambiguous };
-  const source = (display || paren ? normalized.slice(2, -2) : dollar ? normalized.slice(1, -1) : normalized).trim();
+  const source = normalizeAnalysisSource((display || paren ? normalized.slice(2, -2) : dollar ? normalized.slice(1, -1) : normalized).trim());
   if (source.includes('$')) return { ok: false, message: ambiguous };
   if (!source) return { ok: false, message: incomplete };
   const latex = display || dollar || paren || source.includes('\\');

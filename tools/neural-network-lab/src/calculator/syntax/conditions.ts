@@ -1,4 +1,5 @@
 import {forSeparator} from './generator-keyword.ts';
+import {withSeparator} from './analysis-source.ts';
 import { fail } from '../../math/contract.ts';
 /** Delimiters are syntax, never executable callbacks. Each leaf still uses the
  * bounded CE parser and the complete raw AST whitelist. */
@@ -45,7 +46,7 @@ export function parseConditionalSource(source:string,leaf:(source:string)=>unkno
  * create declarations or leak binders from a piecewise branch. */
 export function definitionEqual(source:string):number {
   if(/^\s*(?:cases\(|\\begin\{cases\})/.test(source))return -1;
-  let depth=0;const limit=forSeparator(source)?.index??source.length;
+   let depth=0;const limit=Math.min(forSeparator(source)?.index??source.length,withSeparator(source)?.index??source.length);
   for(let i=0;i<limit;i++){
     const c=source[i];if('({['.includes(c))depth++;else if(')}]'.includes(c))depth--;
     else if(c==='='&&depth===0&&!['<','>','!','='].includes(source[i-1])&&source[i+1]!=='=')return i;

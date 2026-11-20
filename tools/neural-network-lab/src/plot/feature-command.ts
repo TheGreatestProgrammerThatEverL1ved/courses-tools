@@ -8,7 +8,7 @@ import {copyFeatureBinding,featurePointSource,featureSource,sameFeatureBranches}
 import type {CurveInspection,InspectionResult} from '../math/analysis/inspection.ts';
 import type {PlotViewport} from './sampling/contract.ts';
 import {hasContinuousAst} from '../math/continuous.ts';
-export interface InspectionTarget {readonly key:string;readonly publication:ComputationPublication;readonly versions:DocumentVersions;readonly selectedId:string;readonly viewport:PlotViewport;readonly rows:ComputeSnapshot['rows'];readonly network?:ComputeSnapshot['network']}
+export interface InspectionTarget extends Pick<ComputeSnapshot,'analysis'|'analysisFailure'|'complexMode'> {readonly key:string;readonly publication:ComputationPublication;readonly versions:DocumentVersions;readonly selectedId:string;readonly viewport:PlotViewport;readonly rows:ComputeSnapshot['rows'];readonly network?:ComputeSnapshot['network']}
 export type FeatureState=Readonly<{phase:'idle'|'pending';message?:string}>|Readonly<{phase:'error';message:string}>|Readonly<{phase:'current';result:InspectionResult;target:InspectionTarget}>;
 export function usesNativeParameter(target:InspectionTarget|undefined):boolean{
  if(!target?.publication.result.ok)return false;
@@ -37,7 +37,9 @@ export function createFeatureCommand(store:DocumentStore,getTarget:()=>Inspectio
    const parameter=usesNativeParameter(target);
    const query:CurveInspection={sourceId:target.selectedId,mode,viewport:target.viewport,...(parameter?{parameter:true as const}:{}),...(mode==='trace'?{x,...(cursor?{cursor}:{})}:{}),...(mode==='intersections'?{otherId}:{}),budget:{maxTimeMs:1000,maxEvaluations:4000,maxVertices:128,maxIntervals:1024}};
    publish({phase:'pending'});if(token!==sequence||!matches(target))return;
-   lane??=createComputationScheduler(options);const done=await lane.submit({rows:target.rows,inspection:query,...(target.network?{network:target.network}:{})},target.versions).completion;
+    lane??=createComputationScheduler(options);const {complexMode,analysis,analysisFailure}=target;
+    const done=await lane.submit({rows:target.rows,inspection:query,...(target.network?{network:target.network}:{}),
+      ...(complexMode?{complexMode}:{}),...(analysis?{analysis}:{}),...(analysisFailure?{analysisFailure}:{})},target.versions).completion;
    if(disposed||token!==sequence)return;if(!matches(target)){cancel();return;}
    if(done.status!=='current'){publish({phase:'error',message:done.status==='error'?done.failure.message:'Дослідження скасовано.'});return;}
    const outcome=done.publication.inspection;if(!outcome?.ok){publish({phase:'error',message:outcome&&!outcome.ok?outcome.diagnostic.message:'Результат дослідження недоступний.'});return;}

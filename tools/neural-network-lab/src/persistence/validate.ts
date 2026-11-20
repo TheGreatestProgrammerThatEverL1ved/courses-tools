@@ -15,6 +15,7 @@ import { copyWork, copySelection } from './work.ts';
 import type { WorkMetadata } from './work.ts';
 import { assertPortableData, exact, FILE_FORMAT, SCHEMA_VERSION, MATH_SEMANTICS_VERSION, CAPABILITIES, FILE_LIMITS } from './schema.ts';
 import type { PortableWork } from './schema.ts';
+import {p5Capabilities} from './math-capability.ts';
 
 /** Structural validation deliberately does not require source to parse: invalid
  * mathematical drafts are data and receive isolated runtime diagnostics later. */
@@ -28,7 +29,7 @@ export function validateStructure(input:unknown):PortableWork {
  const need=(c:string)=>{if(!(input.requiredCapabilities as string[]).includes(c))throw Error(`Відсутня обов’язкова capability ${c}.`);};
  need('calculator.items.v1');need('initialization.v1');
  exact(input.metadata,['documentId','title']);copyWork(input.metadata as unknown as WorkMetadata);
- exact(input.document,['entities','items','viewport','initialization'],['network']);
+  exact(input.document,['entities','items','viewport','initialization'],['network','complexMode']);
  const d=input.document;
  if(!Array.isArray(d.entities)||!Array.isArray(d.items))throw Error('Потрібні entities та items.');
  exact(d.viewport,['xMin','xMax','yMin','yMax'],['coordinates']);if(d.viewport.coordinates!==undefined)need('plane.coordinates.v1');exact(d.initialization,['weights','biases']);
@@ -61,7 +62,10 @@ export function validateStructure(input:unknown):PortableWork {
   d.network.inputs.forEach(p=>parameter(p));
   for(const layer of d.network.layers){exact(layer,['id','activation','neurons']);if(!Array.isArray(layer.neurons))throw Error('Потрібні нейрони.');for(const n of layer.neurons){exact(n,['id','bias','weights']);parameter(n.bias);if(!Array.isArray(n.weights))throw Error('Потрібні ваги.');n.weights.forEach(w=>parameter(w,true));}}
  }
- const document=copyDocument(d as unknown as LabDocument);
+  const document=copyDocument(d as unknown as LabDocument);
+  const p5=p5Capabilities(document);
+  if(p5.analysis)need('calculator.analysis.v1');
+  if(p5.complex)need('calculator.complex.v1');
  exact(input.workspace,['columns','networkRatio']);copyWorkspaceLayout(input.workspace as unknown as WorkspaceLayout);
  exact(input.selection,['selectedEntityId','selectedItemId','selectedNetworkId','numericDraft']);
  if(input.selection.numericDraft!==null)exact(input.selection.numericDraft,['entityId','text']);

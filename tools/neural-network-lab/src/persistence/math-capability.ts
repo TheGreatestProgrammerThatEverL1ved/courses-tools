@@ -1,4 +1,26 @@
 import type { LabDocument } from '../state/document.ts';
+import {hasAnalysisSource} from '../calculator/syntax/analysis-source.ts';
 /** Explicit export marker distinguishes new files from released v1 files;
  * old authored scalar products keep their legacy lexical profile on import. */
 export function requiresExtendedMath(d:LabDocument):boolean {return d.items.some(i=>i.kind==='math'||i.kind==='table');}
+
+export function p5Capabilities(d:LabDocument) {
+  const complexSource=(s:string)=>/\b(?:conj|conjugate|Re|Im|arg)(?:\s*\}|\s*\()/.test(s);
+  let analysis=false,complex=d.complexMode===true;
+  const inspect=(s?:string|null)=>{
+    if(!s)return;
+    analysis ||= hasAnalysisSource(s);complex ||= complexSource(s);
+  };
+  for(const item of d.items){
+    if(item.kind==='math'){
+      if(!item.legacySyntax){
+        inspect(item.source);inspect(item.parameterBounds?.min);inspect(item.parameterBounds?.max);
+        inspect(item.sliderBounds?.min);inspect(item.sliderBounds?.max);inspect(item.sliderBounds?.step);
+      }
+      Object.values(item.presentation??{}).forEach(inspect);
+    }else if(item.kind==='table')for(const c of item.columns){
+      inspect(c.formula);for(const cell of c.cells)inspect(cell.source);Object.values(c.presentation??{}).forEach(inspect);
+    }
+  }
+  return {analysis,complex};
+}

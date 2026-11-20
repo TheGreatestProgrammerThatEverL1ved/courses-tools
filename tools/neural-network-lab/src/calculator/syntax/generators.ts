@@ -3,6 +3,7 @@ import type {Limits} from '../../math/contract.ts';
 import {normalizeSymbol} from '../../math/symbols.ts';
 import {parseConditionalSource} from './conditions.ts';
 import {forSeparator} from './generator-keyword.ts';
+import {withSeparator} from './analysis-source.ts';
 const ellipsis=/^(?:\.\.\.|…|\\(?:ldots|dots)(?![A-Za-z]))/;
 function parts(source:string,separator:string):string[]{let depth=0,start=0;const out:string[]=[];for(let i=0;i<source.length;i++){if('({['.includes(source[i]))depth++;else if(')}]'.includes(source[i]))depth--;else if(depth===0&&source.startsWith(separator,i)){out.push(source.slice(start,i));start=i+separator.length;i+=separator.length-1;}}out.push(source.slice(start));return out;}
 /** Masks only complete collection constructs, never arithmetic identities.
@@ -14,7 +15,15 @@ export function parseGeneratorSource(source:string,leaf:(source:string,locals:Re
  const replace=(node:unknown):unknown=>{check();if(typeof node==='string'&&replacements.has(node))return replacements.get(node);if(Array.isArray(node))return [node[0],...node.slice(1).map(replace)];return node;};
  function parse(text:string,locals:ReadonlySet<string>,depth:number):unknown{
   check();if(depth>limits.maxDepth)fail('depth-budget','Завелика вкладеність генераторів.');
-  const s=text.trim().replace(/\\(?:left|right)/g,'');
+   const s=text.trim().replace(/\\(?:left|right)/g,'');
+   const withBinding=legacy?undefined:withSeparator(s);
+   if(withBinding){
+    const rhs=parts(s.slice(withBinding.index+withBinding.length),'=');
+    if(rhs.length!==2)fail('syntax-error','with потребує локальне визначення a=E; для вкладення використайте дужки.');
+    const raw=replace(leaf(rhs[0].trim(),locals)),name=typeof raw==='string'?normalizeSymbol(raw):undefined;
+    if(!name||locals.has(name))fail('invalid-symbol','with не може захопити активну локальну змінну.',{reason:'with-capture'});
+    return ['ScopedWith',name,parse(s.slice(0,withBinding.index),new Set([...locals,name]),depth+1),parse(rhs[1],locals,depth+1)];
+   }
   const separator=legacy?undefined:forSeparator(s);
   if(separator){
    const body=s.slice(0,separator.index),clauses=parts(s.slice(separator.index+separator.length),',');
@@ -45,7 +54,7 @@ export function parseGeneratorSource(source:string,leaf:(source:string,locals:Re
   }
   const range=legacy?undefined:rangeParts(s);
   if(range)return ['Range',...range.map(part=>parse(part,locals,depth+1))];
-  return parseConditionalSource(s,part=>!legacy&&(forSeparator(part)||rangeParts(part))?parse(part,locals,depth+1):replace(leaf(rewriteGroups(part,locals,depth),locals)),depth,legacy);
+   return parseConditionalSource(s,part=>!legacy&&(forSeparator(part)||withSeparator(part)||rangeParts(part))?parse(part,locals,depth+1):replace(leaf(rewriteGroups(part,locals,depth),locals)),depth,legacy);
  }
  function rangeParts(s:string):string[]|undefined{
   if(s[0]!=='['||s.at(-1)!==']')return;
@@ -69,7 +78,9 @@ export function parseGeneratorSource(source:string,leaf:(source:string,locals:Re
    const group=s.slice(open,end+1),inside=s.slice(open+1,end),command=/\\(?:operatorname|mathrm|begin|end)$/.test(s.slice(0,open));
    if(command)out+=group;
    else if(!legacy&&rangeParts(group)){const placeholder=mask(parse(group,locals,depth+1));out+=/[A-Za-z0-9_\])}]$/.test(out.trim())?'['+placeholder+']':placeholder;}
-   else if(!legacy&&(forSeparator(inside)||c==='('&&parts(inside,',').length===1&&(/}\s*$/.test(inside)&&/[<>=]|\\(?:leq?|geq?|ne|land|lor)(?![A-Za-z])/.test(inside)||/^(?:cases\(|\\begin\{cases\})/.test(inside.trim()))))out+=c+mask(parse(inside,locals,depth+1))+s[end];
+    else if(!legacy&&withSeparator(inside)&&parts(inside,',').length>1)
+      out+=c+parts(inside,',').map(part=>withSeparator(part)?mask(parse(part,locals,depth+1)):rewriteGroups(part,locals,depth+1)).join(',')+s[end];
+    else if(!legacy&&(forSeparator(inside)||withSeparator(inside)||c==='('&&parts(inside,',').length===1&&(/}\s*$/.test(inside)&&/[<>=]|\\(?:leq?|geq?|ne|land|lor)(?![A-Za-z])/.test(inside)||/^(?:cases\(|\\begin\{cases\})/.test(inside.trim()))))out+=c+mask(parse(inside,locals,depth+1))+s[end];
    else out+=c+rewriteGroups(inside,locals,depth+1)+s[end];
    i=end;
   }return out;

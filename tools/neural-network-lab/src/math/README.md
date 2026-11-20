@@ -1,6 +1,8 @@
 # Real runtime E2.3
 
 [runtime.ts](runtime.ts) — продуктовий API для базових скінченних дійсних виразів. Він працює у Worker для [редактора/числового renderer](../plot/README.md), без математичних обчислень у UI. Єдиний імпорт і приватний екземпляр явно зафіксованого **Compute Engine 0.131.3** міститься в [engine-adapter.ts](engine-adapter.ts); пакет перенесено до `dependencies` зі збереженням версії та оновленням спільного lockfile. Внутрішній engine MathLive не використовується. Лексичний gate [real-source.ts](../calculator/syntax/real-source.ts) передує CE parser; він не замінює clipboard-граматику E2.2 чи класифікацію рядків E2.4.
+
+Розширення P5 і типізовані результати — у [math/analysis](analysis/README.md). У наведеному далі базовому API типовим залишається дійсний режим.
 ## API
 
 ```ts

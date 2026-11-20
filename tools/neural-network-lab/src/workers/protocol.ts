@@ -21,6 +21,9 @@ import { REAL_LIMITS, REAL_OPERATORS } from '../math/contract.ts';
 import { ACTIVATIONS, isActivationName } from '../math/activations.ts';
 import { isViewport, PLOT_LIMITS, SAMPLING_LIMITS, SAMPLING_POLICY, samplingLimits } from '../plot/sampling/contract.ts';
 import type { PlotViewport, SampledCurve, SamplingBudget, SamplingLimits } from '../plot/sampling/contract.ts';
+import {isAnalysisValue,isComplexValue} from './analysis-values.ts';
+import type {AnalysisEntry} from '../math/analysis/memo.ts';
+import {ANALYSIS_LIMITS} from '../math/analysis/values.ts';
 
 // У E2.5 усі чотири версії перевіряються консервативно; часткових кешів немає.
 export type DocumentVersions = Readonly<{
@@ -53,7 +56,7 @@ export interface PlotGeometry {
   // Existing plot input slots can hold a sampled curve or an atomic point.
   readonly curves: readonly (CalculatorRow & { readonly result: CalculatorResult<SampledCurve | NumericPoint> })[];
 }
-export interface ComputeSnapshot {readonly inspection?:CurveInspection; readonly network?:NetworkRequest; readonly rows: readonly CalculatorRow[]; readonly budget?: DocumentBudget; readonly plot?: PlotSnapshot;readonly realizeShuffle?:string;readonly environment?:PlotViewport }
+export interface ComputeSnapshot {readonly inspection?:CurveInspection; readonly network?:NetworkRequest; readonly rows: readonly CalculatorRow[]; readonly budget?: DocumentBudget; readonly plot?: PlotSnapshot;readonly realizeShuffle?:string;readonly environment?:PlotViewport;readonly complexMode?:true;readonly analysis?:readonly AnalysisEntry[];readonly analysisFailure?:CalculatorDiagnostic }
 export type ComputeInit = Readonly<{ type: 'init'; protocol: 1; sessionId: string }>;
 export type ComputeRequest = ComputationMetadata & Readonly<{
   type: 'evaluate'; sessionId: string; snapshot: ComputeSnapshot;
@@ -158,8 +161,9 @@ export function sameComputation(left: ComputationMetadata, right: ComputationMet
 const metadataKeys = ['documentEpoch', 'mathRevision', 'inputRevision', 'viewportRevision', 'requestId'];
 
 export function isComputeSnapshot(value: unknown): value is ComputeSnapshot {
-  if (!isWireData(value) || !record(value) || !keys(value, ['rows'], ['budget', 'plot', 'network','realizeShuffle','environment','inspection'])
+  if (!isWireData(value) || !record(value) || !keys(value, ['rows'], ['budget', 'plot', 'network','realizeShuffle','environment','inspection','complexMode','analysis','analysisFailure'])
     || !Array.isArray(value.rows) || value.rows.length > DOCUMENT_LIMITS.maxRows+2*TABLE_LIMITS.maxCells) return false;
+  if(value.complexMode!==undefined&&value.complexMode!==true||value.analysis!==undefined&&!analysisEntries(value.analysis)||value.analysisFailure!==undefined&&!diagnostic(value.analysisFailure))return false;
   if(value.inspection!==undefined&&(!isCurveInspection(value.inspection)||value.plot!==undefined||value.realizeShuffle!==undefined))return false;
   if(value.environment!==undefined&&(!value.realizeShuffle||value.plot!==undefined||!isViewport(value.environment)))return false;
   if(value.network!==undefined&&!isNetworkRequest(value.network,value.rows))return false;
@@ -234,6 +238,8 @@ function ast(value: unknown): boolean {
   if (record(value)) return keys(value, ['num']) && text(value.num);
   if (!Array.isArray(value) || !value.length) return false;
   if (value[0] === 'Call') return value.length >= 2 && token(value[1]) && value.slice(2).every(ast);
+  if (value[0] === 'PrimeCall') return value.length === 3 && token(value[1]) && ast(value[2]);
+  if (value[0] === 'Regression') return value.length === 3 && value.slice(1).every(ast);
   if(value[0]==='Polar')return value.length===4&&value.slice(1).every(ast);
   if(value[0]==='Parametric')return value.length===5&&value.slice(1).every(ast);
   if (value[0] === 'Point') return value.length === 3 && value.slice(1).every(ast);
@@ -249,7 +255,7 @@ function numericColor(value:unknown):boolean{
  return record(value)&&keys(value,['kind','rgb'])&&value.kind==='color'&&Array.isArray(value.rgb)&&value.rgb.length===3&&[0,1,2].every(i=>typeof (value.rgb as unknown[])[i]==='number'&&Number.isFinite((value.rgb as number[])[i])&&(value.rgb as number[])[i]>=0&&(value.rgb as number[])[i]<=1);
 }
 function calculatorValue(value: unknown): boolean {
-  if (numericPoint(value)||numericColor(value)) return true;
+  if (numericPoint(value)||numericColor(value)||isAnalysisValue(value)||isComplexValue(value)) return true;
   if(record(value)&&value.kind==='list')return keys(value,['kind','elementType','values','keys'],['slots'])&&(value.slots===undefined||validColumnSlots(value.slots,value.values))&&['empty','scalar','point','color'].includes(value.elementType as string)&&Array.isArray(value.values)&&Array.isArray(value.keys)&&value.values.length<=COLLECTION_LIMITS.maxElements&&value.keys.length===value.values.length&&value.keys.every(k=>typeof k==='string'&&k.length>0&&k.length<=COLLECTION_LIMITS.maxKeyLength)&&new Set(value.keys).size===value.keys.length&&(value.elementType==='empty'?value.values.length===0:value.elementType==='scalar'?value.values.every(n=>typeof n==='number'&&Number.isFinite(n)):value.elementType==='color'?value.values.every(numericColor):value.values.every(numericPoint));
   if(record(value)&&value.kind==='polygon')return keys(value,['kind','vertices','degenerate'])&&typeof value.degenerate==='boolean'&&Array.isArray(value.vertices)&&value.vertices.length>=3&&value.vertices.length<=1000&&value.vertices.every(p=>Array.isArray(p)&&p.length===2&&p.every(n=>typeof n==='number'&&Number.isFinite(n)));
   return record(value) && (value.kind === 'scalar'
@@ -259,6 +265,18 @@ function calculatorValue(value: unknown): boolean {
 function result(value: unknown, valid: (value: unknown) => boolean): boolean {
   return record(value) && (value.ok === true ? keys(value, ['ok', 'value']) && valid(value.value)
     : value.ok === false && keys(value, ['ok', 'diagnostic']) && diagnostic(value.diagnostic));
+}
+function analysisEntries(value:unknown):boolean {
+  if(!Array.isArray(value)||value.length>ANALYSIS_LIMITS.memoEntries)return false;
+  let units=0;const seen=new Set<string>();
+  return value.every(entry=>{
+    if(!record(entry)||!keys(entry,['key','outcome'])||!text(entry.key)||!entry.key||seen.has(entry.key))return false;
+    seen.add(entry.key);units+=entry.key.length;
+    return units<=ANALYSIS_LIMITS.memoKeyUnits&&result(entry.outcome,v=>typeof v==='number'&&Number.isFinite(v)||isAnalysisValue(v));
+  });
+}
+export function isAnalysisEntries(value:unknown):value is readonly AnalysisEntry[] {
+  return isWireData(value)&&analysisEntries(value);
 }
 function validSliderSources(value:unknown):boolean{try{copySliderBounds(value as never);return true;}catch{return false;}}
 function validResolvedSlider(value:unknown):boolean{
@@ -283,9 +301,10 @@ function calculatorDocument(value: unknown): boolean {
   return record(value) && keys(value, ['rows', 'symbols'],['shuffleProposal']) && Array.isArray(value.rows)
     && (value.shuffleProposal===undefined||Array.isArray(value.shuffleProposal)&&value.shuffleProposal.length<=DOCUMENT_LIMITS.maxRows&&value.shuffleProposal.every(entry=>record(entry)&&keys(entry,['rowId','orders'])&&token(entry.rowId)&&validShuffleOrders(entry.orders))&&new Set(value.shuffleProposal.map(entry=>entry.rowId)).size===value.shuffleProposal.length)
     && value.rows.length <= DOCUMENT_LIMITS.maxRows+2*TABLE_LIMITS.maxCells && value.rows.every(row =>
-      record(row) && keys(row, ['id', 'source', 'kind', 'parameters', 'dependencies', 'result'], ['tableExpression','symbol', 'ast','legacySyntax','parameterBounds','sliderBounds','sliderResult','sliderDependencies','shuffleOrders','connectPoints','featureBinding','tableCell','tableColumn','presentation','presentationResult','presentationDependencies','presentationHasShuffle'])
+       record(row) && keys(row, ['id', 'source', 'kind', 'parameters', 'dependencies', 'result'], ['recursive','tableExpression','symbol', 'ast','legacySyntax','parameterBounds','sliderBounds','sliderResult','sliderDependencies','shuffleOrders','connectPoints','featureBinding','tableCell','tableColumn','presentation','presentationResult','presentationDependencies','presentationHasShuffle'])
       && (row.tableExpression===undefined||typeof row.tableExpression==='string'&&row.tableExpression.length>0&&row.tableExpression.length<=REAL_LIMITS.maxSourceLength)
-      && token(row.id) && text(row.source) && (row.legacySyntax===undefined||row.legacySyntax===true) && ['expression', 'variable', 'function', 'curve', 'point', 'invalid'].includes(row.kind as string)
+       && token(row.id) && text(row.source) && (row.legacySyntax===undefined||row.legacySyntax===true) && ['expression', 'variable', 'function', 'curve', 'point', 'invalid','regression'].includes(row.kind as string)
+       && (row.recursive===undefined||row.recursive===true&&row.kind==='function')
       && strings(row.parameters) && strings(row.dependencies) && result(row.result, calculatorValue)
       && validTableRowMetadata(row) && validPresentationPublication(row)
       && (row.featureBinding===undefined||isFeatureBinding(row.featureBinding)&&row.source===featureSource(row.featureBinding))

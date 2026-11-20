@@ -28,6 +28,9 @@ import { fitPointViewport, zoomViewport } from './viewport.ts';
 import type { ZoomDirection } from './viewport.ts';
 import { createViewportLock } from './viewport-lock.ts';
 import { createViewportGesture } from './viewport-gesture.ts';
+import {createAnalysisScheduler} from '../workers/analysis-scheduler.ts';
+import {rowUsesAnalysis} from '../calculator/syntax/analysis-source.ts';
+import type {ComputeSnapshot} from '../workers/protocol.ts';
 
 export const EDITOR_CURVE_ID = 'editor-expression';
 export interface PlotDisplay {
@@ -42,6 +45,7 @@ export interface PlotDisplay {
   plots?: readonly PlotItemDisplay[];
   calculation?: CalculatorResult<CalculatorDocument>;
   plotErrors?: Readonly<Record<string,CalculatorDiagnostic>>;
+  analysisPhase?: 'waiting'|'error'|'cancelled';
 }
 export interface PlotItemDisplay extends Omit<PlotDisplay,'plots'|'calculation'> { readonly id:string; readonly source:string }
 type Scheduler = ReturnType<typeof createComputationScheduler>;
@@ -62,6 +66,8 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   let acceptedPresentation:{compatibility:string;rows:ReadonlyMap<string,EvaluatedRow>}|undefined;
   let accepted:{key:string;publication:ComputationPublication}|undefined;
   let staleNetwork:{epoch:number;frame:NetworkFrame;bases:ReadonlyMap<string,PlotPreview>}|undefined;
+  let analysisLane:ReturnType<typeof createAnalysisScheduler>|undefined;
+  let analysisTarget:{key:string;phase:'waiting'|'current'|'error'|'cancelled';projection:Pick<ComputeSnapshot,'analysis'|'analysisFailure'>}|undefined;
   const modelKeys=new WeakMap<object,number>();let nextModelKey=0;
   const modelKey=(model:object|undefined)=>{if(!model)return null;let key=modelKeys.get(model);if(key===undefined){key=++nextModelKey;modelKeys.set(model,key);}return key;};
   const target=()=>{
@@ -69,8 +75,11 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     const bindings=items.flatMap(i=>i.binding?[{rowId:i.id,binding:i.binding}]:[]);
     const network:NetworkRequest|undefined=s.document.network||bindings.length?{...(s.document.network?{model:s.document.network}:{}),bindings}:undefined;
     const viewport=planeViewport({...s.document.viewport,width,height}),selected=mathItems(s.document).find(i=>i.id===s.session.selectedItemId);
-    return {rows,network,hasWork:!!rows.length||!!network,source:selected?.source??'',selected,versions:s.versions,viewport,
-      key:JSON.stringify([rows,bindings,modelKey(network?.model),s.versions,viewport]),compatibility:JSON.stringify([rows,bindings,modelKey(network?.model),s.versions.documentEpoch,s.versions.mathRevision,s.versions.inputRevision,coordinateSettings(s.document.viewport),width,height])};
+    const complexMode=s.document.complexMode;
+    const base=JSON.stringify([rows,bindings,modelKey(network?.model),s.versions,viewport,complexMode]);
+    const analysis=analysisTarget?.key===base?analysisTarget:undefined;
+    return {rows,network,hasWork:!!rows.length||!!network,source:selected?.source??'',selected,versions:s.versions,viewport,base,complexMode,analysis,
+      key:base+(analysis?.phase??'waiting'),compatibility:JSON.stringify([rows,bindings,modelKey(network?.model),s.versions.documentEpoch,s.versions.mathRevision,s.versions.inputRevision,coordinateSettings(s.document.viewport),width,height,complexMode])};
   };
   const curveFit=createCurveFitCommand(store,currentCurve,fitOptions?.createFitScheduler);
   const viewportGestures=createViewportGesture(store,viewportLock,curveFit.cancel);
@@ -89,7 +98,8 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       return point?[curve,{...curve,id:item.id+':current',curve:undefined,preview:undefined,point,elementStyles:undefined,markerStyles:undefined,visible:root.visible&&root.pointVisible}]:[curve];
     });
     const selected=plots.find(p=>p.id===current.selected?.id),view=current.selected?presentation(current.selected):defaults;
-    lastDisplay={...next,...view,curve:selected?.curve,point:selected?.point,preview:selected?.preview,plots};
+    const analysisPhase=current.analysis?.phase??(current.rows.some(rowUsesAnalysis)&&isViewport(current.viewport)?'waiting':undefined);
+    lastDisplay={...next,...view,curve:selected?.curve,point:selected?.point,preview:selected?.preview,plots,analysisPhase:analysisPhase==='current'?undefined:analysisPhase};
     lastPresentation=presentationKey();display(lastDisplay);
   }
   function revoke(fenceAcceptance=true){if(fenceAcceptance)++acceptanceGeneration;previewBase=undefined;accepted=undefined;acceptedPresentation=undefined;}
@@ -126,13 +136,30 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   }
   function submit(){
     frame=undefined;if(disposed)return;const current=target();if(!current.hasWork||!isViewport(current.viewport))return;
+    if(!current.analysis&&current.rows.some(rowUsesAnalysis)){
+      analysisLane??=createAnalysisScheduler();
+      const request={key:current.base,phase:'waiting' as const,projection:{}};
+      analysisTarget=request;
+      const ticket=analysisLane.submit({rows:current.rows,viewport:current.viewport,...(current.complexMode?{complexMode:true as const}:{})},current.versions);
+      void ticket.completion.then(outcome=>{
+        if(disposed||analysisTarget!==request||target().base!==request.key)return;
+        if(outcome.status==='current'){
+          const {entries,diagnostic}=outcome.publication;
+          analysisTarget={key:request.key,phase:diagnostic?'error':'current',projection:{analysis:entries,...(diagnostic?{analysisFailure:diagnostic}:{})}};
+        }else if(outcome.status==='error'){
+          analysisTarget={key:request.key,phase:'error',projection:{analysisFailure:{code:'engine-error',message:outcome.failure.message,reason:outcome.failure.code}}};
+        }else return;
+        refresh();
+      });
+    }
     const generation=acceptanceGeneration;submittedKey=current.key;
-    const ticket=scheduler.submit({rows:current.rows,...(current.network?{network:current.network}:{}),plot:{curves:[],automatic:true,viewport:current.viewport}},current.versions);
+    const ticket=scheduler.submit({rows:current.rows,...(current.complexMode?{complexMode:true as const}:{}),...current.analysis?.projection,...(current.network?{network:current.network}:{}),plot:{curves:[],automatic:true,viewport:current.viewport}},current.versions);
     void ticket.completion.then(result=>{if(result.status==='current')accept(result.publication,current.key,generation);});
   }
   function refresh(){
     if(disposed)return;const previous=refreshGeneration;curveFit.revalidate();if(disposed||previous!==refreshGeneration)return;
     const current=target();
+    if(analysisTarget&&analysisTarget.key!==current.base){analysisTarget=undefined;analysisLane?.cancel();}
     if(wanted===current.key){if(lastDisplay&&lastPresentation!==presentationKey())show(lastDisplay);return;}
     const generation=++refreshGeneration,live=()=>!disposed&&generation===refreshGeneration;wanted=current.key;
     if(staleNetwork&&(staleNetwork.epoch!==current.versions.documentEpoch||staleNetwork.frame.networkId!==current.network?.model?.id))staleNetwork=undefined;
@@ -158,7 +185,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     if(!fitOptions||target().selected?.binding)return;const selected=currentGeometry(fitOptions.readExtent());if(!selected||'kind' in selected.value||selected.value.topology)return;
     const {current,publication}=selected;
     return {key:current.key+'|'+current.selected!.id,publication,versions:current.versions,
-      snapshot:{curve:current.rows.find(row=>row.id===current.selected!.id)!,rows:current.rows,viewport:{...store.getSnapshot().document.viewport,xMin:current.viewport.xMin,xMax:current.viewport.xMax,yMin:current.viewport.yMin,yMax:current.viewport.yMax},extent:{width,height},interval:{xMin:current.viewport.xMin,xMax:current.viewport.xMax}}};
+      snapshot:{curve:current.rows.find(row=>row.id===current.selected!.id)!,rows:current.rows,...(current.complexMode?{complexMode:true as const}:{}),...current.analysis?.projection,viewport:{...store.getSnapshot().document.viewport,xMin:current.viewport.xMin,xMax:current.viewport.xMax,yMin:current.viewport.yMin,yMax:current.viewport.yMax},extent:{width,height},interval:{xMin:current.viewport.xMin,xMax:current.viewport.xMax}}};
   }
   const unsubscribeScheduler=scheduler.subscribe(()=>{
     const previous=refreshGeneration;curveFit.revalidate();if(disposed||previous!==refreshGeneration)return;
@@ -177,7 +204,8 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       if(disposed||snapshot.history.transactionActive||!current.selected?.visible||!accepted||accepted.key!==current.key||!isViewport(current.viewport)||extent.width!==width||extent.height!==height||computation.phase!=='current'||computation.publication!==accepted.publication)return;
       const value=accepted.publication.geometry?.curves.find(r=>r.id===current.selected!.id&&r.source===current.selected!.source)?.result;
       if(!value?.ok||'kind'in value.value||value.value.topology==='region'||value.value.topology==='points')return;
-      return {key:current.key+'|'+current.selected.id,publication:accepted.publication,versions:current.versions,rows:current.rows,network:current.network,viewport:current.viewport,selectedId:current.selected.id};
+      return {key:current.key+'|'+current.selected.id,publication:accepted.publication,versions:current.versions,rows:current.rows,network:current.network,viewport:current.viewport,selectedId:current.selected.id,
+        ...(current.complexMode?{complexMode:true as const}:{}),...current.analysis?.projection};
     },
     zoom(direction:ZoomDirection,extent:Readonly<{width:number;height:number}>){if(disposed||viewportLock.getSnapshot()||store.getSnapshot().history.transactionActive)return false;return store.dispatch({type:'set-viewport',viewport:zoomViewport(store.getSnapshot().document.viewport,direction,extent)});},
     zoomAxis(axis:'x'|'y',direction:ZoomDirection,extent:Readonly<{width:number;height:number}>){
@@ -189,7 +217,16 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     canFitPoint:(extent:Readonly<{width:number;height:number}>)=>{const g=currentGeometry(extent);return !!g&&'kind' in g.value;},
     fitPoint(extent:Readonly<{width:number;height:number}>){const g=currentGeometry(extent);if(!g||!('kind' in g.value))return false;return store.dispatch({type:'set-viewport',viewport:fitPointViewport(store.getSnapshot().document.viewport,g.value.coordinates,extent)});},
     resize(w:number,h:number){if(disposed)return;if(width!==Math.floor(w)||height!==Math.floor(h))viewportGestures.cancel();if(disposed)return;width=Math.floor(w);height=Math.floor(h);refresh();},
+    cancelAnalysis(){
+      if(disposed||analysisTarget?.phase!=='waiting')return;
+      analysisTarget={key:analysisTarget.key,phase:'cancelled',projection:{analysisFailure:{code:'invalid-input',message:'Фоновий аналіз скасовано.',reason:'analysis-cancelled'}}};
+      analysisLane?.cancel();refresh();
+    },
+    retryAnalysis(){
+      if(disposed||!analysisTarget||analysisTarget.phase==='waiting')return;
+      analysisTarget=undefined;analysisLane?.restart();refresh();
+    },
     retry(){if(disposed)return;const generation=++refreshGeneration;curveFit.restart();if(disposed||generation!==refreshGeneration)return;revoke();scheduler.restart();if(disposed||generation!==refreshGeneration)return;wanted='';refresh();},
-    dispose(){if(disposed)return;disposed=true;staleNetwork=undefined;revoke();viewportGestures.dispose();unsubscribeLock();curveFit.dispose();if(frame!==undefined)clock.cancel(frame);unsubscribe();unsubscribeScheduler();scheduler.dispose();},
+    dispose(){if(disposed)return;disposed=true;analysisTarget=undefined;analysisLane?.dispose();staleNetwork=undefined;revoke();viewportGestures.dispose();unsubscribeLock();curveFit.dispose();if(frame!==undefined)clock.cancel(frame);unsubscribe();unsubscribeScheduler();scheduler.dispose();},
   };
 }

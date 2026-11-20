@@ -37,7 +37,16 @@ unsubscribe();
 scheduler.dispose();
 ```
 
-`submit({ rows, budget? }, versions)` синхронно повертає `{ requestId, completion }`. Source/ID і бюджети — E2.4; scheduler копіює вхід, не зберігає посилання на mutable дані власника. `requestId` генерується scheduler; усі чотири версії — невід'ємні safe integers. Немає parsing/evaluate у UI, patches, математичного кешу чи тривалого analysis Worker. Константи бюджетів E2.4 винесені в [limits.ts](../calculator/limits.ts) зі збереженням старих exports; protocol/scheduler не імпортують Compute Engine в головний потік.
+`submit({ rows, budget? }, versions)` синхронно повертає `{ requestId, completion }`. Source/ID і бюджети — E2.4; scheduler копіює вхід, не зберігає посилання на mutable дані власника. `requestId` генерується scheduler; усі чотири версії — невід'ємні safe integers. Немає parsing/evaluate у UI; інтерактивний Worker не виконує тривалі вузли P5. Константи бюджетів E2.4 винесені в [limits.ts](../calculator/limits.ts) зі збереженням старих exports; protocol/scheduler не імпортують Compute Engine в головний потік.
+
+<a id="analysis-lane-e75"></a>
+## Черга аналізу E7.5
+
+[analysis-scheduler.ts](analysis-scheduler.ts) і [analysis.worker.ts](analysis.worker.ts) не займають чергу `compute.worker.ts` або геометричного Fit. Власник у [plot/session.ts](../plot/session.ts) запускає окремий snapshot за наявності P5 source, паралельно із запитом звичайного кадру. Analysis Worker має один target; `init → ready → run → started → result` (або явна відмова). [Протокол](analysis-protocol.ts) має `purpose:'analysis'`, версію 1, `sessionId`, `requestId` і чотири ревізії. Початок задачі та повторні/чужі повідомлення не дають публікації. Входи й відповіді проходять bounded wire/точні поля/cloneability; максимум 256 результатів та 200 000 UTF-16 units ключів, також діють спільні wire caps.
+
+Скасування, supersede, `restart()` і `dispose()` від’єднують callbacks і **термінують Worker**: cancel не стоїть у повідомленнях за довгим синхронним циклом. Startup limit 5 s, watchdog 7 s після `run`, до одного автоматичного повтору актуального запиту за замовчуванням. Збій, скасування й відновлення видимі; зовнішня помилка не маскується під математичне число.
+
+Після завершення session повторно звіряє authored target, epoch, усі ревізії, viewport і розмір. Лише поточний готовий набір результатів надсилається до інтерактивного Worker для атомарної публікації зі звичайними рядками, NN і геометрією. Не завершений довгий вузол дає локальне «очікується» і не заважає новому NN-кадру. Старі результати не серіалізуються, не створюють history-команди та не дають Fit/inspection право використати непоточний кадр.
 
 Власник передає актуальні версії з document store при кожній зміні математичних залежностей. При заміні документа він передає новий `documentEpoch` разом із повним snapshot або одразу викликає `cancel()`. Scheduler знає останній переданий запит, а не читає store самостійно. У E2.5 усі revisions перевіряються консервативно, включно з input/viewport; тема не потребує submit. UI-інтеграція [E2.7c](../plot/README.md) відповідає за coalescing до rAF, debounce/flush тексту й позначення попереднього frame згідно з [§W](../../docs/IMPLEMENTATION_REFERENCE.md#workers).
 ## Черга, публікація та завершення

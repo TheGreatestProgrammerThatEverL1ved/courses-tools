@@ -26,6 +26,7 @@ import type { CurveStyle } from '../plot/styles.ts';
 import type { PointLabel } from '../plot/point-label.ts';
 
 export type DocumentCommand =
+  | { readonly type:'set-complex-mode'; readonly enabled:boolean }
   | { readonly type: 'network-initialization'; readonly settings:RandomSettings }
   | { readonly type: 'set-network'; readonly network?: Network }
   | { readonly type: 'resize-network'; readonly inputs:number; readonly hidden:readonly number[]; readonly outputs:number }
@@ -68,6 +69,7 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
   const requireNetwork=()=>{if(!network)throw Error('Мережу не створено.');return network;};
   let entities = document.entities;
   let viewport = document.viewport;
+  let complexMode=document.complexMode;
   let items=document.items;
   function patchMath(id:string|undefined,patch:Partial<MathItem>){
     const item=id?requireMathItem(document,id):mathItems(document)[0];
@@ -75,6 +77,9 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
     items=items.map(i=>i.id===item.id?{...item,...patch}:i);
   }
   switch (command.type) {
+    case 'set-complex-mode':
+      if(typeof command.enabled!=='boolean')throw Error('Некоректний комплексний режим.');
+      complexMode=command.enabled?true:undefined;break;
     case 'network-initialization':initialization=copyRandomSettings(command.settings);break;
     case 'set-network':network=command.network?copyNetwork(command.network):undefined;break;
     case 'resize-network':network=resizeNetwork(requireNetwork(),command.inputs,command.hidden,command.outputs);break;
@@ -184,5 +189,5 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
       throw new Error(`Невідома команда: ${String(unreachable)}`);
     }
   }
-  return copyDocument({ entities, viewport, items, network, initialization });
+  return copyDocument({ entities, viewport, items, network, initialization,...(complexMode?{complexMode}:{}) });
 }

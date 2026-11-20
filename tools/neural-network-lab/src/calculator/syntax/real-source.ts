@@ -6,12 +6,13 @@ import { checkTime, fail, GREEK_NAMES } from '../../math/contract.ts';
 import type { Limits } from '../../math/contract.ts';
 import { GREEK_GLYPHS } from '../../math/symbols.ts';
 import { isActivationName } from '../../math/activations.ts';
+import {normalizeAnalysisSource} from './analysis-source.ts';
 
 const commands = new Set([
   ...Object.keys(COLOR_NAMES),...Object.keys(COLLECTION_NAMES),...Object.keys(GEOMETRY_NAMES),...Object.keys(SCALAR_NAMES).filter(n=>/^[a-z]+$/.test(n)),
   'for','ldots','dots','le','leq','ge','geq','ne','neq','land','lor','neg','begin','end',
   'frac', 'dfrac', 'tfrac', 'sqrt', 'left', 'right', 'cdot', 'times', 'mathbin',
-  'pi', 'exponentialE', 'imaginaryI', 'infty', 'mathrm', 'operatorname', ...GREEK_NAMES,
+  'pi', 'exponentialE', 'imaginaryI', 'infty', 'mathrm', 'operatorname', 'prime','int','sum','prod','sim', ...GREEK_NAMES,
 ]);
 
 /** Lexical gate before the CE parser: no macros, styles, HTML or silent TeX stripping.
@@ -22,7 +23,7 @@ export function prepareRealSource(source: string, limits: Limits, deadline: numb
   if (typeof source !== 'string') fail('invalid-input', 'Source має бути LaTeX-рядком.');
   if (source.length > limits.maxSourceLength) fail('source-budget', 'Вираз перевищує ліміт довжини.');
   if (!source.trim()) fail('syntax-error', 'Порожній вираз.');
-  if(!legacy)source=source.replace(/∞/g,'\\infty').replace(/≤/g,'\\le ').replace(/≥/g,'\\ge ');
+  if(!legacy)source=normalizeAnalysisSource(source).replace(/∞/g,'\\infty').replace(/≤/g,'\\le ').replace(/≥/g,'\\ge ');
   if(/\\(?:begin|end)\s*\{(?!cases\})/.test(source))fail('unsupported-command','Підтримується лише середовище cases.');
   let index = 0;
   let tokens = 0;
@@ -64,7 +65,7 @@ export function prepareRealSource(source: string, limits: Limits, deadline: numb
       const open = groups.pop();
       if (!open || '({['.indexOf(open) !== ')}]'.indexOf(char)) fail('syntax-error', 'Незбалансовані дужки.');
       index++; prefixes = 0;
-    } else if (/[A-Za-z\u0370-\u03ff+\-−*/^_,=<>|!:&]/u.test(char)) {
+    } else if (/[A-Za-z\u0370-\u03ff+\-−*/^_,=<>|!:&]/u.test(char)||!legacy&&"'~∼".includes(char)) {
       prefixes = '+-−'.includes(char) ? prefixes + 1 : 0;
       index++;
     } else fail('syntax-error', 'Непідтримуваний символ у LaTeX.');
@@ -76,7 +77,7 @@ export function prepareRealSource(source: string, limits: Limits, deadline: numb
     // Reserved bare names are tokens too, never a product of letters. Keep
     // explicit operator styles and simple subscripts intact; source is retained.
     .replace(/\\(?:operatorname|mathrm)\s*\{\s*(?:\\mathrm\s*\{\s*)?[A-Za-z]+\s*\}\s*\}?|_\s*\{[A-Za-z0-9\u0370-\u03ff]+\}|_[A-Za-z0-9\u0370-\u03ff]|\\[A-Za-z]+|[A-Za-z]+/gu,
-      token => token==='nPr'&&!legacy?'\\operatorname{nnlabPermutation}':!legacy&&(token==='width'||token==='height') ? `\\operatorname{${token}}` : token==='theta'&&!legacy ? '\\theta' : token==='tau'&&!legacy ? '(2\\pi)' : token==='pi'&&!legacy ? '\\pi' : isActivationName(token) || !legacy&&(Object.hasOwn(SCALAR_NAMES,token)||Object.hasOwn(GEOMETRY_NAMES,token)||Object.hasOwn(COLOR_NAMES,token)||Object.hasOwn(COLLECTION_NAMES,token)||token==='for') ? `\\operatorname{${token}}` : token)
+       token => token==='nPr'&&!legacy?'\\operatorname{nnlabPermutation}':!legacy&&(token==='width'||token==='height') ? `\\operatorname{${token}}` : token==='theta'&&!legacy ? '\\theta' : token==='tau'&&!legacy ? '(2\\pi)' : token==='pi'&&!legacy ? '\\pi' : isActivationName(token) || !legacy&&(Object.hasOwn(SCALAR_NAMES,token)||Object.hasOwn(GEOMETRY_NAMES,token)||Object.hasOwn(COLOR_NAMES,token)||Object.hasOwn(COLLECTION_NAMES,token)||['for','with','measurementValue','measurementError','conj','conjugate','Re','Im','arg'].includes(token)) ? `\\operatorname{${token}}` : token)
     // Keep the Greek identifier variant; pinned CE otherwise reads GoldenRatio.
     .replace(/\\varphi(?![A-Za-z])/g, 'φ')
     // Unicode letters in simple subscripts otherwise become quoted CE strings.

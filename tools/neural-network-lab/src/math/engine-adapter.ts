@@ -15,11 +15,28 @@ import type { Limits, RealAst, RealExpression, RealOperator, Result } from './co
 import { prepareRealSource } from '../calculator/syntax/real-source.ts';
 import { normalizeSymbol } from './symbols.ts';
 import { ACTIVATIONS, isActivationName } from './activations.ts';
+import { COMPLEX_NAMES } from './complex.ts';
 
 export const COMPUTE_ENGINE_VERSION = '0.131.3';
 const numericLiteral = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const typeSymbols = new Set(['Nothing', 'Undefined']);
 const nonfiniteSymbols = new Set(['NaN', 'PositiveInfinity', 'NegativeInfinity', 'ComplexInfinity']);
+const extendedNames:Readonly<Record<string,string>>=Object.freeze({...COMPLEX_NAMES,measurementValue:'MeasurementValue',measurementError:'MeasurementError'});
+const internalAnalysis=new Set(['ScopedWith','Differentiate','Integral','SumOver','ProductOver','Recursive','Recur','FitModel','FitParameter','MeasurementLiteral','AnalysisFault','PrimeCall','PrimeFunction','Regression']);
+const endpoint=(x:unknown):unknown=>x==='PositiveInfinity'?['Unbounded',1]:x==='NegativeInfinity'||Array.isArray(x)&&x[0]==='Negate'&&x[1]==='PositiveInfinity'?['Unbounded',-1]:x;
+function analysisSyntax(op:string,children:unknown[]):unknown{
+  const [body,range]=children;
+  if(op==='Apply'&&Array.isArray(body)&&body[0]==='Derivative'&&body[2]===1&&children.length===2)
+    return ['PrimeCall',body[1],range];
+  if(op==='Apply'&&Array.isArray(body)&&body[0]==='PrimeFunction'&&children.length===2)
+    return ['PrimeCall',body[1],range];
+  if(op==='Derivative'&&(children.length===1||range===1)&&typeof body==='string')return ['PrimeFunction',body];
+  if(op==='D'&&children.length>=2&&children.length<=3)return ['Differentiate',range,body,...children.slice(2)];
+  if(['Integrate','Sum','Product'].includes(op)&&children.length===2&&Array.isArray(range)&&range[0]==='Tuple'&&range.length===4)
+    return [op==='Integrate'?'Integral':op==='Sum'?'SumOver':'ProductOver',range[1],body,
+      op==='Integrate'?endpoint(range[2]):range[2],op==='Integrate'?endpoint(range[3]):range[3]];
+  return [op,...children];
+}
 
 /** Read the original raw operator/operand tree. Numeric-leaf metadata retains
  * exact lexical numbers, not machine-rounded `num`, before AST validation.
@@ -32,9 +49,10 @@ function fromEngineRaw(raw: Expression, limits: Limits, deadline: number,colors=
     if (depth > limits.maxDepth) fail('depth-budget', 'Перевищено глибину дерева.');
     if (node.operator === 'Error') fail('syntax-error', 'Незавершений або некоректний вираз.');
     if (isFunction(node)) {
+      if(internalAnalysis.has(node.operator))fail('unsupported-node','Службовий вузол аналізу не є джерельним оператором.');
       if(!colors&&(isColorOperator(node.operator)||Object.hasOwn(COLOR_NAMES,node.operator)))fail('unsupported-node','Color function не належить попередньому синтаксичному профілю.');
       if (node.ops.length > limits.maxNodes - nodes) fail('node-budget', 'Перевищено розмір дерева.');
-      const op:string=node.operator==='RandomShuffle'?'Shuffle':node.operator==='nnlabPermutation'?'Permutation':node.operator==='Choose'?'Binomial':COLOR_NAMES[node.operator]??SCALAR_NAMES[node.operator]??GEOMETRY_NAMES[node.operator]??COLLECTION_NAMES[node.operator]??node.operator;
+      const op:string=node.operator==='RandomShuffle'?'Shuffle':node.operator==='nnlabPermutation'?'Permutation':node.operator==='Choose'?'Binomial':COLOR_NAMES[node.operator]??SCALAR_NAMES[node.operator]??GEOMETRY_NAMES[node.operator]??COLLECTION_NAMES[node.operator]??extendedNames[node.operator]??node.operator;
       const children=node.ops.map(arg=>walk(arg,depth+1));
       if(op==='At'&&children.length>2)return ['At',children[0],['List',...children.slice(1)]];
       const comparison=(name:unknown)=>['Less','LessEqual','Greater','GreaterEqual','Equal','NotEqual'].includes(String(name));
@@ -44,7 +62,7 @@ function fromEngineRaw(raw: Expression, limits: Limits, deadline: number,colors=
         for(let i=1;i<ends.length;i++)tests.push([op,ends[i-1][1],ends[i][0]]);
         return ['And',...tests];
       }
-      return [op,...children];
+      return colors?analysisSyntax(op,children):[op,...children];
     }
     if (isSymbol(node)) return node.symbol;
     // Serialize ONLY a numeric leaf. Serializing an entire tree may rewrite
@@ -145,6 +163,21 @@ export function validateRealAst(raw: unknown, limits: Limits, deadline: number):
       return Object.freeze([operator,...(offset===2?[node[1] as string]:[]),walk(node[offset],depth+1,[...path,offset]),...bindings]) as RealAst;
     }
     if(operator==='Unbounded'&&(node[1]!==1&&node[1]!==-1))fail('invalid-type','Некоректний нескінченний endpoint.');
+    if(['ScopedWith','Differentiate','Integral','SumOver','ProductOver','Recursive'].includes(operator)){
+      const binder=generatorBinder(node[1]);
+      if(operator==='Recursive'&&node.length!==4)fail('invalid-arity','Некоректний виклик рекурсії.');
+      return Object.freeze([operator,binder,...node.slice(2).map((v,i)=>walk(v,depth+1,[...path,i+2]))]) as RealAst;
+    }
+    if(operator==='FitModel'){
+      const names=node.slice(3,-1).map(generatorBinder);
+      if(new Set(names).size!==names.length)fail('invalid-symbol','Повторено локальний параметр регресії.');
+      return Object.freeze([operator,walk(node[1],depth+1,[...path,1]),walk(node[2],depth+1,[...path,2]),...names,walk(node.at(-1),depth+1,[...path,node.length-1])]) as RealAst;
+    }
+    if(operator==='AnalysisFault'){
+      if(typeof node[1]!=='string'||!node[1]||node[1].length>1000||typeof node[2]!=='string'||node[2].length>128)
+        fail('invalid-input','Некоректна діагностика аналізу.');
+      return Object.freeze(['AnalysisFault',node[1],node[2]] as const);
+    }
     if((operator==='Interval'||operator==='KeyedInterval')&&![node.at(-2),node.at(-1)].every(v=>v==='True'||v==='False'))fail('invalid-type','Інтервал потребує flags відкритих/закритих меж.');
     const operands: RealAst[] = [];
     if((operator==='ColumnFormula'||operator==='Column'||operator==='KeyedList'||operator==='KeyedShuffle'||operator==='KeyedRange'||operator==='KeyedInterval')){if(typeof node[1]!=='string'||!node[1]||node[1].length>(operator==='Column'||operator==='ColumnFormula'?1_000_000:operator==='KeyedShuffle'?200_000:4096))fail('invalid-type','Некоректне походження списку.');operands.push(node[1]);}
@@ -159,9 +192,18 @@ export function symbolsIn(ast: RealAst): readonly string[] {
   function walk(node:RealAst,locals:ReadonlySet<string>):void{
     if(typeof node==='string'){if(!locals.has(node)&&!Object.hasOwn(REAL_CONSTANTS,node)&&!['i','ImaginaryUnit','True','False'].includes(node))symbols.add(node);return;}
     if(!Array.isArray(node))return;
+    if(node[0]==='AnalysisFault')return;
     if(node[0]==='For'||node[0]==='KeyedFor'){
       const offset=node[0]==='KeyedFor'?2:1,scope=new Set(locals);
       for(const binding of node.slice(offset+1) as readonly (readonly RealAst[])[]){walk(binding[2],scope);scope.add(binding[1] as string);}walk(node[offset],scope);return;
+    }
+    if(['ScopedWith','Differentiate','Integral','SumOver','ProductOver','Recursive'].includes(node[0])){
+      walk(node[2],new Set([...locals,node[1] as string]));
+      node.slice(3).forEach(arg=>walk(arg as RealAst,locals));return;
+    }
+    if(node[0]==='FitModel'){
+      walk(node[1],locals);walk(node[2],locals);
+      walk(node.at(-1)!,new Set([...locals,...node.slice(3,-1) as string[]]));return;
     }
     for(let i=['Column','ColumnFormula','KeyedList','KeyedShuffle','KeyedRange','KeyedInterval'].includes(node[0])?2:1;i<node.length;i++)walk(node[i],locals);
   }
@@ -190,7 +232,7 @@ export function createEngineAdapter(angle:'radians'|'degrees'='radians') {
         part=prepareRealSource(part,limits,deadline,legacy);
         const raw=engine.withTimeLimit({ms:Math.max(1,deadline-performance.now()),label:'nnlab:row-parse'},()=>engine.parse(part,{form:'raw',preserveLatex:true,resolveSymbol:name=>{
           if(/^nnlabScoped\d+$/.test(name))return {type:'real'};
-          if(name==='nnlabPermutation'||isActivationName(name)||!legacy&&(Object.hasOwn(SCALAR_NAMES,name)||Object.hasOwn(GEOMETRY_NAMES,name)||Object.hasOwn(COLOR_NAMES,name)||Object.hasOwn(COLLECTION_NAMES,name)))return {type:'function'};
+           if(name==='nnlabPermutation'||isActivationName(name)||!legacy&&(Object.hasOwn(extendedNames,name)||Object.hasOwn(SCALAR_NAMES,name)||Object.hasOwn(GEOMETRY_NAMES,name)||Object.hasOwn(COLOR_NAMES,name)||Object.hasOwn(COLLECTION_NAMES,name)))return {type:'function'};
           const symbol=normalizeSymbol(name);return symbol?{type:scalarSymbols.has(symbol)||locals.has(symbol)?'real':'function'}:undefined;
         }}));
         checkTime(deadline);if(!raw)fail('syntax-error','Порожній вираз.');return fromEngineRaw(raw,limits,deadline,!legacy);
@@ -207,7 +249,7 @@ export function createEngineAdapter(angle:'radians'|'degrees'='radians') {
       const latex = prepareRealSource(source, limits, deadline);
       const tree=parseGeneratorSource(latex,(part,locals)=>{
         part=prepareRealSource(part,limits,deadline);
-        const raw=engine.withTimeLimit({ms:Math.max(1,deadline-performance.now()),label:'nnlab:parse'},()=>engine.parse(part,{form:'raw',preserveLatex:true,resolveSymbol:name=>/^nnlabScoped\d+$/.test(name)||locals.has(name)?{type:'real'}:name==='nnlabPermutation'||isActivationName(name)||Object.hasOwn(SCALAR_NAMES,name)||Object.hasOwn(GEOMETRY_NAMES,name)||Object.hasOwn(COLOR_NAMES,name)||Object.hasOwn(COLLECTION_NAMES,name)?{type:'function'}:undefined}));
+         const raw=engine.withTimeLimit({ms:Math.max(1,deadline-performance.now()),label:'nnlab:parse'},()=>engine.parse(part,{form:'raw',preserveLatex:true,resolveSymbol:name=>/^nnlabScoped\d+$/.test(name)||locals.has(name)?{type:'real'}:name==='nnlabPermutation'||isActivationName(name)||Object.hasOwn(extendedNames,name)||Object.hasOwn(SCALAR_NAMES,name)||Object.hasOwn(GEOMETRY_NAMES,name)||Object.hasOwn(COLOR_NAMES,name)||Object.hasOwn(COLLECTION_NAMES,name)?{type:'function'}:undefined}));
         checkTime(deadline);if(!raw)fail('syntax-error','Порожній вираз.');return fromEngineRaw(raw,limits,deadline);
       },limits,deadline);
       const rawAst=validateRealAst(lowerAngleMode(tree,angle),limits,deadline);

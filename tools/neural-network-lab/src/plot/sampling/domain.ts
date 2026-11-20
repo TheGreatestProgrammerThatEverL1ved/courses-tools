@@ -50,6 +50,7 @@ function powerSlope(a: Range, n: number, power: (x: number) => number): Range {
  */
 export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') => void, limits: Limits, bindings:Readonly<Record<string,SamplingRange>>={},parameterSymbol='x'): DomainAnalysis {
   let runtime: ReturnType<typeof createRealRuntime> | undefined;
+  const localLowerings=new Map<RealAst,RealAst|undefined>();
   let usesCollections=false;const pending=[ast];while(pending.length){const node=pending.pop()!;if(Array.isArray(node)){if(isCollectionOperator(node[0])){usesCollections=true;break;}pending.push(...(node as readonly RealAst[]).slice(1));}}
   const typedConstants=new Map<RealAst,NodeEnclosure>();
   const numericExponents = new Map<RealAst, Enclosure | undefined>();
@@ -167,6 +168,23 @@ export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') =
         : { range: unknown, slope: unknown, domain: 'uncertain' };
       if (!Array.isArray(node)) { const n = Number((node as { num: string }).num); return { range: [n, n], slope: [0, 0], domain: 'valid' }; }
       const [op, ...args] = node;
+      if(op==='AnalysisFault')return {domain:'invalid',range:unknown,slope:unknown};
+      if(op==='Differentiate'||op==='ScopedWith'){
+        if(!localLowerings.has(node)){
+          let work=0;
+          const charge=()=>{check();if(++work>limits.maxNodes)throw new RangeError('Бюджет побудови локального виразу.');};
+          const name=args[0] as string,at=args[2]??name;
+          try{
+            const body=substituteLocal(args[1],name,at,charge);
+            const derivative=op==='Differentiate'?symbolicDerivative(args[1],name,charge):undefined;
+            const lowered=op==='ScopedWith'?['WithArguments',at,body] as const:
+              derivative===undefined?undefined:['WithArguments',at,body,substituteLocal(derivative,name,at,charge)] as const;
+            localLowerings.set(node,lowered);
+          }catch(error){if(!(error instanceof RangeError))throw error;localLowerings.set(node,undefined);}
+        }
+        const lowered=localLowerings.get(node);
+        return lowered===undefined?uncertain():walk(lowered);
+      }
       if(isScalarFunction(op)){const constant=numericExponent(node);if(constant)return constant;}
       if(usesCollections){const constant=numericExponent(node);if(constant&&constant.domain!=='uncertain')return constant;}
       if(op==='Coordinate'){const pair=pointBounds(args[0]),axis=numericExponent(args[1]);return pair&&axis&&axis.range[0]===axis.range[1]&&(axis.range[0]===0||axis.range[0]===1)?pair[axis.range[0]]:uncertain();}
@@ -329,3 +347,4 @@ export function createDomainCheck(ast: RealAst, check: () => void, viewport: Plo
       ? 'outside' : enclosed.domain };
   };
 }
+import {symbolicDerivative,substituteLocal} from '../../math/analysis/derivative.ts';

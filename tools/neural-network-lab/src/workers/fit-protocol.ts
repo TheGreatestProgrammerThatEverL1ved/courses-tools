@@ -14,13 +14,13 @@ import type { BoundsAccuracy, BoundsInterval, EstimatedCurveBounds } from '../pl
 import type { CurveSingletonEvidence } from '../plot/sampling/singleton.ts';
 import { isViewport, PLOT_LIMITS, SAMPLING_LIMITS } from '../plot/sampling/contract.ts';
 import type { DomainInterval, DomainPiece, SamplingLimits } from '../plot/sampling/contract.ts';
-import { isCalculatorDiagnostic, isComputationMetadata, isWireData, sameComputation } from './protocol.ts';
-import type { ComputationMetadata } from './protocol.ts';
+import { isAnalysisEntries, isCalculatorDiagnostic, isComputationMetadata, isWireData, sameComputation } from './protocol.ts';
+import type { ComputationMetadata, ComputeSnapshot } from './protocol.ts';
 
 export const FIT_PROTOCOL_VERSION = 1;
 // Ті самі загальні WIRE_LIMITS; outcome має cap числової геометрії, без truncation.
 export const FIT_WIRE_LIMITS = Object.freeze({ maxOutcomeBytes: PLOT_LIMITS.maxGeometryBytes });
-export interface FitSnapshot {
+export interface FitSnapshot extends Pick<ComputeSnapshot,'analysis'|'analysisFailure'|'complexMode'> {
   readonly curve: CalculatorRow;
   readonly rows: readonly CalculatorRow[];
   readonly viewport: Viewport;
@@ -81,7 +81,8 @@ function accuracy(v: unknown): v is BoundsAccuracy {
     && (v.absoluteTolerance > 0 || v.relativeTolerance > 0);
 }
 function snapshot(v: unknown): v is FitSnapshot {
-  if (!record(v) || !keys(v, ['curve', 'rows', 'viewport', 'extent', 'interval', 'accuracy', 'limits'])
+  if (!record(v) || !keys(v, ['curve', 'rows', 'viewport', 'extent', 'interval', 'accuracy', 'limits'],['analysis','analysisFailure','complexMode'])
+    ||v.analysis!==undefined&&!isAnalysisEntries(v.analysis)||v.analysisFailure!==undefined&&!isCalculatorDiagnostic(v.analysisFailure)||v.complexMode!==undefined&&v.complexMode!==true
     || !record(v.viewport) || !keys(v.viewport, ['xMin', 'xMax', 'yMin', 'yMax'],['coordinates'])
     || !record(v.extent) || !keys(v.extent, ['width', 'height']) || !isViewport({ ...v.viewport, ...v.extent })
     || !interval(v.interval) || !Object.is(v.interval.xMin, v.viewport.xMin) || !Object.is(v.interval.xMax, v.viewport.xMax)

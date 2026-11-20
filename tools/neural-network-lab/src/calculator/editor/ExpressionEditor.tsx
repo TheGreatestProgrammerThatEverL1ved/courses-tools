@@ -45,8 +45,9 @@ export function ExpressionEditor({ store, source, itemId='editor-expression', in
     field.inlineShortcuts = {
       ...field.inlineShortcuts,
       for:'\\operatorname{for} ',
+      with:'\\operatorname{with} ',
       and:'\\land ',or:'\\lor ',
-      ...Object.fromEntries([...ACTIVATION_NAMES,...Object.keys(SCALAR_NAMES),...Object.keys(GEOMETRY_NAMES),...Object.keys(COLLECTION_NAMES),'cases'].map(name => [name, `\\operatorname{${name}}`])),
+      ...Object.fromEntries([...ACTIVATION_NAMES,...Object.keys(SCALAR_NAMES),...Object.keys(GEOMETRY_NAMES),...Object.keys(COLLECTION_NAMES),'cases','measurementValue','measurementError','conj','conjugate','Re','Im','arg'].map(name => [name, `\\operatorname{${name}}`])),
     };
     field.inlineShortcutTimeout = 0;
     field.value = source;

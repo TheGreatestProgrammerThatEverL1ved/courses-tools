@@ -7,7 +7,8 @@ export function regressionPairs(x:NumericList,y:NumericList):readonly (readonly 
   if(x.elementType!=='scalar'||y.elementType!=='scalar')fail('invalid-type','Регресія потребує числових списків або стовпців.');
   if((x.slots?.length??x.values.length)!==(y.slots?.length??y.values.length))
     fail('invalid-type','Для регресії довжини даних мають збігатися.');
-  if(x.slots?.errors?.length||y.slots?.errors?.length)fail('domain-error','Регресія потребує даних без помилок у комірках.');
+  if(x.slots?.errors?.length||y.slots?.errors?.length)
+    fail('domain-error','Регресія потребує даних без помилок у комірках.',{reason:'regression-cell-error'});
   const rhs=new Map(y.values.map((v,i)=>[y.slots?.positions[i]??i,v as number]));
   return x.values.flatMap((v,i)=>{const w=rhs.get(x.slots?.positions[i]??i);return w===undefined?[]:[[v as number,w] as const];});
 }
@@ -29,6 +30,7 @@ const rankError=():never=>fail('domain-error','Дані або модель ма
 const average=(v:readonly number[])=>v.reduce((s,n,i)=>s+(n-s)/(i+1),0);
 const norm=(v:readonly number[])=>Math.sqrt(v.reduce((s,n)=>s+n*n,0));
 const dot=(a:readonly number[],b:readonly number[])=>a.reduce((s,n,i)=>s+n*b[i],0);
+const maxMagnitude=(v:readonly number[])=>v.reduce((s,n)=>Math.max(s,Math.abs(n)),0);
 
 /** Scaled, reorthogonalized QR: avoid forming JᵀJ for rank testing or updates. */
 function qr(columns:readonly number[][],rhs:readonly number[],check:()=>void):number[]{
@@ -52,13 +54,46 @@ function qr(columns:readonly number[][],rhs:readonly number[],check:()=>void):nu
   return target;
 }
 
+/** Bounded finite-difference check of the actual loss, not the always
+ * nonnegative Gauss–Newton curvature JᵀJ. Work is charged by loss(). */
+function minimumEvidence(p:readonly number[],center:number,loss:(p:readonly number[])=>number):boolean{
+  if(!Number.isFinite(center))return false;
+  const steps=p.map(v=>2**-12*Math.max(1,Math.abs(v)));
+  let scale=center;
+  const probe=(i:number,sign:number,j?:number)=>{
+    const q=p.slice();q[i]+=sign*steps[i];if(j!==undefined)q[j]+=sign*steps[j];
+    const value=loss(q);scale=Math.max(scale,value);
+    return value;
+  };
+  const second=(i:number,j?:number)=>{
+    const hi=probe(i,1,j),lo=probe(i,-1,j);
+    if(!Number.isFinite(hi)||!Number.isFinite(lo)
+      ||Math.min(hi,lo)<center-64*Number.EPSILON*Math.max(center,hi,lo))return NaN;
+    return (hi-center)+(lo-center);
+  };
+  const diagonal=p.map((_,i)=>second(i));
+  if(diagonal.some(v=>!(v>0)))return false;
+  const h=p.map((_,i)=>p.slice(0,i+1).map((_,j)=>i===j?diagonal[i]:(second(i,j)-diagonal[i]-diagonal[j])/2));
+  const slack=128*Number.EPSILON*scale;
+  // Cholesky pivots fail closed on negative or unresolved curvature, including
+  // saddles whose coordinate-axis curvatures are all positive.
+  for(let i=0;i<h.length;i++)for(let j=0;j<=i;j++){
+    const value=h[i][j]-h[i].slice(0,j).reduce((s,v,k)=>s+v*h[j][k],0);
+    if(!Number.isFinite(value)||i===j&&!(value>slack))return false;
+    h[i][j]=i===j?Math.sqrt(value):value/h[j][j];
+  }
+  return true;
+}
+
 export function regress(pairs:readonly Pair[],names:readonly string[],model:(x:number,p:readonly number[])=>number,
   linear:boolean,check:()=>void):Regression{
   const n=names.length;
   if(!n||n>ANALYSIS_LIMITS.fitParameters||pairs.length>ANALYSIS_LIMITS.fitSamples)
     fail('operation-budget','Перевищено ліміт параметрів або даних регресії.');
   if(pairs.length<Math.max(2,n))rankError();
-  const ys=pairs.map(p=>p[1]),mean=average(ys),sst=ys.reduce((s,y)=>s+(y-mean)**2,0);
+  const ys=pairs.map(p=>p[1]),responseScale=maxMagnitude(ys);
+  const scaledResponse=responseScale?ys.map(y=>y/responseScale):ys,mean=average(scaledResponse);
+  const scaledSst=scaledResponse.reduce((s,y)=>s+(y-mean)**2,0);
   let evaluations=0;
   const run=(p:readonly number[])=>pairs.map(([x])=>{
     check();if(++evaluations>500_000)fail('operation-budget','Вичерпано бюджет оцінок регресії.');
@@ -71,7 +106,7 @@ export function regress(pairs:readonly Pair[],names:readonly string[],model:(x:n
     const base=run(zero),columns=names.map((_,i)=>run(zero.map((_,j)=>i===j?1:0)).map((v,j)=>v-base[j]));
     p=qr(columns,residual(base),check);
   }else{
-    if(sst===0)fail('domain-error','Нелінійна регресія не підтримує сталий відгук.',{reason:'regression-constant-response'});
+    if(scaledSst===0)fail('domain-error','Нелінійна регресія не підтримує сталий відгук.',{reason:'regression-constant-response'});
     p=names.map(()=>1);
     let r=residual(run(p)),error=norm(r),lambda=1e-3,converged=false;
     const jacobian=()=>p.map((v,i)=>{
@@ -86,7 +121,12 @@ export function regress(pairs:readonly Pair[],names:readonly string[],model:(x:n
           fail('domain-error','Пошук не зійшовся: модель втратила чисельний ранг під час ітерацій.',{reason:'regression-nonconvergence'});
         throw e;
       }
-      if(norm(undamped)<=1e-9*(1+norm(p))){converged=true;break;}
+      if(norm(undamped)<=1e-9*(1+norm(p))){
+        try{
+          converged=minimumEvidence(p,dot(r,r),q=>{const residuals=residual(run(q));return dot(residuals,residuals);});
+        }catch(e){if(!(e instanceof MathFailure)||!['domain-error','nonfinite-result'].includes(e.diagnostic.code))throw e;}
+        break;
+      }
       const scale=Math.max(...j.map(norm));
       const delta=qr(j.map((column,k)=>[...column,...p.map((_,i)=>k===i?Math.sqrt(lambda)*scale:0)]),[...r,...zero],check);
       const candidate=p.map((v,i)=>v+delta[i]);
@@ -98,7 +138,12 @@ export function regress(pairs:readonly Pair[],names:readonly string[],model:(x:n
     }
     if(!converged)fail('domain-error','Нелінійний підбір не зійшовся в межах бюджету.',{reason:'regression-nonconvergence'});
   }
-  const residuals=residual(run(p)),sse=dot(residuals,residuals),rmse=Math.sqrt(sse/pairs.length),rSquared=sst===0?null:1-sse/sst;
-  if(!Number.isFinite(sst)||!Number.isFinite(rmse)||rSquared!==null&&!Number.isFinite(rSquared))fail('nonfinite-result','Показники якості не є скінченними.');
+  // Form sums of dimensionless squares, then restore only the required
+  // scales. SSE/SST can be finite even when both raw sums would round to zero.
+  const residuals=residual(run(p)),residualScale=maxMagnitude(residuals);
+  const scaledSse=residualScale?residuals.reduce((sum,r)=>sum+(r/residualScale)**2,0):0;
+  const rmse=residualScale*Math.sqrt(scaledSse/pairs.length);
+  const rSquared=scaledSst===0?null:1-((residualScale/responseScale)*Math.sqrt(scaledSse/scaledSst))**2;
+  if(!Number.isFinite(scaledSst)||!Number.isFinite(rmse)||rSquared!==null&&!Number.isFinite(rSquared))fail('nonfinite-result','Показники якості не є скінченними.');
   return {kind:'regression',method:linear?'linear':'nonlinear',parameters:names.map((name,i)=>({name,value:p[i]})),residuals,rmse,rSquared};
 }

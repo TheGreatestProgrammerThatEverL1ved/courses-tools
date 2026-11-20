@@ -56,15 +56,23 @@ export function substituteLocal(tree:RealAst,name:string,value:RealAst,charge:()
 
 export function derivative(f:(x:number)=>number,x:number,symbolic?:()=>number):number{
   const y=f(x);
-  let before:number|undefined;
+  let before:number|undefined,previousGap=Infinity,contractions=0;
   const start=Math.max(1,Math.abs(x))*2**-10;
   for(let i=0;i<13;i++){
     const h=start/2**i,m=x-h,p=x+h,m2=x-h/2,p2=x+h/2;
     if(!(m<m2&&m2<x&&x<p2&&p2<p))break;
     try{
-      const l=(y-f(m))/(x-m),r=(f(p)-y)/(p-x),l2=(y-f(m2))/(x-m2),r2=(f(p2)-y)/(p2-x);
+      const ym=f(m),yp=f(p),ym2=f(m2),yp2=f(p2);
+      const l=(y-ym)/(x-m),r=(yp-y)/(p-x),l2=(y-ym2)/(x-m2),r2=(yp2-y)/(p2-x);
       const left=2*l2-l,right=2*r2-r,estimate=left/2+right/2,eps=2e-7*Math.max(1,Math.abs(estimate));
-      if(Number.isFinite(estimate)&&Math.abs(left-right)<=eps&&before!==undefined&&Math.abs(estimate-before)<=eps){
+      const gap=Math.abs(left-right),roundoff=(16*Number.EPSILON*Math.max(Math.abs(y),Math.abs(ym),Math.abs(yp),Math.abs(ym2),Math.abs(yp2)))/Math.min(x-m2,p2-x);
+      const agreement=2e-7*Math.max(Math.abs(left),Math.abs(right))+roundoff;
+      // An absolute slope floor would hide a small but stable corner. A
+      // near-zero smooth slope may instead show continued truncation decay.
+      contractions=Number.isFinite(previousGap)&&gap<previousGap&&gap<=previousGap/2?contractions+1:0;
+      previousGap=gap;
+      if(Number.isFinite(estimate)&&gap<=eps&&(gap<=agreement||i===12&&contractions>=3)
+        &&before!==undefined&&Math.abs(estimate-before)<=eps){
         if(!symbolic)return estimate;
         const exact=symbolic();
         if(Math.abs(exact-estimate)<=eps)return exact;
@@ -72,7 +80,7 @@ export function derivative(f:(x:number)=>number,x:number,symbolic?:()=>number):n
       before=estimate;
     }catch(e){
       if(!(e instanceof MathFailure)||!['domain-error','nonfinite-result'].includes(e.diagnostic.code))throw e;
-      before=undefined;
+      before=undefined;previousGap=Infinity;contractions=0;
     }
   }
   return fail('domain-error','Не підтверджено скінченну двосторонню похідну.',{reason:'derivative-undefined'});

@@ -402,9 +402,10 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
           for (const definition of definitions.values()) if (definition.kind === 'variable') scalars.add(definition.symbol);
           let parsedRaw = unwrap(parser.parseRow(row.body, scalars, remainingBudget(deadline),row.input.legacySyntax)).rawAst;
           const containsSelf=(node:unknown):boolean=>Array.isArray(node)&&(node[0]===row.symbol||node.slice(1).some(containsSelf));
-          if(!row.input.legacySyntax&&row.kind==='function'&&Array.isArray(parsedRaw)&&parsedRaw[0]==='Which'&&containsSelf(parsedRaw)){
+          let cases=parsedRaw;while(Array.isArray(cases)&&cases[0]==='Delimiter'&&cases.length===2)cases=cases[1];
+          if(!row.input.legacySyntax&&row.kind==='function'&&Array.isArray(cases)&&cases[0]==='Which'&&containsSelf(cases)){
             if(row.parameters.length!==1)reject('invalid-arity','Рекурсія підтримує один індекс.');
-            if(!parsedRaw.slice(2).some((n,i)=>i%2===0&&!containsSelf(n)))
+            if(!cases.slice(2).some((n,i)=>i%2===0&&!containsSelf(n)))
               reject('domain-error','Рекурсивне визначення потребує базової гілки.',{reason:'recursion-no-base'});
             row.recursive=true;
           }
@@ -460,8 +461,7 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
             if(['ScopedWith','Differentiate','Integral','SumOver','ProductOver'].includes(operator)){
               const name=generatorBinder(args[0]),had=locals.has(name);
               if(operator==='ScopedWith'&&had)reject('invalid-symbol','with не може захопити активний параметр.',{reason:'with-capture',symbol:name});
-              const mentions=(n:unknown):boolean=>n===name||Array.isArray(n)&&n.slice(1).some(mentions);
-              if(operator==='ScopedWith'&&!definitions.has(name)&&mentions(args[2]))
+              if(operator==='ScopedWith'&&!definitions.has(name)&&usesFreeName(args[2],name))
                 reject('cyclic-dependency','Права частина with не бачить власного локального визначення.',{reason:'with-cycle',symbol:name});
               const bounds=args.slice(2).map(arg=>walk(arg,depth+1));
               if(operator==='Differentiate'&&!bounds.length){
@@ -524,6 +524,26 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
               reject('invalid-arity', 'Кількість аргументів не відповідає параметрам функції.', { symbol });
             }
             return ['Call', symbol, ...args.map(arg => walk(arg, depth + 1))];
+          }
+          function usesFreeName(node:unknown,name:string):boolean{
+            checkTime(deadline);checkDocument();
+            const matches=(n:unknown)=>typeof n==='string'&&normalizeSymbol(n)===name;
+            if(!Array.isArray(node))return matches(node);
+            const [op,...args]=node;
+            const uses=(n:unknown)=>usesFreeName(n,name);
+            // A binder only shadows its body, not its bounds or RHS.
+            if(['ScopedWith','Differentiate','Integral','SumOver','ProductOver'].includes(op))
+              return (op==='Differentiate'&&args.length===2&&matches(args[0]))||args.slice(2).some(uses)||!matches(args[0])&&uses(args[1]);
+            if(op==='For'){
+              for(const binding of args.slice(1)){
+                if(!Array.isArray(binding)||binding[0]!=='Bind')continue;
+                if(uses(binding[2]))return true;
+                if(matches(binding[1]))return false;
+              }
+              return uses(args[0]);
+            }
+            if(op==='Restrict'&&name==='y')return uses(args[0]);
+            return matches(op)||args.some(uses);
           }
           let ast:CalculatorAst;
           if(row.regression){
@@ -610,7 +630,7 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
       }
       for (const row of rows) if (row.diagnostic) row.result = { ok: false, diagnostic: row.diagnostic };
 
-      const allowed=new Set<string>();let evaluatingRowId='',shuffleDraws=0;
+      const allowed=new Set<string>();let evaluatingRowId='',analysisRow:string|undefined,shuffleDraws=0;
       if(realizeShuffle){
         if(!byId.has(realizeShuffle))reject('invalid-input','Рядок shuffle відсутній.');
         const pending=[realizeShuffle];while(pending.length){checkDocument();const id=pending.pop()!;if(allowed.has(id))continue;allowed.add(id);pending.push(...byId.get(id)!.dependencies,...[...presentationRows.get(id)?.values()??[]].flatMap(field=>field.rows.flatMap(row=>[...row.dependencies])));}
@@ -624,7 +644,7 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
         if(extentOnly||!allowed.has(ownerId)||!allowed.has(evaluatingRowId)){if(stored)return stored.order;throw new MathFailure('invalid-input','Натисніть «Перемішати», щоб зберегти фактичну перестановку.',{reason:'unrealized-shuffle'});}
         const order=drawShuffleOrder(input.keys,meter),entries=proposals??[...(owner.input.shuffleOrders??[])],next=entries.filter(entry=>entry.site!==site||!sameShuffleKeys(entry.order,input.keys));next.push({site,order});
         let checked:ShuffleOrders;try{checked=copyShuffleOrders(next);}catch{throw new MathFailure('operation-budget','Збережені перестановки shuffle перевищують бюджет.');}realized.set(ownerId,[...checked]);shuffleDraws++;return order;
-      },...(mode.analysis?{analysis:mode.analysis}:{})};
+      },get analysisRow(){return analysisRow;},...(mode.analysis?{analysis:mode.analysis}:{})};
       const authoredSites=new WeakMap<WorkingRow,WeakMap<object,string>>();
       function sourceSite(owner:WorkingRow,node:CalculatorAst,deadline:number):string{
         let sites=authoredSites.get(owner);if(!sites){
@@ -726,8 +746,13 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
         function expandColumn(definition:WorkingRow,locals:ReadonlyMap<string,RealAst>,depth:number,overrides:ReadonlyMap<string,RealAst>):RealAst{
           const column=definition.input.tableColumn!,keys=[...tableKeys(column)],extent=overrides.size?keys.length:columnExtents.get(column.tableId)??keys.length;while(keys.length<extent){count(depth+1);keys.push(JSON.stringify([column.tableId,'virtual',keys.length]));}const metadata=JSON.stringify([column.tableId,keys]);
           if(!column.cellIds)return ['ColumnFormula',metadata,expand(definition.ast!,locals,depth+1,definition,overrides)];
-          const values=column.cellIds.map(id=>{const cell=byId.get(id)!;if(cell.ast===undefined||!overrides.size&&cell.diagnostic)return ['AbsentCell'] as RealAst;
-            try{return expandDefinition(cell,new Map(overrides),depth+1,overrides);}catch(error){if(error instanceof CalculatorFailure&&['unknown-symbol','dependency-error','invalid-type','cyclic-dependency'].includes(error.diagnostic.code))return ['AbsentCell'] as RealAst;throw error;}
+          // Blank authored cells are absent; a known source failure becomes a
+          // deferred diagnostic in the same slot, not silently missing data.
+          const fault=(d?:CalculatorDiagnostic):RealAst=>['AnalysisFault',d?.message??'Не вдалося обчислити комірку.',`table-cell:${d?.code??'invalid-input'}`];
+          const values=column.cellIds.map(id=>{const cell=byId.get(id)!;
+            if(!cell.body.trim())return ['AbsentCell'] as RealAst;
+            if(cell.ast===undefined||!overrides.size&&cell.diagnostic)return fault(cell.diagnostic);
+            try{return expandDefinition(cell,new Map(overrides),depth+1,overrides);}catch(error){if(error instanceof CalculatorFailure&&['unknown-symbol','dependency-error','invalid-type','cyclic-dependency'].includes(error.diagnostic.code))return fault(error.diagnostic);throw error;}
           });while(values.length<keys.length){count(depth+1);values.push(['AbsentCell']);}return ['Column',metadata,...values];
         }
         function expandDefinition(definition:WorkingRow,locals:ReadonlyMap<string,RealAst>,depth:number,overrides:ReadonlyMap<string,RealAst>):RealAst{
@@ -803,6 +828,7 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
       for (const id of order) {
         checkDocument();
         const row = byId.get(id)!;evaluatingRowId=row.boundOwner??id;
+        analysisRow=mode.analysis?JSON.stringify([evaluatingRowId,row.boundPath??'']):undefined;
         if (row.result) continue;
         const failures = sorted(row.dependencies).filter(dependency => !row.input.tableColumn?.cellIds?.includes(dependency)&&!byId.get(dependency)!.result?.ok);
         if (failures.length&&!row.contextual) {

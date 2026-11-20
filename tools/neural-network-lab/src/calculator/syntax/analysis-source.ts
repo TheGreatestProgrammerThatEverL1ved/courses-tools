@@ -1,3 +1,7 @@
+import {PRESENTATION_FIELDS,presentationTemplate} from '../../plot/presentation/model.ts';
+import type {PresentationField} from '../../plot/presentation/model.ts';
+import {MathFailure} from '../../math/contract.ts';
+
 /** Scope operators are recognized only outside balanced groups. */
 export function topSeparator(source:string,pattern:RegExp):{index:number;length:number}|undefined{
   let depth=0;
@@ -34,10 +38,17 @@ export function hasAnalysisSource(s:string):boolean{
     })();
 }
 
+/** Inspect only parsed math, not ordinary label text. */
+function presentationMathSources(field:PresentationField,source:string):readonly string[]{
+  if(PRESENTATION_FIELDS[field]!=='template')return [source];
+  try{return presentationTemplate(source).flatMap(p=>p.kind==='expression'?[p.source]:[]);}
+  catch(error){if(!(error instanceof MathFailure))throw error;return [];}
+}
+
 export function rowUsesAnalysis(row:import('../dependencies.ts').CalculatorRow):boolean{
   return (!row.legacySyntax&&[row.source,row.parameterBounds?.min,row.parameterBounds?.max,
     row.sliderBounds?.min,row.sliderBounds?.max,row.sliderBounds?.step].some(s=>s!==undefined&&hasAnalysisSource(s)))
-    ||Object.values(row.presentation??{}).some(hasAnalysisSource);
+    ||(Object.entries(row.presentation??{}) as [PresentationField,string][]).some(([field,source])=>presentationMathSources(field,source).some(hasAnalysisSource));
 }
 
 export function normalizeAnalysisSource(source:string):string{

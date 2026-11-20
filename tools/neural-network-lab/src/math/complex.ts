@@ -18,19 +18,37 @@ const angle=(z:Complex)=>{
   if(z.re===0&&z.im===0)fail('domain-error','Аргумент нуля не визначено.',{reason:'arg-zero'});
   return Math.atan2(z.im,z.re);
 };
-const multiply=(a:Complex,b:Complex)=>complex(a.re*b.re-a.im*b.im,a.re*b.im+a.im*b.re);
+const multiply=(a:Complex,b:Complex)=>{
+  const parts=(re:number,im:number,r:number,i:number)=>[re*r-im*i,re*i+im*r] as const;
+  const [re,im]=parts(a.re,a.im,b.re,b.im);
+  if(Number.isFinite(re)&&Number.isFinite(im))return complex(re,im);
+  // If both components fit, each individual product is bounded by the
+  // modulus (at most √2·MAX). Halve the larger operand before cancellation.
+  if(Math.max(Math.abs(a.re),Math.abs(a.im))<Math.max(Math.abs(b.re),Math.abs(b.im)))[a,b]=[b,a];
+  const [u,v]=parts(a.re/2,a.im/2,b.re,b.im);
+  return complex(2*u,2*v);
+};
 function divide(a:Complex,b:Complex):Complex{
   const scale=Math.max(Math.abs(b.re),Math.abs(b.im));
   if(scale===0)fail('domain-error','Комплексне ділення на нуль.',{reason:'divide-by-zero'});
   const u=b.re/scale,v=b.im/scale,d=u*u+v*v;
-  return complex((a.re/scale)*(u/d)+(a.im/scale)*(v/d),(a.im/scale)*(u/d)-(a.re/scale)*(v/d));
+  const parts=(re:number,im:number)=>[re*(u/d)+im*(v/d),im*(u/d)-re*(v/d)] as const;
+  const [re,im]=parts(a.re/scale,a.im/scale);
+  if(Number.isFinite(re)&&Number.isFinite(im))return complex(re,im);
+  // |a|/scale = |quotient|·√d, at most 2·MAX if both components
+  // are representable. Scale before dividing by the denominator magnitude.
+  const [r,i]=parts((a.re/4)/scale,(a.im/4)/scale);
+  return complex(4*r,4*i);
 }
 const log=(z:Complex)=>{
   const phase=angle(z),scale=Math.max(Math.abs(z.re),Math.abs(z.im));
   return complex(Math.log(scale)+Math.log(Math.hypot(z.re/scale,z.im/scale)),phase);
 };
 const exp=(z:Complex)=>{
-  const m=Math.exp(z.re);return complex(m*Math.cos(z.im),m*Math.sin(z.im));
+  const m=Math.exp(z.re),c=Math.cos(z.im),s=Math.sin(z.im);
+  if(Number.isFinite(m))return complex(m*c,m*s);
+  const half=Math.exp(z.re/2);
+  return complex((half*c)*half,(half*s)*half);
 };
 function power(a:Complex,b:Complex,max:number):Complex{
   if(Math.hypot(b.re,b.im)>max)fail('operation-budget','Показник комплексного степеня перевищує ліміт.');

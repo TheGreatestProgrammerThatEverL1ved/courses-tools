@@ -18,18 +18,18 @@ import { createExponentProof } from './exact-exponent.ts';
 import { ACTIVATIONS, isActivationName } from './activations.ts';
 import {complex,complexOperation} from './complex.ts';
 import {analysisUnavailable} from './analysis/memo.ts';
-import type {AnalysisAccess} from './analysis/memo.ts';
+import type {AnalysisAccess,AnalysisCapture} from './analysis/memo.ts';
 import type {AnalysisValue} from './analysis/values.ts';
 import {aggregate} from './analysis/aggregate.ts';
 import {integrate} from './analysis/integral.ts';
-import {derivative,substituteLocal,symbolicDerivative} from './analysis/derivative.ts';
+import {derivative,symbolicDerivative} from './analysis/derivative.ts';
 import {recurrence} from './analysis/recursion.ts';
 import {affineDegree,regressionPairs,regress} from './analysis/regression.ts';
 export type { Diagnostic, DiagnosticCode, Limits, RealExpression, Result } from './contract.ts';
 export { REAL_LIMITS } from './contract.ts';
 
 export interface RuntimeTrace {readonly checks:RealAst[];readonly guards:RealAst[];elements?:readonly RealAst[];scalar?:RealAst;point?:RealAst;domainFailure?:boolean}
-export interface RuntimeOptions {readonly analysis?:AnalysisAccess;readonly trace?:RuntimeTrace;readonly continuous?:ContinuousValue;readonly collectIntervals?:ContinuousDomain[];readonly shuffle?:(site:string,input:NumericList,meter:import('./collections.ts').CollectionMeter,extentOnly?:boolean)=>readonly string[]}
+export interface RuntimeOptions {readonly analysis?:AnalysisAccess;readonly analysisRow?:string;readonly trace?:RuntimeTrace;readonly continuous?:ContinuousValue;readonly collectIntervals?:ContinuousDomain[];readonly shuffle?:(site:string,input:NumericList,meter:import('./collections.ts').CollectionMeter,extentOnly?:boolean)=>readonly string[]}
 export type NumericBindings = Readonly<Record<string, number>>;
 
 export function createRealRuntime() {
@@ -73,6 +73,7 @@ export function createRealRuntime() {
         if(Array.isArray(node)&&node[0]==='Delimiter')return condition(node[1],[...path,1]);
         if(Array.isArray(node)&&node[0]==='ScopedWith'){
           const input=walk(node[3],[...path,3]);
+          collectionsSeen=true;
           return local(node[1] as string,input,exactAst(node[3]),()=>condition(node[2],[...path,2])?1:0)===1;
         }
         if(!Array.isArray(node)||!isConditionOperator(node[0]))fail('invalid-type','Потрібна boolean-умова.',{path});
@@ -286,17 +287,18 @@ export function createRealRuntime() {
       };
       const sample=(name:string,value:number,tree:RealAst,path:readonly number[])=>scalarValue(local(name,value,{num:String(value)},()=>walk(tree,path)));
       const stage=(node:RealAst,run:()=>number|AnalysisValue)=>{
-          let key=node;
+          const captures:AnalysisCapture[]=[];
           // Only closed values are transferable. Runtime plot bindings are
-          // never captured; explicitly evaluated lexical scalars may be.
+          // never captured; lexical scalars keep their value and proof origin.
           if(!analysisDepth)for(const name of symbolsIn(node)){
             const v=valueScope.get(name);
             if(typeof v!=='number')fail('invalid-type','Тривала операція потребує сталих меж і аргументів.',{reason:'dynamic-analysis'});
-            key=substituteLocal(key,name,{num:Object.is(v,-0)?'-0':String(v)},charge);
+            charge();
+            captures.push([name,v,symbolicScope.get(name)!]);
           }
-          return (options.analysis??analysisUnavailable())(key,()=>{
+          return (options.analysis??analysisUnavailable())(node,()=>{
             analysisDepth++;try{return run();}finally{analysisDepth--;}
-          });
+          },{row:options.analysisRow,captures,check:()=>checkTime(deadline)});
       };
       function walk(node: RealAst, path: readonly number[]): GeometryValue {
         checkTime(deadline);
@@ -318,12 +320,12 @@ export function createRealRuntime() {
         if(operator==='AnalysisFault')fail('domain-error',args[0] as string,{reason:args[1] as string});
         if(operator==='ScopedWith'){
           const value=walk(args[2],[...path,3]),tree=exactAst(args[2]);
+          collectionsSeen=true;
           return local(args[0] as string,value,tree,()=>{
             const result=walk(args[1],[...path,2]);
             // Exact exponent provenance uses the evaluated lexical source, not
             // a Float64 re-encoding of its value.
             selected.set(node,exactAst(args[1]));
-            collectionsSeen=true;
             return result;
           });
         }

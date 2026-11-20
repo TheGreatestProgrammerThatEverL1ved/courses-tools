@@ -194,6 +194,6 @@ export async function sampleExplicitCurve(prepared: PreparedExplicitCurve, viewp
   };
   return sampleNumericalCurve({
     evaluate: (x, remainingMs) => runtime.evaluateExplicitCurve(prepared, x, { maxTimeMs: Math.min(prepared.limits.maxTimeMs, remainingMs) }),
-    enclose: createDomainCheck(prepared.rawAst, check, viewport, prepared.limits),
+    enclose: createDomainCheck(prepared.rawAst, check, viewport, prepared.limits, prepared.complexMode),
   }, viewport, meter, control);
 }

@@ -48,10 +48,11 @@ function powerSlope(a: Range, n: number, power: (x: number) => number): Range {
  * Every authored child participates, including WithArguments and cancelled
  * factors. Unsupported bounds stay uncertain and cannot certify a bridge.
  */
-export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') => void, limits: Limits, bindings:Readonly<Record<string,SamplingRange>>={},parameterSymbol='x'): DomainAnalysis {
+export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') => void, limits: Limits, bindings:Readonly<Record<string,SamplingRange>>={},parameterSymbol='x',complexMode?:true): DomainAnalysis {
   let runtime: ReturnType<typeof createRealRuntime> | undefined;
   const localLowerings=new Map<RealAst,RealAst|undefined>();
   let usesCollections=false;const pending=[ast];while(pending.length){const node=pending.pop()!;if(Array.isArray(node)){if(isCollectionOperator(node[0])){usesCollections=true;break;}pending.push(...(node as readonly RealAst[]).slice(1));}}
+  const constantExpression=(node:RealAst)=>({source:'',rawAst:node,symbols:[],...(complexMode?{complexMode}:{})});
   const typedConstants=new Map<RealAst,NodeEnclosure>();
   const numericExponents = new Map<RealAst, Enclosure | undefined>();
   // A constant exponent must use the same operation order/rounding and raw
@@ -65,7 +66,7 @@ export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') =
     if (symbolsIn(node).length === 0) {
       check();
       runtime ??= createRealRuntime();
-      const result = runtime.evaluate({ source: '', rawAst: node, symbols: [] }, {}, limits);
+      const result = runtime.evaluate(constantExpression(node), {}, limits);
       check();
       enclosed = result.ok ? { range: [result.value, result.value], slope: [0, 0], domain: 'valid' }
         : { range: unknown, slope: unknown, domain: result.diagnostic.code === 'domain-error' ? 'invalid' : 'uncertain' };
@@ -135,7 +136,7 @@ export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') =
       if(Array.isArray(node)&&(node[0]==='List'||node[0]==='KeyedList'))return {domain:combine((node as readonly RealAst[]).slice(node[0]==='KeyedList'?2:1).map(typedDomain)),range:[0,0],slope:[0,0]};
       if(Array.isArray(node)&&node[0]==='Polygon')return {domain:combine((node as readonly RealAst[]).slice(1).map(typedDomain)),range:[0,0],slope:[0,0]};
       if(Array.isArray(node)&&isCollectionOperator(node[0])&&symbolsIn(node).length===0){
-        const old=typedConstants.get(node);if(old)return old;runtime??=createRealRuntime();const value=runtime.evaluateValue({source:'',rawAst:node,symbols:[]},{},limits);
+        const old=typedConstants.get(node);if(old)return old;runtime??=createRealRuntime();const value=runtime.evaluateValue(constantExpression(node),{},limits);
         const result:NodeEnclosure={domain:value.ok?'valid':value.diagnostic.code==='domain-error'?'invalid':'uncertain',range:[0,0],slope:[0,0]};typedConstants.set(node,result);return result;
       }
       return walk(node);
@@ -169,6 +170,10 @@ export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') =
       if (!Array.isArray(node)) { const n = Number((node as { num: string }).num); return { range: [n, n], slope: [0, 0], domain: 'valid' }; }
       const [op, ...args] = node;
       if(op==='AnalysisFault')return {domain:'invalid',range:unknown,slope:unknown};
+      // A real-only enclosure of the operand cannot diagnose a complex
+      // projection. Closed projections can use the actual typed runtime;
+      // otherwise no interval proof is available here.
+      if(complexMode&&['Re','Im','Argument','Conjugate'].includes(op))return numericExponent(node)??uncertain();
       if(op==='Differentiate'||op==='ScopedWith'){
         if(!localLowerings.has(node)){
           let work=0;
@@ -223,6 +228,7 @@ export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') =
         : children.some(c => c.domain === 'uncertain') ? 'uncertain' : 'valid';
       const ranges = children.map(c => c.range), [a, b] = ranges;
       const slopes = children.map(c => c.slope), [da, db] = slopes;
+      if(complexMode&&(['Sqrt','Root','Power','Ln','Log'].includes(op)&&a[0]<0||op==='Log'&&b&&b[0]<0))return uncertain();
       if(domain==='valid'&&(op==='Multiply'&&children.some(c=>c.range[0]===0&&c.range[1]===0&&c.slope[0]===0&&c.slope[1]===0)||['Add','Subtract','Negate'].includes(op)&&ranges.every(r=>r[0]===0&&r[1]===0)&&slopes.every(s=>s[0]===0&&s[1]===0)))return {domain:'valid',range:[0,0],slope:[0,0]};
       let range: Range = unknown, slope: Range = unknown;
       if (op === 'Delimiter' || op === 'identity') { range = a; slope = da; }
@@ -339,8 +345,8 @@ export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') =
 
 /** Чинний render gate: лише Y-класифікація поверх спільного raw-AST ядра.
  * Render не споживає partition і зберігає замкнені sampling-інтервали. */
-export function createDomainCheck(ast: RealAst, check: () => void, viewport: PlotViewport, limits: Limits): NumericalCurve['enclose'] {
-  const analysis = createDomainAnalysis(ast, check, limits);
+export function createDomainCheck(ast: RealAst, check: () => void, viewport: PlotViewport, limits: Limits, complexMode?:true): NumericalCurve['enclose'] {
+  const analysis = createDomainAnalysis(ast, check, limits, {}, 'x',complexMode);
   return (xMin, xMax) => {
     const enclosed = analysis.enclose({ xMin, xMax, xMinClosed: true, xMaxClosed: true });
     return { ...enclosed, domain: enclosed.domain === 'valid' && (enclosed.range[1] < viewport.yMin || enclosed.range[0] > viewport.yMax)

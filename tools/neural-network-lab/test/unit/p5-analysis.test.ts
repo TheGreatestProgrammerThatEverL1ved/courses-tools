@@ -7,10 +7,13 @@ import {createSnapshotEvaluator} from '../../src/workers/evaluate.ts';
 import {createTable,copyTable} from '../../src/calculator/tables/model.ts';
 import {calculatorRows} from '../../src/calculator/tables/projection.ts';
 import {createMathItem} from '../../src/state/items.ts';
-import {isComputeResponse} from '../../src/workers/protocol.ts';
+import {isAnalysisEntries,isComputeResponse} from '../../src/workers/protocol.ts';
 import {derivative} from '../../src/math/analysis/derivative.ts';
+import {integrate} from '../../src/math/analysis/integral.ts';
 import {defaultCoordinates} from '../../src/plot/coordinates/settings.ts';
 import {prepareSingleExpressionPaste} from '../../src/calculator/editor/clipboard.ts';
+import {rowUsesAnalysis} from '../../src/calculator/syntax/analysis-source.ts';
+import {sampleExplicitCurve} from '../../src/plot/sampling/explicit.ts';
 
 const sources=(...rows:string[])=>rows.map((source,i)=>({id:`row-${i}`,source}));
 function ok<T>(r:CalculatorResult<T>):T{assert.ok(r.ok,JSON.stringify(r));return r.value;}
@@ -22,9 +25,10 @@ const near=(actual:number,expected:number,eps:number)=>assert.ok(Math.abs(actual
 function analyze(rows:ReturnType<typeof sources>|ReturnType<typeof calculatorRows>){
   const memo=recordAnalysis();
   const worker=createCalculatorRuntime('radians',undefined,{analysis:memo.access,collectAnalysis:true});
-  ok(worker.evaluate(rows));
-  const entries=memo.entries(),reader=createCalculatorRuntime('radians',undefined,{analysis:readAnalysis(entries)});
-  return {entries,reader,results:ok(reader.evaluate(rows)).rows.map(r=>r.result)};
+  const computed=ok(worker.evaluate(rows)).rows.map(r=>r.result);
+  const entries=structuredClone(memo.entries());assert.ok(isAnalysisEntries(entries));
+  const reader=createCalculatorRuntime('radians',undefined,{analysis:readAnalysis(entries)});
+  return {entries,reader,computed,results:ok(reader.evaluate(rows)).rows.map(r=>r.result)};
 }
 
 test('E7.6 prime point, function, Leibniz, chain rule, local domain and dependency',()=>{
@@ -37,6 +41,15 @@ test('E7.6 prime point, function, Leibniz, chain rule, local domain and dependen
   near(derivative(x=>x*x,2),4,2e-7);
   const numeric=ok(rt.evaluate(sources('f(x)=sinh(x)',"f'(0)")));
   near(scalar(numeric.rows[1].result),1,2e-7);
+});
+
+test('E7.6 one-sided agreement is sensitive to a scaled corner, not a small smooth slope',()=>{
+  const inputs=sources('f(x)=relu(x/10000000)',"f'(0)",'g(x)=1e-7*x',"g'(0)",
+    'h(x)=sqrt(x)',"h'(0)","f'(1)");
+  const r=ok(createCalculatorRuntime().evaluate(inputs)).rows.map(row=>row.result);
+  error(r[1],'domain-error','derivative-undefined');near(scalar(r[3]),1e-7,1e-15);
+  error(r[5],'domain-error','derivative-undefined');near(scalar(r[6]),1e-7,1e-15);
+  near(derivative(x=>x**4,0),0,1e-15);
 });
 
 test('E7.7 typed integral: explicit projection, finite/reverse/zero/tail, pole and divergent tail',()=>{
@@ -53,6 +66,18 @@ test('E7.7 typed integral: explicit projection, finite/reverse/zero/tail, pole a
   error(r[9],'domain-error','integral-domain');error(r[10],'domain-error','integral-nonconvergence');
 });
 
+test('E7.7 an empty or initially decaying prefix is not enough evidence for an improper tail',()=>{
+  const {results:r}=analyze(sources('int_0^∞ relu(x-16) dx','int_{-∞}^0 relu(-x-16) dx',
+    'int_0^∞ (exp(-x)+relu(x-128)) dx'));
+  for(const result of r)error(result,'domain-error','integral-nonconvergence');
+});
+
+test('E7.7 off-grid probe breaks dyadic Simpson aliasing on a finite interval',()=>{
+  const result=integrate(x=>Math.sin(8*Math.PI*x)**2,0,1,()=>{});
+  near(result.value,.5,1e-10);
+  assert.ok(Math.abs(result.value-.5)<=result.error&&result.error<1e-9);
+});
+
 test('E7.8 aggregate identities, nested lexical index, dependency, limits and overflow',()=>{
   const inputs=sources('n=9','s=sum_(n=1)^4 n','prod_(n=1)^4 n','sum_(n=1)^4(n+sum_(n=1)^n n)','n+s',
     'sum_(n=3)^2 n','prod_(n=3)^2 n','sum_(n=0.5)^4 n','prod_(n=1)^400 100','sum_(n=1)^{250001} n',
@@ -61,6 +86,20 @@ test('E7.8 aggregate identities, nested lexical index, dependency, limits and ov
   for(const [i,n] of [[0,9],[1,10],[2,24],[3,30],[4,19],[5,0],[6,1],[10,10]])assert.equal(scalar(r[i]),n);
   error(r[7],'domain-error','integer-bounds');error(r[8],'nonfinite-result');error(r[9],'operation-budget');
   error(ok(createCalculatorRuntime().evaluate(inputs)).rows[1].result,'invalid-input','analysis-pending');
+});
+
+test('E7.8 a shared exact-work refusal stays in its row, even when a later row publishes the same aggregate',()=>{
+  const a=String.raw`sum_(n=1)^400 ((-8)^{\frac{1}{3}})`;
+  const b=String.raw`sum_(n=1)^400 ((-8)^{\frac{1}{3}}+1)`;
+  const rows=sources(`(${a})+(${b})`,b,b,`y=x+(${b})`);
+  const {computed,results,reader}=analyze(rows);
+  for(const r of [computed,results]){
+    error(r[0],'operation-budget');
+    assert.match(!r[0].ok?r[0].diagnostic.message:'',/точної перевірки показника/);
+    assert.equal(scalar(r[1]),-400);assert.equal(scalar(r[2]),-400);
+  }
+  const curve=ok(reader.prepareExplicitCurve(rows[3],rows));
+  assert.equal(ok(reader.evaluateExplicitCurve(curve,2)),-398);
 });
 
 test('E7.9 native table coefficients, paired sparse slots, revision update and audited quality',()=>{
@@ -88,6 +127,43 @@ test('E7.9 native table coefficients, paired sparse slots, revision update and a
   }
 });
 
+test('E7.9 native regression skips a blank, never an unknown or malformed cell',()=>{
+  const base=createTable(['x_1','y_1'],3);
+  for(const middle of ['', 'q', '1+']){
+    const table=copyTable({...base,columns:base.columns.map((c,j)=>({...c,cells:c.cells.map((cell,i)=>({...cell,source:(j?['1',middle,'5']:['-1','0','1'])[i]}))}))});
+    const rows=calculatorRows([table,createMathItem('y_1~m x_1+b','fit')]);
+    const {computed,results}=analyze(rows);
+    const index=(id:string)=>rows.findIndex(row=>row.id===id);
+    for(const r of [computed,results]){
+      const column=ok(r[index(table.columns[1].id)]);
+      assert.equal(column.kind,'list');assert.deepEqual(column.slots?.positions,[0,2]);
+      const fit=r[index('fit')];
+      if(middle){
+        const cell=r[index(table.columns[1].cells[1].id)];
+        error(cell,middle==='q'?'unknown-symbol':'syntax-error');
+        assert.deepEqual(column.slots?.errors?.map(e=>e.position),[1]);
+        assert.equal(column.slots?.errors?.[0].diagnostic.reason,middle==='q'?'table-cell:unknown-symbol':'table-cell:syntax-error');
+        error(fit,'domain-error','regression-cell-error');
+      }else{
+        assert.equal(column.slots?.errors?.length??0,0);
+        const v=ok(fit);assert.equal(v.kind,'regression');
+        near(v.parameters.find(p=>p.name==='m')!.value,2,1e-8);
+        near(v.parameters.find(p=>p.name==='b')!.value,3,1e-8);
+      }
+    }
+  }
+});
+
+test('E7.9 finite tiny residuals and response variation are not rounded to a perfect or constant fit',()=>{
+  const fit=ok(analyze(sources('L=[0,1,2]','M=[1e-200,2e-200,4e-200]','M~m L+b')).results[2]);
+  assert.equal(fit.kind,'regression');
+  near(fit.parameters.find(p=>p.name==='m')!.value/1e-200,1.5,1e-8);
+  near(fit.parameters.find(p=>p.name==='b')!.value/1e-200,5/6,1e-8);
+  fit.residuals.forEach((value,i)=>near(value/1e-200,[1/6,-1/3,1/6][i],1e-8));
+  near(fit.rmse/1e-200,Math.sqrt(1/18),1e-8);
+  assert.notEqual(fit.rSquared,null);near(fit.rSquared!,27/28,1e-8);
+});
+
 test('E7.10 nonlinear fit: independent exponential optimum, rank, constant response, nonconvergence',()=>{
   const x='L=[0,1,2,3]';
   const y='M=[2,3.2974425414002564,5.43656365691809,8.963378140676129]';
@@ -100,6 +176,18 @@ test('E7.10 nonlinear fit: independent exponential optimum, rank, constant respo
   error(analyze(sources(x,'M=[-1,-2,-3,-4]','M~exp(a L)')).results[2],'domain-error','regression-nonconvergence');
 });
 
+test('E7.10 a zero Gauss–Newton step is not enough at a maximum or mixed-direction saddle',()=>{
+  const {results:r}=analyze(sources('L=[-1,0,1]','M=[1,2,1]',
+    // With t=a-1, SSE=6-6t²+3t⁴. Reversing the sign of t² instead gives SSE=6+10t²+3t⁴.
+    'M~(a-1)*L+(a-1)^2','M~(b-1)*L-(b-1)^2',
+    // The coordinate directions have positive curvature but moving both parameters together lowers SSE.
+    'M~(c-1)*L+(d-1)*(L^2-0.5)+5*(c-1)*(d-1)'));
+  error(r[2],'domain-error','regression-nonconvergence');
+  const minimum=ok(r[3]);assert.equal(minimum.kind,'regression');
+  near(minimum.parameters[0].value,1,1e-9);near(minimum.rmse,Math.SQRT2,1e-9);
+  error(r[4],'domain-error','regression-nonconvergence');
+});
+
 test('E7.22 with nested lexical evaluation, missing/cycle and capture refusals',()=>{
   const r=ok(createCalculatorRuntime().evaluate(sources('a=9','a+1 with a=2','a','2*((a+b with a=2) with b=3)',
     'x+1 with x=2','x+u with x=2','z+1 with z=z+1','f(a)=a+1 with a=2',
@@ -110,6 +198,27 @@ test('E7.22 with nested lexical evaluation, missing/cycle and capture refusals',
   assert.equal(scalar(r[10]),8);assert.equal(scalar(r[11]),2);assert.equal(scalar(r[12]),-2);
   const pasted=prepareSingleExpressionPaste('a with a=2');assert.ok(pasted.ok);
   assert.equal(scalar(ok(createCalculatorRuntime().evaluate(sources(pasted.latex))).rows[0].result),2);
+});
+
+test('E7.22 only free RHS uses can refer to the unbound with name',()=>{
+  const {results:r}=analyze(sources('a+1 with a=(sum_(a=1)^2 a)','a+1 with a=(sum_(a=1)^a a)',
+    'a+1 with a=(a for a=[2])[1]'));
+  assert.equal(scalar(r[0]),4);error(r[1],'cyclic-dependency','with-cycle');
+  assert.equal(scalar(r[2]),3);
+});
+
+test('E7.22/E7.8 memo distinguishes authored fractions from identical Float64 decimals in both orders',()=>{
+  for(const rational of ['1/3','2/6','(sqrt(2)^2)/6']){
+    const compare=[rational,'0.333333333333333','0.3333333333333333'];
+    for(const ordered of [compare,[...compare].reverse()]){
+      const rows=sources(...ordered.flatMap(a=>[`((-8)^a) with a=${a}`,`(sum_(n=1)^1 ((-8)^{t with t=a})) with a=${a}`]));
+      const {computed,results}=analyze(rows);
+      for(const r of [computed,results])for(let i=0;i<r.length;i++){
+        if(ordered[i>>1]===rational)assert.equal(scalar(r[i]),-2);
+        else error(r[i],'domain-error','complex-in-real');
+      }
+    }
+  }
 });
 
 test('E7.5/E7.22 closed long dependencies reach curves without per-sample analysis or eager failure',()=>{
@@ -137,6 +246,14 @@ test('E7.23 authored recursion, Fibonacci with F(0)=F(1)=1, depth/overflow/no ba
   error(r[14],'operation-budget','recursion-steps');
 });
 
+test('E7.23 surrounding delimiters do not hide recursive cases or a missing base',()=>{
+  const {computed,results}=analyze(sources('p(n)=((cases(n<=1:1,n*p(n-1))))','p(5)',
+    'g(n)=(cases(n>0:g(n-1),g(n)))'));
+  for(const r of [computed,results]){
+    assert.equal(scalar(r[1]),120);error(r[2],'domain-error','recursion-no-base');
+  }
+});
+
 test('E7.24–25 complex principal operations, real refusals and unscaled world coordinates',async()=>{
   const inputs=sources('1+i','d=i^2','c=1/i','conj(1+i)','Re(1+i)','Im(1+i)','abs(3+4i)','arg(i)','arg(0)',
     'sqrt(-1)','ln(-1)','exp(i*pi)','root(-8,3)','exp(1000+i)','(i,0)');
@@ -155,4 +272,46 @@ test('E7.24–25 complex principal operations, real refusals and unscaled world 
   assert.ok(logResponse?.result.ok);
   assert.deepEqual(ok(logResponse.result.value.rows[0].result),{kind:'complex',re:-1,im:1});
   error(logResponse.geometry!.curves[0].result,'domain-error','complex-log-axis');
+});
+
+test('E7.24 complex exp checks the finite components, not the overflowing polar radius',()=>{
+  const rows=sources('exp(710+i*pi/4)','exp(710+i*pi/2)','exp(711+i*pi/4)');
+  const r=ok(createCalculatorRuntime('radians',undefined,{complexMode:true}).evaluate(rows)).rows.map(row=>row.result);
+  const v=ok(r[0]);assert.equal(v.kind,'complex');
+  // Independent high-precision reference: e^710 / sqrt(2).
+  for(const c of [v.re,v.im])near(c/1e308,1.5796728482882015,1e-14);
+  error(r[1],'nonfinite-result');error(r[2],'nonfinite-result');
+});
+
+test('E7.24 complex multiply and divide recover finite components after intermediate overflow',()=>{
+  const rows=sources('(1.5e308+0i)/(0.75+0.75i)','(1.7e308+1e307i)*(1.06+0.2i)',
+    '(1.7e308+0i)*(1.06+0i)','(1.5e308+0i)/(0.75+0i)','(1+i)*(1-i)');
+  const r=ok(createCalculatorRuntime('radians',undefined,{complexMode:true}).evaluate(rows)).rows.map(row=>row.result);
+  const scaled=(i:number,re:number,im:number)=>{
+    const v=ok(r[i]);assert.equal(v.kind,'complex');
+    near(v.re/1e308,re,5e-15);near(v.im/1e308,im,5e-15);
+  };
+  scaled(0,1,-1);scaled(1,1.782,.446);
+  error(r[2],'nonfinite-result');error(r[3],'nonfinite-result');
+  assert.deepEqual(ok(r[4]),{kind:'complex',re:2,im:0});
+});
+
+test('E7.25 explicit sampling respects a scalar projection of a closed complex subexpression',async()=>{
+  const rows=sources('y=x+Re(sqrt(-1))');
+  const runtime=createCalculatorRuntime('radians',undefined,{complexMode:true});
+  const viewport={xMin:-2,xMax:2,yMin:-3,yMax:3,width:128,height:128};
+  const curve=ok(runtime.prepareExplicitCurve(rows[0],rows));
+  const result=await sampleExplicitCurve(curve,viewport);
+  assert.equal(result.status,'sampled');assert.deepEqual(result.gaps,[]);
+  assert.equal(result.segments.length,1);
+  assert.deepEqual(result.segments[0][0],[-2,-2]);assert.deepEqual(result.segments[0].at(-1),[2,2]);
+  for(const [x,y] of result.segments[0])assert.equal(y,x);
+});
+
+test('analysis scheduling looks only at math inside presentation templates',()=>{
+  const row={id:'label',source:'y=x'};
+  assert.equal(rowUsesAnalysis({...row,presentation:{curveLabel:"x' with ∫ or ~"}}),false);
+  assert.equal(rowUsesAnalysis({...row,presentation:{curveLabel:"x' with ∫ or ~ = ${2}"}}),false);
+  assert.equal(rowUsesAnalysis({...row,presentation:{curveLabel:'sum = ${sum_(n=1)^{2} n}'}}),true);
+  assert.equal(rowUsesAnalysis({...row,presentation:{pointSize:'sum_(n=1)^2 n'}}),true);
 });

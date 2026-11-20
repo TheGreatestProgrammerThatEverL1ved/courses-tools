@@ -164,6 +164,19 @@ test('E7.9 finite tiny residuals and response variation are not rounded to a per
   assert.notEqual(fit.rSquared,null);near(fit.rSquared!,27/28,1e-8);
 });
 
+test('E7.9 refuses numerically non-affine basis probes rather than reporting a worse least-squares fit',()=>{
+  // At a=2 all predictions are exactly [2,4,6] (SSE=0). The Float64
+  // basis at a=1 instead gives [0,2,4], not a column we can extrapolate.
+  assert.deepEqual([1,2,3].map(x=>(1e16+2*x)-1e16),[2,4,6]);
+  const {computed,results}=analyze(sources('L=[1,2,3]','M=[2,4,6]',
+    'M~(10000000000000000+a*L)-10000000000000000','M~(16+b*L)-16'));
+  for(const r of [computed,results]){
+    error(r[2],'domain-error','regression-nonconvergence');
+    const fit=ok(r[3]);assert.equal(fit.kind,'regression');near(fit.parameters[0].value,2,1e-8);
+    near(fit.rmse,0,1e-8);
+  }
+});
+
 test('E7.10 nonlinear fit: independent exponential optimum, rank, constant response, nonconvergence',()=>{
   const x='L=[0,1,2,3]';
   const y='M=[2,3.2974425414002564,5.43656365691809,8.963378140676129]';
@@ -294,6 +307,23 @@ test('E7.24 complex multiply and divide recover finite components after intermed
   scaled(0,1,-1);scaled(1,1.782,.446);
   error(r[2],'nonfinite-result');error(r[3],'nonfinite-result');
   assert.deepEqual(ok(r[4]),{kind:'complex',re:2,im:0});
+});
+
+test('E7.24 complex division preserves a representable component even when the denominator ratio underflows',()=>{
+  const rows=sources('Im((1e308+0i)/(1e200+1e-200i))/1e-292','Re((1e308+0i)/(1e-200+1e200i))/1e-292',
+    '(1e308+0i)/(1e200+1e-200i)','Im((1+0i)/(1e200+1e-200i))',
+    'Im((1e308+0i)/(1e120+1e-200i))/1e-132','(5e-324+5e-324i)/(1+i)','(1+i)/(0+0i)',
+    'Im((1e308+2e-12i)/(1e120+1e-200i))/1e-132');
+  const r=ok(createCalculatorRuntime('radians',undefined,{complexMode:true}).evaluate(rows)).rows.map(row=>row.result);
+  // |b|² rounds to 1e400 in real arithmetic; the small nonzero
+  // component is ±(1e308·1e-200)/1e400 = ±1e-292.
+  near(scalar(r[0]),-1,1e-14);near(scalar(r[1]),1,1e-14);
+  const z=ok(r[2]);assert.equal(z.kind,'complex');near(z.re/1e108,1,1e-14);near(z.im/1e-292,-1,1e-14);
+  assert.equal(scalar(r[3]),0);
+  near(scalar(r[4]),-1,1e-14);
+  assert.deepEqual(ok(r[5]),{kind:'complex',re:Number.MIN_VALUE,im:0});
+  error(r[6],'domain-error','divide-by-zero');
+  near(scalar(r[7]),1,1e-14); // The other term contributes +2e-132, not the whole result.
 });
 
 test('E7.25 explicit sampling respects a scalar projection of a closed complex subexpression',async()=>{

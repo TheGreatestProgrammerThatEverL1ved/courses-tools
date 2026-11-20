@@ -27,6 +27,7 @@ export function affineDegree(tree:RealAst,parameters:ReadonlySet<string>):number
   return Infinity;
 }
 const rankError=():never=>fail('domain-error','Дані або модель мають недостатній ранг чи погану обумовленість.',{reason:'regression-rank'});
+const affineError=():never=>fail('domain-error','Числові проби не підтвердили афінність моделі регресії.',{reason:'regression-nonconvergence'});
 const average=(v:readonly number[])=>v.reduce((s,n,i)=>s+(n-s)/(i+1),0);
 const norm=(v:readonly number[])=>Math.sqrt(v.reduce((s,n)=>s+n*n,0));
 const dot=(a:readonly number[],b:readonly number[])=>a.reduce((s,n,i)=>s+n*b[i],0);
@@ -101,10 +102,32 @@ export function regress(pairs:readonly Pair[],names:readonly string[],model:(x:n
   });
   const residual=(values:readonly number[])=>ys.map((y,i)=>y-values[i]);
   const zero=Array<number>(n).fill(0);
-  let p:number[];
+  let p:number[],predictions:number[];
   if(linear){
     const base=run(zero),columns=names.map((_,i)=>run(zero.map((_,j)=>i===j?1:0)).map((v,j)=>v-base[j]));
     p=qr(columns,residual(base),check);
+    const agree=(observed:number,expected:number,scale:number)=>{
+      if(!Number.isFinite(observed)||!Number.isFinite(expected)||
+        Math.abs(observed-expected)>64*Number.EPSILON*Math.max(scale,Math.abs(observed),Math.abs(expected)))affineError();
+    };
+    // Structural affinity does not guarantee that the evaluated 0/1
+    // differences survive rounding. Independently double each basis
+    // displacement, and verify their superposition at the fitted point.
+    for(let i=0;i<n;i++){
+      let probe:number[];
+      try{probe=run(zero.map((_,j)=>i===j?2:0));}
+      catch(e){if(e instanceof MathFailure&&['domain-error','nonfinite-result'].includes(e.diagnostic.code))affineError();throw e;}
+      probe.forEach((v,j)=>agree(v-base[j],2*columns[i][j],Math.max(Math.abs(v),Math.abs(base[j]))));
+    }
+    predictions=run(p);
+    predictions.forEach((v,j)=>{
+      let expected=0,scale=Math.max(Math.abs(v),Math.abs(base[j]));
+      for(let i=0;i<n;i++){
+        const term=p[i]*columns[i][j];
+        expected+=term;scale=Math.max(scale,Math.abs(term));
+      }
+      agree(v-base[j],expected,scale);
+    });
   }else{
     if(scaledSst===0)fail('domain-error','Нелінійна регресія не підтримує сталий відгук.',{reason:'regression-constant-response'});
     p=names.map(()=>1);
@@ -137,10 +160,11 @@ export function regress(pairs:readonly Pair[],names:readonly string[],model:(x:n
       lambda*=8;if(lambda>1e12)break;
     }
     if(!converged)fail('domain-error','Нелінійний підбір не зійшовся в межах бюджету.',{reason:'regression-nonconvergence'});
+    predictions=run(p);
   }
   // Form sums of dimensionless squares, then restore only the required
   // scales. SSE/SST can be finite even when both raw sums would round to zero.
-  const residuals=residual(run(p)),residualScale=maxMagnitude(residuals);
+  const residuals=residual(predictions),residualScale=maxMagnitude(residuals);
   const scaledSse=residualScale?residuals.reduce((sum,r)=>sum+(r/residualScale)**2,0):0;
   const rmse=residualScale*Math.sqrt(scaledSse/pairs.length);
   const rSquared=scaledSst===0?null:1-((residualScale/responseScale)*Math.sqrt(scaledSse/scaledSst))**2;

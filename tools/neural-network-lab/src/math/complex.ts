@@ -28,17 +28,43 @@ const multiply=(a:Complex,b:Complex)=>{
   const [u,v]=parts(a.re/2,a.im/2,b.re,b.im);
   return complex(2*u,2*v);
 };
+const minNormal=2**-1022;
+function binaryParts(x:number):readonly [number,number]{
+  if(x===0)return [0,0];
+  const exponent=Math.min(1023,Math.floor(Math.log2(Math.abs(x))));
+  return [x/2**exponent,exponent];
+}
+function restoreScale(x:number,exponent:number):number{
+  if(x===0)return x;
+  const [mantissa,shift]=binaryParts(x),e=exponent+shift;
+  // Delay rounding to the subnormal grid until the last multiplication.
+  if(e < -1022)return (mantissa*2**(e+1074))*Number.MIN_VALUE;
+  if(e > 1023)return (mantissa*2**(e-1023))*2**1023;
+  return mantissa*2**e;
+}
 function divide(a:Complex,b:Complex):Complex{
   const scale=Math.max(Math.abs(b.re),Math.abs(b.im));
   if(scale===0)fail('domain-error','Комплексне ділення на нуль.',{reason:'divide-by-zero'});
   const u=b.re/scale,v=b.im/scale,d=u*u+v*v;
-  const parts=(re:number,im:number)=>[re*(u/d)+im*(v/d),im*(u/d)-re*(v/d)] as const;
-  const [re,im]=parts(a.re/scale,a.im/scale);
-  if(Number.isFinite(re)&&Number.isFinite(im))return complex(re,im);
-  // |a|/scale = |quotient|·√d, at most 2·MAX if both components
-  // are representable. Scale before dividing by the denominator magnitude.
-  const [r,i]=parts((a.re/4)/scale,(a.im/4)/scale);
-  return complex(4*r,4*i);
+  const ar=a.re/scale,ai=a.im/scale,br=u/d,bi=v/d;
+  const rr=ar*br,ii=ai*bi,ir=ai*br,ri=ar*bi,re=rr+ii,im=ir-ri;
+  const normal=(input:number,result:number)=>input===0||Math.abs(result)>=minNormal;
+  const normalProduct=(x:number,y:number,result:number)=>x===0||y===0||Math.abs(result)>=minNormal;
+  if(Number.isFinite(re)&&Number.isFinite(im)&&normal(a.re,ar)&&normal(a.im,ai)&&normal(b.re,br)&&normal(b.im,bi)&&
+    normalProduct(ar,br,rr)&&normalProduct(ai,bi,ii)&&normalProduct(ai,br,ir)&&normalProduct(ar,bi,ri))return complex(re,im);
+
+  // Evaluate each component of a·conj(b) with separate product exponents.
+  // A rounded-away b.im/scale can still contribute after multiplication by
+  // a.re. Dropping its square in the normalized denominator is harmless.
+  const [am,ae]=binaryParts(a.re),[an,af]=binaryParts(a.im);
+  const [bm,be]=binaryParts(b.re),[bn,bf]=binaryParts(b.im),[dm,de]=binaryParts(scale);
+  const denominator=d*dm*dm;
+  const component=(p:number,pe:number,q:number,qe:number)=>{
+    const e=p===0?qe:q===0?pe:Math.max(pe,qe);
+    const sum=(p===0?0:p*2**(pe-e))+(q===0?0:q*2**(qe-e));
+    return restoreScale(sum/denominator,e-2*de);
+  };
+  return complex(component(am*bm,ae+be,an*bn,af+bf),component(an*bm,af+be,-am*bn,ae+bf));
 }
 const log=(z:Complex)=>{
   const phase=angle(z),scale=Math.max(Math.abs(z.re),Math.abs(z.im));

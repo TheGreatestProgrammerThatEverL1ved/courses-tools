@@ -14,14 +14,16 @@ opencode .
 # /nn-execute-medium <текст одного зрозумілого погодженого goal>
 ```
 
-Потрібен сумісний runtime OpenCode V2 (перевірено на 2.3.2). Якщо керований runtime відстає або недоступний, `opencode --standalone .` запускає приватний. Не перезапускай чужих сесій; для перечитування конфігу використовуй `/reload` або `opencode reload`. Для OpenAI: `/connect` → **Sign in with ChatGPT**, не API key. `default_agent` для нової сесії — `nn-route` з Sol High; наявна сесія може мати окремо збережену модель. `/nn-execute` явно вибирає Sol High навіть після Flash.
+Потрібен сумісний runtime OpenCode V2 (перевірено на 2.3.2). Не перезапускай чужих сесій; для перечитування конфігу використовуй `/reload` або `opencode reload`. Для OpenAI: `/connect` → **Sign in with ChatGPT**, не API key. `default_agent` для нової сесії — `nn-route` з Sol High; наявна сесія може мати окремо збережену модель. `/nn-execute` явно вибирає Sol High навіть після Flash. Повний паралельний цикл перевірено через `run` **без** `--standalone`, а не через TUI.
 
-Еквіваленти для одного неінтерактивного запиту (не вставляй `/nn-execute` як текст звичайного `run`):
+Неінтерактивний запуск на **спільному локальному сервісі**, з кореня checkout (не вставляй `/nn-execute` як текст звичайного `run`):
 
 ```sh
-opencode run --standalone --agent nn-route --model 'openai/gpt-6.2-sol#high' 'Текст одного погодженого reviewer goal'
-opencode run --standalone --agent nn-route --model 'openai/gpt-6.2-sol#medium' 'Текст одного зрозумілого погодженого goal'
+opencode run --agent nn-route --model 'openai/gpt-6.2-sol#high' 'Текст одного погодженого reviewer goal'
+opencode run --agent nn-route --model 'openai/gpt-6.2-sol#medium' 'Текст одного зрозумілого погодженого goal'
 ```
+
+Якщо спільний сервіс недоступний або не проходить перевірку runtime нижче, `opencode --standalone .` або той самий `run` із `--standalone` — fallback для послідовної роботи. Standalone створює приватний runtime: окремий `opencode api --standalone` не під’єднується до нього, а API без прапора може піти до спільного сервісу. Не шукай порт чи credentials навмання і не використовуй API children у цьому режимі без окремо підтвердженого доступу саме до runtime parent.
 
 `/review-flash <обмежений diff або питання>` і `/design-hard <конкретний інваріант чи архітектурне питання>` відкривають review child; не змінюють модель parent і не є зовнішнім прийманням.
 ## Маршрути
@@ -41,14 +43,11 @@ opencode run --standalone --agent nn-route --model 'openai/gpt-6.2-sol#medium' '
 
 **Стабільні файли або єдиний writer.** `subagent` запускає child у Location parent, передаючи лише brief. Запиши повернений ID; паралельно роби незалежну роботу. Не опитуй child до сповіщення `<subagent>`. Follow-up через той самий `sessionID`; не починай дубль. Сповіщення `idle` не доводить, що parent інтегрував результат.
 
-**Конкурентні writers.** Нативний `subagent` не приймає directory; `cd` чи shell `workdir` не переприв’язує `read`/`edit`. Створи окрему гілку й worktree від конкретного base; перевір `HEAD`, гілку й чистоту кожного. Конфіг профілів має бути доступний в обох worktree. Перевір `opencode api session.get --param "sessionID=$PARENT_ID"`: це має бути *поточний parent* на тому самому runtime, а не інша сесія, відкрита в такому самому каталозі. Якщо CLI не бачить його, використовуй ваш explicit server/auth або лишай writers послідовними; не відправляй запити у випадковий runtime.
+**Конкурентні writers.** Нативний `subagent` не приймає directory; `cd` чи shell `workdir` не переприв’язує `read`/`edit`. Parent сам бере `PARENT_ID` зі свого `$OPENCODE_SESSION_ID`, без передачі ID користувачем. Перед API-мутаціями звір `opencode api get /api/info`, `session.get` для цього ID (точна фізична Location, очікувані agent/model/variant) і `GET /api/session/active`: **поточний ID має виконуватись саме на цьому runtime**. Сам збіг збереженого ID не доводить цього. Якщо прив’язку не підтверджено, не запускай API children; лишай один writer і використовуй нативний `subagent` послідовно. Створи окрему гілку й worktree від конкретного base для кожного конкурентного writer; перевір `HEAD`, гілку й чистоту. Конфіг та інструкції мають бути доступні в обох worktree.
 
-Приклад для одного child (Bash або Zsh з `jq`; `PARENT_ID`, абсолютний `WT`, вільна `BRANCH` і `BASE` — з ledger). Для іншого профілю підстав його `agent` та `Model.Ref` із таблиці; для Flash у create досить `providerID` та `id`, а `session.get` повертає `variant: "default"`. Не успадковуй модель parent:
+Приклад для одного child після перевірки власної сесії (Bash або Zsh з `jq`; абсолютний `WT`, вільна `BRANCH` і `BASE` — з ledger). Для іншого профілю підстав його `agent` та `Model.Ref` із таблиці; для Flash у create досить `providerID` та `id`, а `session.get` повертає `variant: "default"`. Не успадковуй модель parent:
 
 ```sh
-opencode api session.get --param "sessionID=$PARENT_ID" |
-  jq -e --arg p "$PARENT_ID" --arg d "$(pwd -P)" \
-    '(.data // .) | select(.id==$p and .location.directory==$d)' || exit
 git worktree add -b "$BRANCH" "$WT" "$BASE" || exit
 test "$(git -C "$WT" rev-parse HEAD)" = "$BASE" &&
 test "$(git -C "$WT" branch --show-current)" = "$BRANCH" &&
@@ -77,7 +76,7 @@ opencode api session.prompt --param "sessionID=$CHILD_ID" \
   -d "$(jq -nc --arg text "$BRIEF" '{text:$text}')"
 ```
 
-Для follow-up із worktree використовуй `session.prompt` за тим самим ID і звір Location, не запускай нового child. У parent чекай звіту або працюй незалежно. У CLI smoke `experimental.session.wait` — блокувальне очікування, не polling; після завершення `session.get` дає Location, agent, model, variant та busy/idle, а `session.message.list` — первинні результати інструментів. Щоб довести конкурентність, порівняй інтервали фактичного виконання, не лише час створення. Якщо wait завис, збережи первинну помилку й перевір active status; не передавай його worktree іншому writer, доки попередній не завершився або не скасований.
+Для follow-up із worktree використовуй `session.prompt` за тим самим ID і звір Location, не запускай нового child. Для API `session.create` з `parentID` та `session.prompt` OpenCode 2.3.2 сам доставляє в parent синтетичний `<subagent>` зі звітом; API описує відновлення parent, якщо в ньому немає staged revert. Користувач не пересилає результат. Не приймай перший звіт за завершення обох: після dispatch двох briefs parent може продовжувати незалежну роботу, а для явного бар’єра — обмежено в часі викликати `experimental.session.wait` для кожного **child ID**, не для себе. Wait блокується до завершення, це не polling і не сам звіт. `session.get` підтверджує Location, agent, model, variant, outcome та busy/idle, `session.message.list` дає первинні результати, якщо звіту недостатньо. Щоб довести конкурентність, порівняй інтервали фактичного виконання, не лише час створення. Якщо wait завис, збережи первинну помилку й перевір active status; не передавай його worktree іншому writer, доки попередній не завершився або не скасований.
 
 Інтегруй лише завершений пакет: звір `git status`, `git diff "$BASE" "$WORKER_SHA"` і scope, перевір ancestry та локальні перевірки. Parent застосовує перевірені коміти послідовно (`git cherry-pick "$WORKER_SHA"`); за конфлікту зупиняється і переглядає контракт. Після спільних перевірок — звичайний push лише робочої гілки й звірка remote SHA. Службові worktree прибирай лише коли writer завершився, дерево чисте, а коміти збережено; без `--force`. Детальні ролі й умови передачі — у [маршрутизації](OPENCODE_ROUTING.md#передача-та-інтеграція).
 ## Приклади планування
@@ -106,9 +105,23 @@ Desktop, 2026-11-20: CLI й доступний API runtime **2.3.2**, без п�
 | F — research із child | `/review-flash` → `ses_e07dbba9bffeBWwjxCMH61Uv2a` у repo Location: `searxng_searxng_web_search` повернув [офіційні Agents](https://opencode.ai/docs/agents/), Exa не викликався. За відсутності приватного SearXNG override у fixture Exa реально спрацював у `ses_e07df379affeA6KHcpahocTqdR`. |
 | G — без Strata | `XDG_CONFIG_HOME` на порожню папку, standalone `debug config`/`debug agents` у fixture з точним shared config: exit `0`, без Strata й desktop MCP. На desktop Strata `/v1/models` повернув connection refused, локальних inference-запитів не було. Laptop окремо не перевірено. |
 
-Fixture `/tmp/opencode/nn-orchestration.q34PXf` мала точну копію shared `opencode.jsonc`, власний Git base `55fc8c6e05d3bf581c3ca25968d00e509d20e226` і лише тестові `flash.txt` та `medium.txt` як цілі. У D/E обидва workers виконали `pwd -P && git branch --show-current && git rev-parse HEAD`, нативні `read` та `edit`/`patch` з відносними шляхами, `git diff --check`, status і локальний commit (exit `0`). Другий файл в кожному worktree та дерево parent до інтеграції лишилися незмінними. Контролер застосував `a8c05ed5a36573a518df2e920e6b310ae3b99f81` і `23dbcfb951185960528123f2eee1cf391b104e9f` послідовно; після цього обидва значення й спільний `git diff --check` пройшли, HEAD fixture — `3475f4b285bde468c04a1a64150342ccfd1e1af9`.
+Fixture `/tmp/opencode/nn-orchestration.q34PXf` мала точну копію shared `opencode.jsonc`, власний Git base `55fc8c6e05d3bf581c3ca25968d00e509d20e226` і лише тестові `flash.txt` та `medium.txt` як цілі. У D/E обидва workers виконали `pwd -P && git branch --show-current && git rev-parse HEAD`, нативні `read` та `edit`/`patch` з відносними шляхами, `git diff --check`, status і локальний commit (exit `0`). Другий файл в кожному worktree та дерево parent до інтеграції лишилися незмінними. Зовнішній контролер створив worktree, відправив API-запити й послідовно застосував `a8c05ed5a36573a518df2e920e6b310ae3b99f81` і `23dbcfb951185960528123f2eee1cf391b104e9f`. Обидва значення й спільний `git diff --check` пройшли, HEAD fixture — `3475f4b285bde468c04a1a64150342ccfd1e1af9`. Transcript `nn-route` містить два синтетичні `<subagent>`-звіти (`msg_1f8252440001PLF8xBzGHp0wXW`, `msg_1f825477b001ErRO15vYIJtrqx`) і відповіді на них, але не містить інструментальних викликів parent. Цей прохід не доводить автономної оркестрації.
 
 Первинна спроба D/E без явного `model` у `session.create`: Sol Medium зробив коміт, але Flash `ses_e07de9867ffeMkA97iLuow4ZOt` після першого shell не завершився; `wait` перевищив 150 с, child скасовано, записів він не зробив. Це не доказ причини збою. Описаний вище успішний варіант окремо звірив явний `Model.Ref` до dispatch. Smoke перевіряє ізоляцію штатних інструментів, а не довільного shell-коду чи стабільність endpoint під навантаженням.
+
+**Standalone probe.** У Sol High сесії `ses_e0662e3faffeleLSFt0Zg0A7VM` (`opencode run --standalone`) shell мав власний `OPENCODE_SESSION_ID`, але не мав експортованої адреси runtime. Окремий `opencode api --standalone get /api/session/active` завершився з `0`, проте не містив цього ID. Probe не звертався до спільного API й не запускав children. Це межа перевіреного CLI-шляху, не твердження, що приватний runtime неможливо під’єднати іншим способом.
+
+**Автономний D/E follow-up, desktop, 20.11.2026.** Один `opencode run --agent nn-route --model 'openai/gpt-6.2-sol#high'` на спільному runtime 2.3.2 (PID `16260`). Fixture мала побайтові копії `AGENTS.md`, `opencode.jsonc` і routing із `37363d3`; parent явно прочитав обидва файли інструкцій, а `opencode.jsonc` підключав routing. Приватні endpoints і credentials не копіювали. Спостерігач створив лише початкову fixture, запустив один parent prompt і незалежно звірив transcripts, Git та API metadata. Усі подальші мутації та інтеграцію виконав **сам `nn-route`**.
+
+| Роль | Session ID | Agent · model/variant | Location під `/tmp/opencode/nn-parent-check.nIDARD/` |
+| --- | --- | --- | --- |
+| Parent | `ses_e06634986ffe93Crk3LVqDCh2d` | `nn-route` · `openai/gpt-6.2-sol#high` | `base` |
+| Flash | `ses_e06627902ffezXbXaLDRPY7FKP` | `nn-work-flash` · `opencode/deepseek-v4.1-flash-free#default` | `flash` |
+| Medium | `ses_e066276daffe5cYlGmtKsIQEpI` | `nn-work-medium` · `openai/gpt-6.2-sol#medium` | `medium` |
+
+- **Прив’язка й dispatch.** Parent shell `call_4ae07328888947a8bd8bd626c6b7928f` звірив власний ID із `session.get` і `session.active` (`running`), `call_0ef550b770244116a5136fd7dfdf4206` створив два worktree від `96d3b25c4cd18ae14c9a47f93fe107b20bc4bde1`. Після create/move та звірки Location `call_fc1c1f7929504532a29cdb1932102a75` відправив обидва prompts (exit `0`), API одночасно бачив обох workers `running`. Busy→idle (мс): Flash `1795189239857–1795189268061`, Medium `1795189239882–1795189258665`, перекриття **18,783 с**.
+- **Повернення.** API створив у parent два `<subagent state="completed">`: `msg_1f99e39ab001zTxYLeDvvIgoNT` (Medium) і `msg_1f99e5e5e001vXA9De4VphZsB1` (Flash). У parent transcript лише один user prompt. Parent використав `experimental.session.wait` як бар’єр для обох child ID (`call_116ecec886b84234aadab04effd64194`, обидва exit `0`) і сам прочитав tool histories. Wait/read не потрібні для доставки автоматичного звіту; у smoke вони підтвердили готовність та первинні докази без втручання користувача.
+- **Інтеграція.** Worker transcripts підтвердили відносні `read` + `edit`/`patch` і shell без `workdir`. Parent `call_4c26ddf0dd8a467dadd52df08df40690` звірив чистоту робочих дерев, base та єдиний дозволений файл у кожному коміті. У `call_346379380f194d2199b32a7662bb748a` сам послідовно застосував `8664dfdfb19f8176126c984db0760fc3ae8bc31f` (Flash) і `523b04c5010ab498ddea5491609656fc33234ed2` (Medium). Обидва `cherry-pick`, перевірка двох значень, scope/ancestry, `git diff --check` і clean status пройшли; fixture HEAD `7d45ed73e6edd19a7010838d22e04469c9950024`. Продуктових файлів або тестів цей прохід не зачіпав.
 
 Попередні smoke `/design-hard`, High worker та Sol Medium research fallback збережені в [версії посібника на `958119b`](https://github.com/TheGreatestProgrammerThatEverL1ved/courses-tools/blob/958119b1dd173baa2df3f1fb0abeaeb591891d28/docs/OPENCODE_WORKFLOW.md#перевірка-на-desktop--2026-11-19); вони не є повторними тестами цього goal.
 

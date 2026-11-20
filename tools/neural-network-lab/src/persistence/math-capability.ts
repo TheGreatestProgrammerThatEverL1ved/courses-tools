@@ -1,11 +1,12 @@
 import type { LabDocument } from '../state/document.ts';
 import {hasAnalysisSource} from '../calculator/syntax/analysis-source.ts';
+import {presentationExpressions} from '../plot/presentation/model.ts';
 /** Explicit export marker distinguishes new files from released v1 files;
  * old authored scalar products keep their legacy lexical profile on import. */
-export function requiresExtendedMath(d:LabDocument):boolean {return d.items.some(i=>i.kind==='math'||i.kind==='table');}
+export function requiresExtendedMath(d:LabDocument):boolean {return d.complexMode===true||d.items.some(i=>i.kind==='math'||i.kind==='table');}
 
+const complexSource=(s:string)=>/\b(?:conj|conjugate|Re|Im|arg)\s*(?:\}|\(|\\left\s*\()/.test(s);
 export function p5Capabilities(d:LabDocument) {
-  const complexSource=(s:string)=>/\b(?:conj|conjugate|Re|Im|arg)(?:\s*\}|\s*\()/.test(s);
   let analysis=false,complex=d.complexMode===true;
   const inspect=(s?:string|null)=>{
     if(!s)return;
@@ -17,9 +18,10 @@ export function p5Capabilities(d:LabDocument) {
         inspect(item.source);inspect(item.parameterBounds?.min);inspect(item.parameterBounds?.max);
         inspect(item.sliderBounds?.min);inspect(item.sliderBounds?.max);inspect(item.sliderBounds?.step);
       }
-      Object.values(item.presentation??{}).forEach(inspect);
+      for(const source of presentationExpressions(item.presentation))inspect(source);
     }else if(item.kind==='table')for(const c of item.columns){
-      inspect(c.formula);for(const cell of c.cells)inspect(cell.source);Object.values(c.presentation??{}).forEach(inspect);
+      inspect(c.formula);for(const cell of c.cells)inspect(cell.source);
+      for(const source of presentationExpressions(c.presentation))inspect(source);
     }
   }
   return {analysis,complex};

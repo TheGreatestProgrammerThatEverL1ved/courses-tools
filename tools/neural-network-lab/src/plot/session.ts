@@ -31,6 +31,7 @@ import { createViewportGesture } from './viewport-gesture.ts';
 import {createAnalysisScheduler} from '../workers/analysis-scheduler.ts';
 import {rowUsesAnalysis} from '../calculator/syntax/analysis-source.ts';
 import type {ComputeSnapshot} from '../workers/protocol.ts';
+import type {ShuffleContext} from '../calculator/shuffle-command.ts';
 
 export const EDITOR_CURVE_ID = 'editor-expression';
 export interface PlotDisplay {
@@ -140,7 +141,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       analysisLane??=createAnalysisScheduler();
       const request={key:current.base,phase:'waiting' as const,projection:{}};
       analysisTarget=request;
-      const ticket=analysisLane.submit({rows:current.rows,viewport:current.viewport,...(current.complexMode?{complexMode:true as const}:{})},current.versions);
+      const ticket=analysisLane.submit({rows:current.rows,viewport:current.viewport,...(current.network?.bindings.length?{network:current.network}:{}),...(current.complexMode?{complexMode:true as const}:{})},current.versions);
       void ticket.completion.then(outcome=>{
         if(disposed||analysisTarget!==request||target().base!==request.key)return;
         if(outcome.status==='current'){
@@ -184,8 +185,10 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   function currentCurve(){
     if(!fitOptions||target().selected?.binding)return;const selected=currentGeometry(fitOptions.readExtent());if(!selected||'kind' in selected.value||selected.value.topology)return;
     const {current,publication}=selected;
+    const linkedIds=current.network?.bindings.length?new Set(current.network.bindings.map(({rowId})=>rowId)):undefined;
+    const network=linkedIds&&current.rows.some(row=>row.featureBinding?.sources.some(id=>linkedIds.has(id)))?current.network:undefined;
     return {key:current.key+'|'+current.selected!.id,publication,versions:current.versions,
-      snapshot:{curve:current.rows.find(row=>row.id===current.selected!.id)!,rows:current.rows,...(current.complexMode?{complexMode:true as const}:{}),...current.analysis?.projection,viewport:{...store.getSnapshot().document.viewport,xMin:current.viewport.xMin,xMax:current.viewport.xMax,yMin:current.viewport.yMin,yMax:current.viewport.yMax},extent:{width,height},interval:{xMin:current.viewport.xMin,xMax:current.viewport.xMax}}};
+      snapshot:{curve:current.rows.find(row=>row.id===current.selected!.id)!,rows:current.rows,...(network?{network}:{}),...(current.complexMode?{complexMode:true as const}:{}),...current.analysis?.projection,viewport:{...store.getSnapshot().document.viewport,xMin:current.viewport.xMin,xMax:current.viewport.xMax,yMin:current.viewport.yMin,yMax:current.viewport.yMax},extent:{width,height},interval:{xMin:current.viewport.xMin,xMax:current.viewport.xMax}}};
   }
   const unsubscribeScheduler=scheduler.subscribe(()=>{
     const previous=refreshGeneration;curveFit.revalidate();if(disposed||previous!==refreshGeneration)return;
@@ -199,6 +202,13 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   const unsubscribe=store.subscribe(refresh);refresh();
   return {
     viewportLock,viewportGestures,
+    shuffleContext(extent:Readonly<{width:number;height:number}>):ShuffleContext|undefined{
+      const current=target(),computation=scheduler.getSnapshot();
+      if(disposed||store.getSnapshot().history.transactionActive||extent.width!==width||extent.height!==height||!isViewport(current.viewport)
+        ||!accepted||accepted.key!==current.key||computation.phase!=='current'||computation.publication!==accepted.publication
+        ||current.rows.some(rowUsesAnalysis)&&(!current.analysis||current.analysis.phase==='waiting'))return;
+      return {metadata:accepted.publication.metadata,viewport:current.viewport,...(current.complexMode?{complexMode:true as const}:{}),...current.analysis?.projection};
+    },
     inspectionTarget(){
       const current=target(),snapshot=store.getSnapshot(),computation=scheduler.getSnapshot(),extent=fitOptions?.readExtent()??{width,height};
       if(disposed||snapshot.history.transactionActive||!current.selected?.visible||!accepted||accepted.key!==current.key||!isViewport(current.viewport)||extent.width!==width||extent.height!==height||computation.phase!=='current'||computation.publication!==accepted.publication)return;

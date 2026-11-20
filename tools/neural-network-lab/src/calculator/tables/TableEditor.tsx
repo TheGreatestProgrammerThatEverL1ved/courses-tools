@@ -1,4 +1,6 @@
 import {ShuffleControl} from '../ShuffleControl.tsx';
+import type {ReadShuffleContext} from '../shuffle-command.ts';
+import type {PlotViewport} from '../../plot/sampling/contract.ts';
 import {rowsWithShuffle} from '../shuffle-rows.ts';
 import {PresentationControls} from '../PresentationControls.tsx';
 import {useEffect,useState} from 'react';
@@ -17,7 +19,7 @@ function Draft({value,epoch,label,disabled,commit,paste}: {value:string;epoch:nu
   onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}if(e.key==='Escape'){e.preventDefault();setDraft(value);}}}
   onPaste={e=>{if(paste?.(e.clipboardData.getData('text/plain')))e.preventDefault();}}/>;
 }
-export function TableEditor({store,table,rows,waiting,disabled,epoch}:{store:DocumentStore;table:TableItem;rows:readonly EvaluatedRow[];waiting:boolean;disabled:boolean;epoch:number}){
+export function TableEditor({store,table,rows,waiting,disabled,epoch,readShuffleContext,viewport,analysisWaiting}:{store:DocumentStore;table:TableItem;rows:readonly EvaluatedRow[];waiting:boolean;disabled:boolean;epoch:number;readShuffleContext:ReadShuffleContext;viewport?:PlotViewport;analysisWaiting:boolean}){
  const [error,setError]=useState(''),byId=new Map(rows.map(r=>[r.id,r])),shuffle=rowsWithShuffle(rows);
  const length=Math.max(table.rowIds.length,...table.columns.map(c=>{const r=byId.get(c.id)?.result;return r?.ok&&r.value.kind==='list'?r.value.slots?.length??r.value.values.length:0;})),rowIds=Array.from({length},(_,i)=>table.rowIds[i]??'virtual/'+i);
  function change(edit:(t:TableItem)=>TableItem){try{
@@ -37,8 +39,8 @@ export function TableEditor({store,table,rows,waiting,disabled,epoch}:{store:Doc
    {c.formula!==null&&<Draft value={c.formula} label={`Формула ${c.symbol}`} epoch={epoch} disabled={disabled} commit={formula=>column(c.id,{formula:cellSource(formula)})}/>}
    <div className="table-column-actions"><button type="button" aria-label={`Стовпець ${c.symbol} ліворуч`} disabled={disabled||i===0} onClick={()=>moveColumn(i,-1)}>←</button><button type="button" aria-label={`Стовпець ${c.symbol} праворуч`} disabled={disabled||i===table.columns.length-1} onClick={()=>moveColumn(i,1)}>→</button><button type="button" aria-label={`Видалити стовпець ${c.symbol}`} disabled={disabled||table.columns.length<=2} onClick={()=>change(t=>copyTable({...t,columns:t.columns.filter(col=>col.id!==c.id)}))}>×</button></div>
    {i>0&&<div className="table-series-controls"><label><input type="checkbox" checked={c.visible} disabled={disabled} onChange={e=>column(c.id,{visible:e.target.checked})}/>Точки</label><label><input type="checkbox" checked={c.connectPoints} disabled={disabled} onChange={e=>column(c.id,{connectPoints:e.target.checked})}/>З’єднати</label><input type="color" aria-label={`Колір ${c.symbol}`} value={c.pointStyle.color==='theme'?'#c74440':c.pointStyle.color} disabled={disabled} onChange={e=>column(c.id,{pointStyle:{...c.pointStyle,color:e.target.value as `#${string}`},curveStyle:{...c.curveStyle,color:e.target.value as `#${string}`}})}/></div>}
-   {shuffle.has(c.id)&&<ShuffleControl store={store} rowId={c.id} disabled={disabled||waiting}/>}
-   {i>0&&shuffle.has(c.plotId)&&<ShuffleControl store={store} rowId={c.plotId} disabled={disabled||waiting}/>}
+    {shuffle.has(c.id)&&<ShuffleControl store={store} rowId={c.id} viewport={viewport} readContext={readShuffleContext} disabled={disabled||waiting||analysisWaiting}/>}
+    {i>0&&shuffle.has(c.plotId)&&<ShuffleControl store={store} rowId={c.plotId} viewport={viewport} readContext={readShuffleContext} disabled={disabled||waiting||analysisWaiting}/>}
    {i>0&&<PresentationControls sources={c.presentation} results={byId.get(c.plotId)?.presentationResult} waiting={waiting} epoch={epoch} disabled={disabled} change={presentation=>column(c.id,{presentation})}/>}
   </th>)}</tr></thead><tbody>{rowIds.map((rowId,j)=><tr key={rowId} data-table-row-id={rowId}><th scope="row"><span>{j+1}</span><details className="table-row-menu"><summary aria-label={`Дії рядка ${j+1} таблиці`}>⋯</summary><div className="table-row-actions"><button type="button" aria-label={`Рядок ${j+1} вище`} disabled={disabled||j===0||j>=table.rowIds.length} onClick={()=>moveRow(j,-1)}>↑</button><button type="button" aria-label={`Рядок ${j+1} нижче`} disabled={disabled||j>=table.rowIds.length-1} onClick={()=>moveRow(j,1)}>↓</button><button type="button" aria-label={`Видалити рядок ${j+1}`} disabled={disabled||table.rowIds.length===1||j>=table.rowIds.length} onClick={()=>change(t=>removeTableRow(t,rowId))}>×</button></div></details></th>{table.columns.map((c,i)=>{
    const result=byId.get(c.id)?.result,cell=c.cells[j],own=cell?byId.get(cell.id)?.result:undefined,list=result?.ok&&result.value.kind==='list'?result.value:undefined,k=list?.slots?.positions.indexOf(j)??-1;

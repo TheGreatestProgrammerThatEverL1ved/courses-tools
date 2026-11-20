@@ -1,7 +1,6 @@
 import {analysisIdentity,isAnalysisInput,isAnalysisResponse} from './analysis-protocol.ts';
 import type {AnalysisResponse} from './analysis-protocol.ts';
-import {createCalculatorRuntime} from '../calculator/dependencies.ts';
-import {recordAnalysis} from '../math/analysis/memo.ts';
+import {evaluateAnalysis} from './analysis-evaluate.ts';
 
 const scope=self as DedicatedWorkerGlobalScope;
 let sessionId:string|undefined,used=false;
@@ -11,7 +10,7 @@ const send=(response:AnalysisResponse)=>{
 };
 const fault=()=>send({type:'protocol-error',purpose:'analysis',protocol:1,sessionId:sessionId??'uninitialized'});
 scope.addEventListener('messageerror',fault);
-scope.addEventListener('message',(event:MessageEvent<unknown>)=>{
+scope.addEventListener('message',async(event:MessageEvent<unknown>)=>{
   const data=event.data;
   if(!isAnalysisInput(data)){fault();return;}
   if(data.type==='init'){
@@ -23,12 +22,7 @@ scope.addEventListener('message',(event:MessageEvent<unknown>)=>{
   const identity=analysisIdentity(data);
   try{
     send({...identity,type:'started'});
-    const {rows,viewport,complexMode}=data.snapshot;
-    const {width,height}=viewport;
-    const recorder=recordAnalysis(),runtime=createCalculatorRuntime(viewport.coordinates?.angle,{width,height},{analysis:recorder.access,complexMode,collectAnalysis:true});
-    const result=runtime.evaluate(rows);
-    const response:AnalysisResponse=result.ok?{...identity,type:'result',entries:recorder.entries()}
-      :{...identity,type:'result',entries:[],diagnostic:result.diagnostic};
+    const response:AnalysisResponse={...identity,type:'result',...await evaluateAnalysis(data.snapshot)};
     if(isAnalysisResponse(response))send(response);
     else send({...identity,type:'result',entries:[],diagnostic:{code:'document-budget',message:'Результат аналізу перевищує бюджет передачі.'}});
   }catch{send({...identity,type:'task-error'});}

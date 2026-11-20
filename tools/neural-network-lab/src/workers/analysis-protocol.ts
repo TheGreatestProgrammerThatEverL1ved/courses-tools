@@ -1,15 +1,14 @@
 import {isAnalysisEntries,isCalculatorDiagnostic,isComputationMetadata,isComputeSnapshot,isWireData} from './protocol.ts';
-import type {ComputationMetadata} from './protocol.ts';
+import type {ComputationMetadata,ComputeSnapshot} from './protocol.ts';
 import {isViewport} from '../plot/sampling/contract.ts';
 import type {PlotViewport} from '../plot/sampling/contract.ts';
 import type {CalculatorDiagnostic,CalculatorRow} from '../calculator/dependencies.ts';
 import type {AnalysisEntry} from '../math/analysis/memo.ts';
 import {exact,record} from './analysis-values.ts';
 
-export interface AnalysisSnapshot {
+export interface AnalysisSnapshot extends Pick<ComputeSnapshot,'network'|'complexMode'> {
   readonly rows: readonly CalculatorRow[];
   readonly viewport: PlotViewport;
-  readonly complexMode?: true;
 }
 type Session = Readonly<{purpose:'analysis';protocol:1;sessionId:string}>;
 export type AnalysisIdentity = Session & ComputationMetadata;
@@ -29,9 +28,10 @@ function cloneable(v:unknown):boolean{
 }
 
 export function isAnalysisSnapshot(v:unknown):v is AnalysisSnapshot {
-  if(!isWireData(v)||!record(v)||!exact(v,Object.hasOwn(v,'complexMode')?['rows','viewport','complexMode']:['rows','viewport'])
-    ||Object.hasOwn(v,'complexMode')&&v.complexMode!==true||!isViewport(v.viewport))return false;
-  const source={rows:v.rows};
+  if(!isWireData(v)||!record(v)||!Object.hasOwn(v,'rows')||!Object.hasOwn(v,'viewport')||!isViewport(v.viewport))return false;
+  if(Object.hasOwn(v,'complexMode')&&v.complexMode!==true||Object.hasOwn(v,'network')&&v.network===undefined)return false;
+  const {viewport:_,...source}=v;
+  if(Object.keys(source).some(key=>!['rows','network','complexMode'].includes(key)))return false;
   return isComputeSnapshot(source)&&new Set(source.rows.map(r=>r.id)).size===source.rows.length;
 }
 export function isAnalysisInput(v:unknown):v is AnalysisInput {

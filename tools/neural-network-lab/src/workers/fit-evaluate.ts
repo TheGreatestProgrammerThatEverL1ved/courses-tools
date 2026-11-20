@@ -1,4 +1,4 @@
-import {resolveFeatureRows} from './feature-evaluate.ts';
+import {featureInputRows,resolveFeatureRows} from './feature-evaluate.ts';
 import {createSamplingMeter} from '../plot/sampling/explicit.ts';
 import { createCalculatorRuntime } from '../calculator/dependencies.ts';
 import { estimateExplicitCurveBounds } from '../plot/sampling/bounds.ts';
@@ -29,7 +29,8 @@ export function createFitEvaluator(injected?: ReturnType<typeof createCalculator
     if (left < 1) return { result: { status: 'preparation-failed', diagnostic: { code: 'time-budget', message: 'Вичерпано час fit до підготовки.' } } };
     const limits = snapshot.limits.preparation;
     const meter=createSamplingMeter(snapshot.limits.sampling);meter.start=startTime;
-    const resolved=snapshot.rows.some(row=>row.featureBinding)?await resolveFeatureRows(runtime,snapshot.rows,meter,cancelled,{...limits,maxTimeMs:Math.min(limits.maxTimeMs,left),maxDocumentTimeMs:Math.min(limits.maxDocumentTimeMs,left)}):{rows:snapshot.rows};
+    const {baseRows,networkRows}=featureInputRows(snapshot.rows,snapshot.network);
+    const resolved=baseRows.some(row=>row.featureBinding)?await resolveFeatureRows(runtime,baseRows,meter,cancelled,{...limits,maxTimeMs:Math.min(limits.maxTimeMs,left),maxDocumentTimeMs:Math.min(limits.maxDocumentTimeMs,left)},snapshot.network,networkRows):{rows:baseRows};
     if(!resolved||cancelled())return undefined;
     const prepared = runtime.prepareExplicitCurve(resolved.rows.find(r=>r.id===snapshot.curve.id)??snapshot.curve, resolved.rows, { ...limits,
       maxTimeMs: Math.min(limits.maxTimeMs, left), maxDocumentTimeMs: Math.min(limits.maxDocumentTimeMs, left) });

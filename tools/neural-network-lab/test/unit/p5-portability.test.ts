@@ -2,10 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDocumentStore} from '../../src/state/store.ts';
 import {createMathItem} from '../../src/state/items.ts';
+import {createEmptyDocument} from '../../src/state/document.ts';
 import {exportPortable,readPortable} from '../../src/persistence/serialize.ts';
 import {calculatorRows} from '../../src/calculator/tables/projection.ts';
 import {createCalculatorRuntime} from '../../src/calculator/dependencies.ts';
 import {recordAnalysis} from '../../src/math/analysis/memo.ts';
+import type {PortableWork} from '../../src/persistence/schema.ts';
+
+const capture=(store:ReturnType<typeof createDocumentStore>)=>{
+  const {document,workspace,session:selection,work,resources}=store.getSnapshot();
+  return {document,workspace,selection,work,resources};
+};
+const omit=(data:PortableWork,...capabilities:string[])=>new Blob([JSON.stringify({...data,
+  requiredCapabilities:data.requiredCapabilities.filter(c=>!capabilities.includes(c))})]);
 
 test('P5 authored modes/history/capabilities and fresh analyses after import',async()=>{
   const store=createDocumentStore();
@@ -34,7 +43,7 @@ test('P5 authored modes/history/capabilities and fresh analyses after import',as
   assert.equal(value('fit').kind,'regression');
   assert.deepEqual(value('editor-expression'),{kind:'complex',re:1,im:1});
   const v=value('projection');assert.equal(v.kind,'scalar');assert.ok(Math.abs(v.value-1/3)<=1e-8);
-  for(const bad of ['calculator.analysis.v1','calculator.complex.v1','future.unknown']){
+  for(const bad of ['calculator.extended-real.v1','calculator.analysis.v1','calculator.complex.v1','future.unknown']){
     const candidate=JSON.parse(original);
     candidate.requiredCapabilities=candidate.requiredCapabilities.filter((c:string)=>c!==bad);
     if(bad.startsWith('future'))candidate.requiredCapabilities.push(bad);
@@ -42,4 +51,48 @@ test('P5 authored modes/history/capabilities and fresh analyses after import',as
   }
   data.document.complexMode=false;
   await assert.rejects(readPortable(new Blob([JSON.stringify(data)])),/режим/);
+});
+
+test('released P4 literal labels are not P5 expressions, and invalid interpolation drafts round-trip unchanged',async()=>{
+  const pointLabel="Bob's point ~ Re(z) with ∫",curveLabel='point ${2+3} ~ sum_(n=1)^4 n';
+  const store=createDocumentStore({...createEmptyDocument(),items:[
+    {...createMathItem('(1,2)','point'),presentation:{pointLabel,curveLabel}},
+  ]});
+  const previous=JSON.parse(await (await exportPortable(capture(store))).text()) as PortableWork;
+  assert.ok(previous.requiredCapabilities.includes('plot.dependent-presentation.v1'));
+  assert.ok(!previous.requiredCapabilities.includes('calculator.analysis.v1'));
+  assert.ok(!previous.requiredCapabilities.includes('calculator.complex.v1'));
+  const old=await readPortable(omit(previous,'calculator.analysis.v1','calculator.complex.v1'));
+  assert.deepEqual(old.document,capture(store).document);
+  const result=createCalculatorRuntime().evaluate(calculatorRows(old.document.items));
+  assert.ok(result.ok);
+  assert.deepEqual(result.value.rows[0].presentationResult?.curveLabel,{ok:true,value:'point 5 ~ sum_(n=1)^4 n'});
+
+  const draft="Bob's draft ${\\operatorname{Re}(2)} ${sum_{n=1}^4";
+  store.dispatch({type:'set-presentation',id:'point',sources:{pointLabel:draft,curveLabel}});
+  const file=await exportPortable(capture(store)),data=JSON.parse(await file.text()) as PortableWork;
+  assert.ok(data.requiredCapabilities.includes('calculator.analysis.v1'));
+  assert.ok(data.requiredCapabilities.includes('calculator.complex.v1'));
+  assert.deepEqual((await readPortable(file)).document,capture(store).document);
+  await assert.rejects(readPortable(omit(data,'calculator.analysis.v1')),/calculator\.analysis\.v1/);
+});
+
+test('P5 semantics cannot be silently reclassified as released legacy math when profile markers are removed',async()=>{
+  const regressions=createDocumentStore({...createEmptyDocument(),items:[
+    createMathItem('L=[0,1,2]','x'),createMathItem('M=[1,3,5]','y'),createMathItem('M~m L+b','fit'),
+  ]});
+  const regression=JSON.parse(await (await exportPortable(capture(regressions))).text()) as PortableWork;
+  const extended='calculator.extended-real.v1';
+  assert.ok(regression.requiredCapabilities.includes('calculator.analysis.v1'));
+  for(const removed of [[extended],[extended,'calculator.analysis.v1']]){
+    await assert.rejects(readPortable(omit(regression,...removed)),/calculator\.extended-real\.v1/);
+  }
+  const complex=createDocumentStore({...createEmptyDocument(),items:[createMathItem('Re\\left(2+i\\right)','complex')]});
+  const complexSource=JSON.parse(await (await exportPortable(capture(complex))).text()) as PortableWork;
+  assert.ok(complexSource.requiredCapabilities.includes('calculator.complex.v1'));
+  await assert.rejects(readPortable(omit(complexSource,extended,'calculator.complex.v1')),/calculator\.extended-real\.v1/);
+  const complexWithoutRows=createDocumentStore({...createEmptyDocument(),items:[],complexMode:true});
+  const file=await exportPortable(capture(complexWithoutRows)),data=JSON.parse(await file.text()) as PortableWork;
+  assert.equal((await readPortable(file)).document.complexMode,true);
+  await assert.rejects(readPortable(omit(data,extended)),/calculator\.extended-real\.v1/);
 });

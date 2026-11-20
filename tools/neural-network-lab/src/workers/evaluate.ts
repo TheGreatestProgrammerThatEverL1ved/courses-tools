@@ -1,6 +1,6 @@
 import {tableSymbol} from '../calculator/tables/projection.ts';
 import {definitionEqual} from '../calculator/syntax/conditions.ts';
-import {inspectCurve,resolveFeatureRows} from './feature-evaluate.ts';
+import {featureInputRows,featureStyleCarriers,inspectCurve,resolveFeatureRows} from './feature-evaluate.ts';
 import type {ResolvedFeatureRows,InspectionOutcome} from '../math/analysis/inspection.ts';
 import {sampleGeneratedCurve} from '../plot/sampling/generated.ts';
 import {displayPoint,displayViewport,worldPoint} from '../plot/coordinates/transform.ts';
@@ -44,14 +44,13 @@ export function createSnapshotEvaluator() {
       maxDocumentTimeMs: Math.min(snapshot.budget?.maxDocumentTimeMs ?? DOCUMENT_LIMITS.maxDocumentTimeMs, Math.max(1, remaining)) });
     const network=snapshot.network?computeNetwork(snapshot.network):undefined;
     const bindings=new Map(snapshot.network?.bindings.map(b=>[b.rowId,b.binding]));
-    const baseRows=snapshot.rows.filter(r=>!bindings.has(r.id)),hasFeatures=baseRows.some(r=>r.featureBinding);
-    const featureKey=hasFeatures?JSON.stringify([baseRows,snapshot.network,environment?.width,environment?.height,environment?.coordinates?.angle??'radians',snapshot.budget,snapshot.complexMode,snapshot.analysis]):'';
-    const resolved=hasFeatures?(featureCache?.key===featureKey?featureCache.value:await resolveFeatureRows(calculator,baseRows,meter!,cancelled,budget(meter!.limits.maxTimeMs-(performance.now()-meter!.start)),snapshot.network,snapshot.rows.filter(row=>bindings.has(row.id)))):{rows:baseRows,failures:new Map()};
+    const {baseRows,networkRows}=featureInputRows(snapshot.rows,snapshot.network),hasFeatures=baseRows.some(r=>r.featureBinding);
+    const featureKey=hasFeatures?JSON.stringify([baseRows,snapshot.network,environment?.width,environment?.height,environment?.coordinates?.angle??'radians',snapshot.budget,snapshot.complexMode,snapshot.analysis,snapshot.analysisFailure]):'';
+    const resolved=hasFeatures?(featureCache?.key===featureKey?featureCache.value:await resolveFeatureRows(calculator,baseRows,meter!,cancelled,budget(meter!.limits.maxTimeMs-(performance.now()-meter!.start)),snapshot.network,networkRows)):{rows:baseRows,failures:new Map()};
     if(!hasFeatures)featureCache=undefined;
     else if(resolved&&!resolved.failures.size&&!cancelled())featureCache={key:featureKey,value:{rows:structuredClone(resolved.rows),failures:new Map()}};
     if(!resolved||cancelled())return;
-    const styleCarriers=snapshot.rows.filter(row=>bindings.has(row.id)&&row.presentation).map(row=>({id:row.id,source:'0',presentation:row.presentation,...(row.shuffleOrders?{shuffleOrders:row.shuffleOrders}:{})}));
-    const ordinary=calculator.evaluate([...resolved.rows,...styleCarriers],meter?budget(meter.limits.maxTimeMs):snapshot.budget,snapshot.realizeShuffle,probes);
+    const ordinary=calculator.evaluate([...resolved.rows,...featureStyleCarriers(networkRows)],meter?budget(meter.limits.maxTimeMs):snapshot.budget,snapshot.realizeShuffle,probes);
     const evaluated=new Map(ordinary.ok?ordinary.value.rows.map(r=>[r.id,r]):[]);
     const result:CalculatorResult<CalculatorDocument>=ordinary.ok?{ok:true,value:{...ordinary.value,symbols:ordinary.value.symbols,rows:snapshot.rows.map(row=>{
       const binding=bindings.get(row.id);if(!binding){const evaluatedRow=evaluated.get(row.id)!;return {...evaluatedRow,...(row.featureBinding?{source:row.source,featureBinding:row.featureBinding}:{}),...(row.featureBinding?{dependencies:[...new Set([...evaluatedRow.dependencies,...row.featureBinding.sources])]}:{}),...(resolved.failures.has(row.id)?{result:{ok:false as const,diagnostic:resolved.failures.get(row.id)!}}:{})};}
@@ -75,7 +74,7 @@ export function createSnapshotEvaluator() {
       return {result:failure,...(snapshot.inspection?{inspection:failure}:{}),...(network?{network}:{}),...(snapshot.plot?{geometry:{...(snapshot.plot.automatic?{automatic:true as const}:{}),viewport:snapshot.plot.viewport,limits:meter!.limits,
         curves:snapshot.plot.automatic?[]:snapshot.plot.curves.map(({id,source})=>({id,source,result:failure}))}}:{})};
     };
-    if(snapshot.inspection){const inspection=result.ok?await inspectCurve(calculator,[...resolved.rows,...snapshot.rows.filter(row=>bindings.has(row.id))],snapshot.inspection,meter!,cancelled,snapshot.budget,snapshot.network):{ok:false as const,diagnostic:result.diagnostic};if(!inspection||cancelled())return;return seal({result,inspection,...(network?{network}:{})});}
+    if(snapshot.inspection){const inspection=result.ok?await inspectCurve(calculator,[...resolved.rows,...networkRows],snapshot.inspection,meter!,cancelled,snapshot.budget,snapshot.network):{ok:false as const,diagnostic:result.diagnostic};if(!inspection||cancelled())return;return seal({result,inspection,...(network?{network}:{})});}
     if (!snapshot.plot) return seal({ result, ...(network?{network}:{}) });
     const curves: PlotGeometry['curves'][number][] = [];
     const candidates=snapshot.plot.automatic&&result.ok?drawableRows(result.value):snapshot.plot.curves;

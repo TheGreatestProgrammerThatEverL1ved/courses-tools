@@ -14,7 +14,7 @@ export type AnalysisState = {readonly phase:'idle'|'cancelled'|'disposed'}
   | {readonly phase:'current';readonly publication:AnalysisResult}
   | {readonly phase:'error';readonly metadata:ComputationMetadata;readonly failure:SchedulerFailure};
 interface Job {metadata:ComputationMetadata;snapshot:AnalysisSnapshot;restarts:number;resolve:(value:AnalysisCompletion)=>void}
-interface Session {id:string;worker:ProbeWorker;job:Job;ready:boolean;cleanup:()=>void}
+interface Session {id:string;worker:ProbeWorker;job:Job;phase:'init'|'run'|'started';cleanup:()=>void}
 let schedulerSequence=0;
 
 /** Hard interruption, not a cancel message queued behind synchronous numerical
@@ -58,7 +58,7 @@ export function createAnalysisScheduler(options:SchedulerOptions={}) {
     const id=`${schedulerId}:${++sessionSequence}`;
     try{
       const worker=factory();
-      const current:Session={id,worker,job,ready:false,cleanup(){
+      const current:Session={id,worker,job,phase:'init',cleanup(){
         worker.removeEventListener('message',onMessage);worker.removeEventListener('error',onError);worker.removeEventListener('messageerror',onMessageError);
       }};
       const live=()=>!disposed&&session===current&&target===job;
@@ -77,15 +77,19 @@ export function createAnalysisScheduler(options:SchedulerOptions={}) {
         if(data.sessionId!==id)return;
         if(data.type==='protocol-error'){failure(job,'malformed-response');return;}
         if(data.type==='ready'){
-          if(current.ready)return;
-          clearTimeout(timer);current.ready=true;
+          if(current.phase!=='init')return;
+          clearTimeout(timer);current.phase='run';
           timer=setTimeout(()=>{if(live())failure(job,'watchdog');},watchdogMs);
           const request:AnalysisRequest={purpose:'analysis',protocol:1,type:'run',sessionId:id,...job.metadata,snapshot:job.snapshot};
           try{worker.postMessage(request);}catch{if(live())failure(job,'post-message');}
           return;
         }
-        if(!current.ready||!('requestId' in data)||!sameComputation(job.metadata,data))return;
-        if(data.type==='started')return;
+        if(!('requestId' in data)||!sameComputation(job.metadata,data))return;
+        if(data.type==='started'){
+          if(current.phase==='run')current.phase='started';
+          return;
+        }
+        if(current.phase!=='started')return;
         if(data.type==='task-error'){failure(job,'runtime-error');return;}
         target=undefined;stop();
         const publication=freezeWire(structuredClone(data));

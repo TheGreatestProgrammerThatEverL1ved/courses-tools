@@ -2,13 +2,14 @@ import { bindingExists, bindingLabel } from '../../network/bindings.ts';
 import { NetworkControls } from '../network/NetworkControls.tsx';
 import { NetworkDiagram } from '../network/NetworkDiagram.tsx';
 import { ParameterInspector } from '../network/ParameterInspector.tsx';
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 import type { DocumentStore } from '../../state/index.ts';
 import { projectLayout } from './layout.ts';
 import { Splitter } from './Splitter.tsx';
 import { Inspector } from '../Inspector.tsx';
 import { CalculatorList } from '../../calculator/CalculatorList.tsx';
+import type {ReadShuffleContext} from '../../calculator/shuffle-command.ts';
 import type { PlotDisplay } from '../../plot/session.ts';
 import { ActivationHelp } from '../../calculator/ActivationHelp.tsx';
 import { PlotPanel } from '../../plot/PlotPanel.tsx';
@@ -32,6 +33,8 @@ export function Workspace({ store }: { store: DocumentStore }) {
   const selectedLabel=selectedItem?.kind==='math'?(selectedItem.binding?bindingExists(snapshot.document.network,selectedItem.binding)?bindingLabel(snapshot.document.network!,selectedItem.binding):'missing-source':selectedItem.source):'';
   const { workspace: layout } = snapshot;
   const [calculation,setCalculation]=useState<PlotDisplay>();
+  const shuffleContext=useRef<ReadShuffleContext|undefined>(undefined);
+  const readShuffleContext=useCallback(()=>shuffleContext.current?.(),[]);
   const element = useRef<HTMLElement>(null);
   const networkPanel = useRef<HTMLElement>(null);
   const [inspectorOpener, setInspectorOpener] = useState<HTMLElement | null>(null);
@@ -62,9 +65,9 @@ export function Workspace({ store }: { store: DocumentStore }) {
       Перетягніть межу або скористайтеся стрілками. Крок 10 пікселів, із Shift — 40.
       Home та End — граничні розміри. Escape скасовує перетягування.
     </p>
-    <Panel id="functions" title="Функції"><CalculatorList key={snapshot.versions.documentEpoch} store={store} snapshot={snapshot} calculation={calculation} /><p className="selected-style-target visually-hidden">{selectedNumber?`Вигляд рядка ${selectedNumber}: ${selectedLabel||"порожній"}`:"Оберіть формулу для налаштування вигляду"}</p><ExpressionVisibilityControls store={store} snapshot={snapshot} /><CurveStyleControls store={store} snapshot={snapshot} /><PointStyleControls store={store} snapshot={snapshot} /><ActivationHelp /></Panel>
+    <Panel id="functions" title="Функції"><CalculatorList key={snapshot.versions.documentEpoch} store={store} snapshot={snapshot} calculation={calculation} readShuffleContext={readShuffleContext} /><p className="selected-style-target visually-hidden">{selectedNumber?`Вигляд рядка ${selectedNumber}: ${selectedLabel||"порожній"}`:"Оберіть формулу для налаштування вигляду"}</p><ExpressionVisibilityControls store={store} snapshot={snapshot} /><CurveStyleControls store={store} snapshot={snapshot} /><PointStyleControls store={store} snapshot={snapshot} /><ActivationHelp /></Panel>
     <Splitter {...splitter} split="functions" />
-    <Panel id="graphs" title="Графіки"><PlotPanel store={store} transactionActive={snapshot.history.transactionActive} onCalculation={setCalculation} /></Panel>
+    <Panel id="graphs" title="Графіки"><PlotPanel store={store} transactionActive={snapshot.history.transactionActive} onCalculation={setCalculation} shuffleContext={shuffleContext} /></Panel>
     <Splitter {...splitter} split="graphs" />
     <div className="right-panels">
       <Panel id="network" title="Нейромережа" panelRef={networkPanel}>

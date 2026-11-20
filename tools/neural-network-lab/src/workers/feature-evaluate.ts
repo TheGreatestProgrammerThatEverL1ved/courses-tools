@@ -80,15 +80,22 @@ export async function inspectCurve(runtime:ReturnType<typeof createCalculatorRun
  }
  return {ok:true,value:{query,status,points,diagnostics}};
 }
+export function featureInputRows(rows:readonly CalculatorRow[],network?:NetworkRequest){
+ if(!network?.bindings.length)return {baseRows:rows,networkRows:[]};
+ const linkedIds=new Set(network.bindings.map(entry=>entry.rowId));
+ return {baseRows:rows.filter(row=>!linkedIds.has(row.id)),networkRows:rows.filter(row=>linkedIds.has(row.id))};
+}
+export const featureStyleCarriers=(networkRows:readonly CalculatorRow[])=>networkRows.flatMap(row=>row.presentation?
+ [{id:row.id,source:'0',presentation:row.presentation,...(row.shuffleOrders?{shuffleOrders:row.shuffleOrders}:{})}]:[]);
 /** All provisional points exist only for source dependency analysis. No such
  * placeholder can reach evaluation, geometry or dependents in a publication. */
-export async function resolveFeatureRows(runtime:ReturnType<typeof createCalculatorRuntime>,input:readonly CalculatorRow[],meter:SamplingMeter,cancelled:()=>boolean,budget:DocumentBudget={},network?:NetworkRequest,networkRows:readonly CalculatorRow[]=[]):Promise<ResolvedFeatureRows|undefined>{
+export async function resolveFeatureRows(runtime:ReturnType<typeof createCalculatorRuntime>,input:readonly CalculatorRow[],meter:SamplingMeter,cancelled:()=>boolean,budget:DocumentBudget={},network?:NetworkRequest,networkRows:readonly CalculatorRow[]=[],probeRuntime=runtime):Promise<ResolvedFeatureRows|undefined>{
  const bound=input.filter(r=>r.featureBinding);if(!bound.length)return {rows:input,failures:new Map()};
  const failures=new Map<string,CalculatorDiagnostic>(),effective=new Map(input.map(r=>[r.id,{...r,featureBinding:undefined}])),ids=new Set(bound.map(r=>r.id));
  const placeholders=input.map(r=>r.featureBinding?{...r,featureBinding:undefined,source:featurePointSource(r.featureBinding.symbol,[0,0])}:r);
  let poisonIndex=0;while(input.some(row=>row.source.includes('nnlabFeaturePoison'+poisonIndex)))poisonIndex++;
  const poisonName='q_nnlabFeaturePoison'+poisonIndex,poisonSource='q_{nnlabFeaturePoison'+poisonIndex+'}',poisonRows=input.map(row=>row.featureBinding?{...row,featureBinding:undefined,source:featureSymbol(row.featureBinding.symbol)+'='+poisonSource}:row),independent=new Map<string,boolean>();
- const graph=runtime.evaluate(placeholders,{...budget,maxDocumentTimeMs:Math.max(1,Math.min(budget.maxDocumentTimeMs??DOCUMENT_LIMITS.maxDocumentTimeMs,Math.floor(meter.limits.maxTimeMs-(performance.now()-meter.start))))}),deps=new Map(graph.ok?graph.value.rows.map(r=>[r.id,r.dependencies]):[]),visiting=new Set<string>(),done=new Set<string>();
+ const graph=probeRuntime.evaluate(placeholders,{...budget,maxDocumentTimeMs:Math.max(1,Math.min(budget.maxDocumentTimeMs??DOCUMENT_LIMITS.maxDocumentTimeMs,Math.floor(meter.limits.maxTimeMs-(performance.now()-meter.start))))}),deps=new Map(graph.ok?graph.value.rows.map(r=>[r.id,r.dependencies]):[]),visiting=new Set<string>(),done=new Set<string>();
  const refuse=(id:string,d:CalculatorDiagnostic)=>{failures.set(id,d);const row=input.find(r=>r.id===id)!;effective.set(id,{...row,featureBinding:undefined,source:featurePointSource(row.featureBinding!.symbol,[0,0]).replace('(0,0)','1/0')});};
  const visit=async(id:string):Promise<void>=>{
   if(cancelled())return;if(done.has(id))return;
@@ -105,7 +112,7 @@ export async function resolveFeatureRows(runtime:ReturnType<typeof createCalcula
    // active reference keeps the poison symbol and cannot pass preparation.
    if(sourceNeeded.size){
     if(!independent.has(root)){
-     const source=input.find(row=>row.id===root),remaining=Math.max(1,Math.floor(meter.limits.maxTimeMs-(performance.now()-meter.start))),prepared=source?runtime.preparePlot(source,poisonRows,{...budget,maxTimeMs:Math.min(budget.maxTimeMs??REAL_LIMITS.maxTimeMs,remaining),maxDocumentTimeMs:Math.min(budget.maxDocumentTimeMs??DOCUMENT_LIMITS.maxDocumentTimeMs,remaining)}):undefined;
+     const source=input.find(row=>row.id===root),remaining=Math.max(1,Math.floor(meter.limits.maxTimeMs-(performance.now()-meter.start))),prepared=source?probeRuntime.preparePlot(source,poisonRows,{...budget,maxTimeMs:Math.min(budget.maxTimeMs??REAL_LIMITS.maxTimeMs,remaining),maxDocumentTimeMs:Math.min(budget.maxDocumentTimeMs??DOCUMENT_LIMITS.maxDocumentTimeMs,remaining)}):undefined;
      independent.set(root,!!prepared?.ok&&'symbols'in prepared.value&&!prepared.value.symbols.includes(poisonName));
     }
     if(!independent.get(root))for(const dependency of sourceNeeded)needed.add(dependency);

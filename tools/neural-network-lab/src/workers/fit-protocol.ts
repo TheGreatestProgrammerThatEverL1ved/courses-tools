@@ -14,13 +14,13 @@ import type { BoundsAccuracy, BoundsInterval, EstimatedCurveBounds } from '../pl
 import type { CurveSingletonEvidence } from '../plot/sampling/singleton.ts';
 import { isViewport, PLOT_LIMITS, SAMPLING_LIMITS } from '../plot/sampling/contract.ts';
 import type { DomainInterval, DomainPiece, SamplingLimits } from '../plot/sampling/contract.ts';
-import { isAnalysisEntries, isCalculatorDiagnostic, isComputationMetadata, isWireData, sameComputation } from './protocol.ts';
+import { isAnalysisEntries, isCalculatorDiagnostic, isComputationMetadata, isNetworkRequest, isWireData, sameComputation } from './protocol.ts';
 import type { ComputationMetadata, ComputeSnapshot } from './protocol.ts';
 
 export const FIT_PROTOCOL_VERSION = 1;
 // Ті самі загальні WIRE_LIMITS; outcome має cap числової геометрії, без truncation.
 export const FIT_WIRE_LIMITS = Object.freeze({ maxOutcomeBytes: PLOT_LIMITS.maxGeometryBytes });
-export interface FitSnapshot extends Pick<ComputeSnapshot,'analysis'|'analysisFailure'|'complexMode'> {
+export interface FitSnapshot extends Pick<ComputeSnapshot,'analysis'|'analysisFailure'|'complexMode'|'network'> {
   readonly curve: CalculatorRow;
   readonly rows: readonly CalculatorRow[];
   readonly viewport: Viewport;
@@ -81,7 +81,7 @@ function accuracy(v: unknown): v is BoundsAccuracy {
     && (v.absoluteTolerance > 0 || v.relativeTolerance > 0);
 }
 function snapshot(v: unknown): v is FitSnapshot {
-  if (!record(v) || !keys(v, ['curve', 'rows', 'viewport', 'extent', 'interval', 'accuracy', 'limits'],['analysis','analysisFailure','complexMode'])
+  if (!record(v) || !keys(v, ['curve', 'rows', 'viewport', 'extent', 'interval', 'accuracy', 'limits'],['analysis','analysisFailure','complexMode','network'])
     ||v.analysis!==undefined&&!isAnalysisEntries(v.analysis)||v.analysisFailure!==undefined&&!isCalculatorDiagnostic(v.analysisFailure)||v.complexMode!==undefined&&v.complexMode!==true
     || !record(v.viewport) || !keys(v.viewport, ['xMin', 'xMax', 'yMin', 'yMax'],['coordinates'])
     || !record(v.extent) || !keys(v.extent, ['width', 'height']) || !isViewport({ ...v.viewport, ...v.extent })
@@ -111,6 +111,7 @@ function snapshot(v: unknown): v is FitSnapshot {
     ids.set(row.id, row.source); sourceLength += presentationSourceLength(row.presentation as never)+shuffleOrdersLength(row.shuffleOrders as never)+sliderBoundsLength(row.sliderBounds as never)+row.source.length+(row.parameterBounds?(row.parameterBounds as {min:string;max:string}).min.length+(row.parameterBounds as {min:string;max:string}).max.length:0);
   }
   if (ids.size > preparation.maxRows+2*TABLE_LIMITS.maxCells) return false;
+  if(v.network!==undefined&&(!isNetworkRequest(v.network,v.rows)||v.network.bindings.some(binding=>binding.rowId===(v.curve as CalculatorRow).id)))return false;
   try{const unique=[...new Map(([v.curve,...v.rows] as unknown as CalculatorRow[]).map(row=>[row.id,row])).values()];if(tableRowCounts(unique).ordinary>preparation.maxRows)return false;}catch{return false;}
   return sourceLength <= preparation.maxTotalSourceLength;
 }

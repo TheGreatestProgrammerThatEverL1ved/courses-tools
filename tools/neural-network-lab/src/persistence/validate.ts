@@ -64,6 +64,9 @@ export function validateStructure(input:unknown):PortableWork {
  }
   const document=copyDocument(d as unknown as LabDocument);
   const p5=p5Capabilities(document);
+  const declared=input.requiredCapabilities as string[];
+  // A missing profile marker would otherwise select legacy syntax on open.
+  if(p5.analysis||p5.complex||declared.includes('calculator.analysis.v1')||declared.includes('calculator.complex.v1'))need('calculator.extended-real.v1');
   if(p5.analysis)need('calculator.analysis.v1');
   if(p5.complex)need('calculator.complex.v1');
  exact(input.workspace,['columns','networkRatio']);copyWorkspaceLayout(input.workspace as unknown as WorkspaceLayout);

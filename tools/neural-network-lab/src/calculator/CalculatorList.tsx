@@ -7,6 +7,7 @@ import {createTable} from './tables/model.ts';
 import {availableTableSymbols,parseTablePaste,pasteTable} from './tables/edit.ts';
 import {rowsWithShuffle} from './shuffle-rows.ts';
 import {ShuffleControl} from './ShuffleControl.tsx';
+import type {ReadShuffleContext} from './shuffle-command.ts';
 import {ListValues,listSummary} from './ListValues.tsx';
 import { ParameterBoundsControls } from './ParameterBoundsControls.tsx';
 import { ScalarHelp } from './ScalarHelp.tsx';
@@ -19,7 +20,7 @@ import { ExpressionEditor } from './editor/ExpressionEditor.tsx';
 import { ScalarSlider } from './ScalarSlider.tsx';
 import { selectCanUndo, selectCanRedo } from '../state/index.ts';
 
-export function CalculatorList({store,snapshot,calculation}:{store:DocumentStore;snapshot:StoreSnapshot;calculation?:PlotDisplay}){
+export function CalculatorList({store,snapshot,calculation,readShuffleContext}:{store:DocumentStore;snapshot:StoreSnapshot;calculation?:PlotDisplay;readShuffleContext:ReadShuffleContext}){
   const [error,setError]=useState('');const items=snapshot.document.items,active=snapshot.session.selectedItemId;
   // Pending frames must retain the previous result's layout. A temporary status
   // line here would move a narrow page's plot and cancel its active gesture.
@@ -133,7 +134,7 @@ export function CalculatorList({store,snapshot,calculation}:{store:DocumentStore
            {calculation?.phase!=='waiting'&&plotError?.reason==='complex-log-axis'&&result?.result.ok&&result.result.value.kind==='complex'&&<p>{analysisSummary(result.result.value)}</p>}
           {result&&!result.result.ok&&result.result.diagnostic.rowIds?.length?<p className="row-error" style={{visibility:calculation?.phase==='waiting'?'hidden':undefined}}>Залежні/конфліктні рядки: {result.result.diagnostic.rowIds.map(id=>{const position=items.findIndex(i=>i.id===id);return position<0?id:position+1;}).join(', ')}</p>:null}
           {result?.result.ok&&result.result.value.kind==='list'&&<ListValues value={result.result.value} waiting={calculation?.phase==='waiting'}/>}
-          {shuffleRows.has(item.id)&&(result?.kind!=='function'||!!item.presentation)&&<ShuffleControl store={store} rowId={item.id} viewport={calculation?.viewport} disabled={snapshot.history.transactionActive||calculation?.phase==='waiting'}/>}
+           {shuffleRows.has(item.id)&&(result?.kind!=='function'||!!item.presentation)&&<ShuffleControl store={store} rowId={item.id} viewport={calculation?.viewport} readContext={readShuffleContext} disabled={snapshot.history.transactionActive||calculation?.phase==='waiting'||calculation?.analysisPhase==='waiting'}/>}
           {result?.result.ok&&!item.binding&&(result.tableExpression||result.result.value.kind==='point'||result.result.value.kind==='list'&&result.result.value.elementType==='point')&&<button type="button" disabled={snapshot.history.transactionActive||calculation?.phase==='waiting'} onClick={()=>expressionTable(item)}>{result.result.value.kind==='point'||result.result.value.kind==='list'?'Скопіювати точки в таблицю':result.kind==='function'?'Створити таблицю функції':result.kind==='variable'?'Створити таблицю змінної':'Створити таблицю копії формули'}</button>}
           <PresentationControls key={item.id+':presentation:'+snapshot.versions.documentEpoch} sources={item.presentation} results={result?.presentationResult} waiting={calculation?.phase==='waiting'} epoch={snapshot.versions.documentEpoch} disabled={snapshot.history.transactionActive} change={sources=>perform(()=>{
             const current=store.getSnapshot(),live=current.document.items.find(i=>i.id===item.id);
@@ -141,7 +142,7 @@ export function CalculatorList({store,snapshot,calculation}:{store:DocumentStore
             store.dispatch({type:'set-presentation',id:item.id,sources});
           })}/>
           <ScalarSlider item={item as MathItem} store={store} snapshot={snapshot} result={result} current={calculation?.phase!=='waiting'} />
-        </>:item.kind==='table'?<TableEditor store={store} table={item} rows={rows} waiting={calculation?.phase==='waiting'} disabled={snapshot.history.transactionActive} epoch={snapshot.versions.documentEpoch}/>:<>
+        </>:item.kind==='table'?<TableEditor store={store} table={item} rows={rows} waiting={calculation?.phase==='waiting'} readShuffleContext={readShuffleContext} viewport={calculation?.viewport} analysisWaiting={calculation?.analysisPhase==='waiting'} disabled={snapshot.history.transactionActive} epoch={snapshot.versions.documentEpoch}/>:<>
           <label>{item.kind==='folder'?'Назва папки':'Текст нотатки'}<textarea value={item.text} disabled={snapshot.history.transactionActive}
             onChange={event=>perform(()=>{store.dispatch({type:'update-item',id:item.id,patch:{text:event.target.value}});})} /></label>
           {item.kind==='folder'&&<button type="button" aria-expanded={!item.collapsed} disabled={snapshot.history.transactionActive}

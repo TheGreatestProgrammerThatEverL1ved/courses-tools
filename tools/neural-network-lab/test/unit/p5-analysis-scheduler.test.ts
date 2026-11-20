@@ -53,6 +53,7 @@ test('E7.5 scheduler fences all revisions, duplicate and old Worker callbacks; n
   assert.equal((await t1.completion).status,'superseded');assert.equal(w.dead,true);
   w.handlers[0](new MessageEvent('message',{data:value}));
   const w2=workers[1],r2=w2.request(),value2={...analysisIdentity(r2),type:'result',entries:[]};
+  w2.emit({...analysisIdentity(r2),type:'started'});
   w2.emit(value2);assert.equal((await t2.completion).status,'current');
   const done=lane.getSnapshot();w2.handlers[0](new MessageEvent('message',{data:value2}));
   assert.equal(lane.getSnapshot(),done);
@@ -83,9 +84,33 @@ test('E7.5 watchdog bounded restart ignores foreign and duplicate ready, errors 
   lane.restart();
   const good=lane.submit(snapshot,{...versions,inputRevision:3});await flush();await flush();
   const r=workers[2].sent[1] as AnalysisRequest;
+  workers[2].emit({...analysisIdentity(r),type:'started'});
   workers[2].emit({...analysisIdentity(r),type:'result',entries:[]});
   assert.equal((await good.completion).status,'current');
   lane.dispose();
+});
+
+test('E7.5 only the matching started phase after ready/run enables result or task-error',async t=>{
+  const worker=new FakeWorker(),lane=createAnalysisScheduler({maxAutomaticRestarts:0,createWorker:()=>worker});
+  t.after(()=>lane.dispose());
+  const ticket=lane.submit(snapshot,versions);await flush();
+  const init=worker.sent[0] as {purpose:'analysis';protocol:1;sessionId:string};
+  const identity={...init,...versions,requestId:ticket.requestId};
+  const started={...identity,type:'started'},error={...identity,type:'task-error'},result={...identity,type:'result',entries:[]};
+  worker.emit(started);worker.emit(result);worker.emit(error);
+  assert.equal(lane.getSnapshot().phase,'waiting');assert.equal(worker.sent.length,1);
+  worker.request();
+  worker.emit({...started,inputRevision:versions.inputRevision+1});
+  worker.emit(result);worker.emit(error);
+  assert.equal(lane.getSnapshot().phase,'waiting');assert.equal(worker.dead,false);
+  worker.emit(started);worker.emit(started);worker.emit({...init,type:'ready'});
+  assert.equal(worker.sent.length,2);
+  worker.emit(error);
+  const outcome=await ticket.completion;
+  assert.ok(outcome.status==='error'&&outcome.failure.code==='runtime-error');
+  assert.equal(worker.dead,true);
+  worker.handlers[0](new MessageEvent('message',{data:result}));
+  assert.equal(lane.getSnapshot().phase,'error');
 });
 
 test('E7.5 synchronous transport fault has explicit state; observer restart fences old callback',async()=>{

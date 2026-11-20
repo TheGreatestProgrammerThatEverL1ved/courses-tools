@@ -4,6 +4,8 @@ import { PlaneGrid } from './coordinates/PlaneGrid.tsx';
 import { CoordinateControls } from './coordinates/CoordinateControls.tsx';
 import { CurveLabelOverlay } from './CurveLabelOverlay.tsx';
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type {RefObject} from 'react';
+import type {ReadShuffleContext} from '../calculator/shuffle-command.ts';
 import type { DocumentStore } from '../state/index.ts';
 import { createComputationScheduler } from '../workers/scheduler.ts';
 import { mountPlotBoard } from './board.ts';
@@ -22,7 +24,7 @@ import type { CurveFitState } from './curve-fit-command.ts';
 import { createViewportLock } from './viewport-lock.ts';
 
 
-export function PlotPanel({ store, transactionActive, onCalculation }: { store: DocumentStore; transactionActive: boolean; onCalculation?:(state:PlotDisplay)=>void }) {
+export function PlotPanel({ store, transactionActive, onCalculation, shuffleContext }: { store: DocumentStore; transactionActive: boolean; onCalculation?:(state:PlotDisplay)=>void; shuffleContext?:RefObject<ReadShuffleContext|undefined> }) {
   const calculationSink=useRef(onCalculation);calculationSink.current=onCalculation;
   const host = useRef<HTMLDivElement>(null);
   const boardHost = useRef<HTMLDivElement>(null);
@@ -65,6 +67,7 @@ export function PlotPanel({ store, transactionActive, onCalculation }: { store: 
       if (!next.curve || !next.visible) setCurveFitState({ status: 'idle' });
     }, undefined, { readExtent: extent }, viewportLock);
     session.current = current;
+    if(shuffleContext)shuffleContext.current=()=>current.shuffleContext(extent());
     setCurveFitState(current.getCurveFitSnapshot());
     const unsubscribeFit = current.subscribeCurveFit(() => setCurveFitState(current.getCurveFitSnapshot()));
     const pan = mountMousePan(host.current!, store, setPanError, undefined, viewportLock, current.viewportGestures);
@@ -79,8 +82,8 @@ export function PlotPanel({ store, transactionActive, onCalculation }: { store: 
       current.resize(width, height);
     });
     observer.observe(host.current!);
-    return () => { unsubscribeFit(); observer.disconnect(); touch.dispose(); wheel.dispose(); keyboardPan.dispose(); pan.dispose(); current.dispose(); rendererRef.current = null; renderer.dispose(); session.current = null; };
-  }, [store, viewportLock, visual]);
+    return () => { if(shuffleContext)shuffleContext.current=undefined; unsubscribeFit(); observer.disconnect(); touch.dispose(); wheel.dispose(); keyboardPan.dispose(); pan.dispose(); current.dispose(); rendererRef.current = null; renderer.dispose(); session.current = null; };
+  }, [store, viewportLock, visual, shuffleContext]);
   useLayoutEffect(() => {
     // useSyncExternalStore prevents tearing; identity additionally fences queued
     // commits from a previous target/mount before they can touch the board.

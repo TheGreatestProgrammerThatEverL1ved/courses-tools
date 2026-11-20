@@ -26,16 +26,33 @@ export function copyPresentationSources(input:unknown):PresentationSources{
 }
 export function presentationSourceLength(input:PresentationSources|undefined):number{return input?Object.values(input).reduce((n,s)=>n+(s?.length??0),0):0;}
 export type TemplatePart={readonly kind:'literal';readonly text:string}|{readonly kind:'expression';readonly source:string};
-export function presentationTemplate(source:string):readonly TemplatePart[]{
- const parts:TemplatePart[]=[];let cursor=0,count=0;
+function* templateParts(source:string):Generator<TemplatePart&{readonly unclosed?:true}>{
+ let cursor=0;
  while(cursor<source.length){
-  const open=source.indexOf('${',cursor);if(open<0){parts.push({kind:'literal',text:source.slice(cursor)});break;}
-  if(open>cursor)parts.push({kind:'literal',text:source.slice(cursor,open)});let depth=1,end=open+2;
-  for(;end<source.length&&depth;end++){if(source[end]==='{')depth++;else if(source[end]==='}')depth--;}
-  if(depth)fail('syntax-error','Незакритий вираз ${…} у підписі.');
-  const expression=source.slice(open+2,end-1);if(!expression.trim())fail('syntax-error','Порожній вираз ${…} у підписі.');
-  if(++count>PRESENTATION_LIMITS.templateExpressions||expression.length>PRESENTATION_LIMITS.sourceLength)fail('source-budget','Завеликий шаблон підпису.');
-  parts.push({kind:'expression',source:expression});cursor=end;
+   const open=source.indexOf('${',cursor);if(open<0){yield {kind:'literal',text:source.slice(cursor)};break;}
+   if(open>cursor)yield {kind:'literal',text:source.slice(cursor,open)};let depth=1,end=open+2;
+   for(;end<source.length&&depth;end++){if(source[end]==='{')depth++;else if(source[end]==='}')depth--;}
+   yield {kind:'expression',source:source.slice(open+2,depth?end:end-1),...(depth?{unclosed:true as const}:{})};
+   cursor=end;
+ }
+}
+/** Capability discovery also sees authored draft interpolations, without
+ * validating (or treating literal label text as) mathematical source. */
+export function* presentationExpressions(sources?:PresentationSources):Generator<string>{
+ for(const [field,source] of Object.entries(sources??{})){
+  if(PRESENTATION_FIELDS[field as PresentationField]!=='template')yield source;
+  else for(const part of templateParts(source))if(part.kind==='expression')yield part.source;
+ }
+}
+export function presentationTemplate(source:string):readonly TemplatePart[]{
+ const parts:TemplatePart[]=[];let count=0;
+ for(const part of templateParts(source)){
+  if(part.unclosed)fail('syntax-error','Незакритий вираз ${…} у підписі.');
+  if(part.kind==='expression'){
+   if(!part.source.trim())fail('syntax-error','Порожній вираз ${…} у підписі.');
+   if(++count>PRESENTATION_LIMITS.templateExpressions||part.source.length>PRESENTATION_LIMITS.sourceLength)fail('source-budget','Завеликий шаблон підпису.');
+  }
+  parts.push(part);
  }
  return parts;
 }

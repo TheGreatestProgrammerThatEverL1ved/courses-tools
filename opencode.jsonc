@@ -1,13 +1,13 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "opencode/deepseek-v4.1-flash-free",
+  "model": "openai/gpt-6.2-sol",
   "default_agent": "nn-route",
   "instructions": ["docs/OPENCODE_ROUTING.md"],
   "agents": {
     "nn-route": {
-      "description": "Execute an approved NNlab goal; choose bounded workers and verify their evidence.",
+      "description": "Orchestrate one approved goal: own contracts, worktree ownership, verification and sequential integration.",
       "mode": "primary",
-      "model": "opencode/deepseek-v4.1-flash-free",
+      "model": "openai/gpt-6.2-sol#high",
       "permissions": [
         { "action": "subagent", "resource": "*", "effect": "deny" },
         { "action": "subagent", "resource": "nn-review-flash", "effect": "allow" },
@@ -20,6 +20,10 @@
         { "action": "searxng_*", "resource": "*", "effect": "deny" },
         { "action": "exa_web_search_exa", "resource": "*", "effect": "deny" }
       ]
+    },
+    // Keep automatic titles off the desktop's optional single-slot local backend.
+    "title": {
+      "model": "opencode/deepseek-v4.1-flash-free"
     },
     "nn-review-flash": {
       "description": "Bounded repository lookup, official documentation research, or preliminary low-risk diff review. No edits or shell.",
@@ -62,19 +66,17 @@
         { "action": "subagent", "resource": "*", "effect": "deny" },
         { "action": "searxng_*", "resource": "*", "effect": "deny" },
         { "action": "exa_web_search_exa", "resource": "*", "effect": "deny" },
-        { "action": "shell", "resource": "git commit *", "effect": "deny" },
         { "action": "shell", "resource": "git push *", "effect": "deny" }
       ]
     },
     "nn-work-medium": {
-      "description": "Bounded harness, launcher, or integration repair with an understood cause; escalate invariant or cross-module contradictions.",
+      "description": "Implement under a stable contract, handle routine integration, or diagnose a bounded failure; escalate invariant contradictions.",
       "mode": "subagent",
       "model": "openai/gpt-6.2-sol#medium",
       "permissions": [
         { "action": "subagent", "resource": "*", "effect": "deny" },
         { "action": "searxng_*", "resource": "*", "effect": "deny" },
         { "action": "exa_web_search_exa", "resource": "*", "effect": "deny" },
-        { "action": "shell", "resource": "git commit *", "effect": "deny" },
         { "action": "shell", "resource": "git push *", "effect": "deny" }
       ]
     },
@@ -86,7 +88,6 @@
         { "action": "subagent", "resource": "*", "effect": "deny" },
         { "action": "searxng_*", "resource": "*", "effect": "deny" },
         { "action": "exa_web_search_exa", "resource": "*", "effect": "deny" },
-        { "action": "shell", "resource": "git commit *", "effect": "deny" },
         { "action": "shell", "resource": "git push *", "effect": "deny" }
       ]
     },
@@ -109,18 +110,18 @@
   },
   "commands": {
     "nn-execute": {
-      "description": "Execute one approved reviewer goal with cost-aware routing.",
+      "description": "Orchestrate one approved goal on Sol High (ChatGPT allowance).",
       "agent": "nn-route",
-      "model": "opencode/deepseek-v4.1-flash-free",
+      "model": "openai/gpt-6.2-sol#high",
       "subagent": false,
-      "template": "Read docs/OPENCODE_ROUTING.md. Execute only the approved goal below; establish starting HEAD and scope, run relevant checks, report evidence. Commit/push only if this goal authorizes them. Goal: $ARGUMENTS"
+      "template": "This run uses the ChatGPT allowance. Follow docs/OPENCODE_ROUTING.md; for separate writers use the verified native worktree and session procedure in docs/OPENCODE_WORKFLOW.md. Execute only the approved goal below. Commit/push only if authorized; stop for independent review. Goal: $ARGUMENTS"
     },
     "nn-execute-medium": {
-      "description": "Plan-allowance fallback for an approved goal when Flash is unavailable.",
+      "description": "Explicit Sol Medium orchestration for a well-understood goal (ChatGPT allowance).",
       "agent": "nn-route",
       "model": "openai/gpt-6.2-sol#medium",
       "subagent": false,
-      "template": "This run uses the ChatGPT allowance. Read docs/OPENCODE_ROUTING.md. Execute the approved goal directly when delegation adds no value. Preserve the same scope and acceptance checks. Goal: $ARGUMENTS"
+      "template": "This explicitly selected Medium route uses the ChatGPT allowance. Follow docs/OPENCODE_ROUTING.md and keep the same verification and High-risk review gates. Execute only the approved goal below. Commit/push only if authorized; stop for independent review. Goal: $ARGUMENTS"
     },
     "review-flash": {
       "description": "Preliminary bounded review; high-risk findings require a stronger pass.",

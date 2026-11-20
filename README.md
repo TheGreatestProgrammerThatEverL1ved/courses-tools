@@ -12,10 +12,10 @@
 
 | Значення `COURSE_TOOL` | Інструмент | Статус |
 | --- | --- | --- |
-| `neural-network-lab` | [Редактор нейромереж і графічний калькулятор](tools/neural-network-lab/README.md) | Калькулятор, нейромережа й переносний файл P1–P3; координатна площина, криві й дані [P4](tools/neural-network-lab/docs/P4_RESULTS.md), очікує review |
+| `neural-network-lab` | [Редактор нейромереж і графічний калькулятор](tools/neural-network-lab/README.md) | Калькулятор, нейромережа й переносний файл P1–P3; координатна площина, криві й дані [P4](tools/neural-network-lab/docs/P4_RESULTS.md); математичний аналіз і регресії [P5](tools/neural-network-lab/docs/P5_RESULTS.md) |
 Package/P2 додає [редактор мережі, параметри, схему та linked-графіки](tools/neural-network-lab/README.md#package-p2) від бази P1 `e3ed1fe`. Числові та інтеграційні перевірки й обмеження reviewer-доказів зібрано в [P2_RESULTS.md](tools/neural-network-lab/docs/P2_RESULTS.md). Package/P3 додає [переносний файл v1](tools/neural-network-lab/docs/FILE_FORMAT.md), ізольовану перевірку та атомарне відкриття; [результати P3](tools/neural-network-lab/docs/P3_RESULTS.md). [Комплексний C1](tools/neural-network-lab/docs/C1_ACCEPTANCE.md) виконується в продовженні P3 після перевіреного LAN-fix та runtime checkpoint commit.
 
-**Актуальний пакет P4:** координатні налаштування/log/angles, implicit/region/parametric/polar curves, дослідження з live/copy points, lists/generators/tables, mouse point drag, залежні slider bounds/styles/labels та scalar/trig/color каталог реалізовано. [Поточний результат і фінальні перевірки P4](tools/neural-network-lab/docs/P4_RESULTS.md) доповнюють історичні стани вище. Наступне комплексне ручне приймання — C2; P5 потребує окремого доручення.
+**Актуальний пакет P5:** похідні, визначені інтеграли, суми й добутки, регресії, локальна підстановка, рекурсія та комплексні числа. [Результати P5](tools/neural-network-lab/docs/P5_RESULTS.md) відокремлюють автоматизовані докази від зовнішнього review і ручного приймання. P4 використано як дозволену залежність; наступне комплексне ручне приймання — C2 за [планом](tools/neural-network-lab/IMPLEMENTATION_PLAN.md#product-checkpoints).
 
 ## Структура
 
@@ -101,6 +101,8 @@ NNLAB_PHYSICAL_PORT=4174 ./start-harness.sh
 Для harness також діють `NNLAB_PHYSICAL_HOST` (типово `0.0.0.0`), `NNLAB_PHYSICAL_SCENE` (типово `c1`) та `NNLAB_PHYSICAL_ARTIFACTS`. Користувацькі записи зберігаються поза Git і залишаються після зупинки/повторного запуску. Відновлення тестового сеансу й аналіз C1 — у [документації приймання](tools/neural-network-lab/docs/C1_ACCEPTANCE.md). `0.0.0.0` є адресою прив’язки; у браузері відкрийте надруковану loopback або LAN-адресу. Якщо `networkInterfaces()` недоступний, локальний `http://127.0.0.1:<порт>` працює; LAN-IP знайдіть у налаштуваннях мережі ОС або `hostname -I`, виберіть адресу мережі спільної з другим пристроєм і відкрийте `http://<LAN-IP>:<порт>`. Перелік інтерфейсів є лише підказкою, не умовою готовності сервера.
 
 `start-server.sh` друкує Git HEAD після збірки й фактичний локальний URL після listen. У served HTML Neural Network Lab meta `nnlab-build` містить SHA збірки (суфікс `-dirty` означає незакомічені зміни checkout); у harness `physical-build` містить checkpoint SHA. Це дозволяє відрізнити свіжу збірку від старого процесу/вкладки. Після зупинки/перезапуску оновіть вкладку. Новий процес на вже зайнятому порту завершується з помилкою; не сприймайте відповідь старого сервера як успішний запуск.
+
+Основний сервер не має автозбереження роботи. Перед закриттям вкладки або перезавантаженням експортуйте `.nnlab.json`, а після запуску імпортуйте його. Це окремо від файлів recorder, які harness зберігає після натискання «Зберегти».
 ## Додавання нового тулу
 
 1. Створи `tools/my-tool/` і додай README та `public/index.html`. Використовуй малі латинські літери, цифри й дефіси в назві папки.

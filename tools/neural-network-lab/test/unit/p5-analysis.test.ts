@@ -10,6 +10,8 @@ import {createMathItem} from '../../src/state/items.ts';
 import {isAnalysisEntries,isComputeResponse} from '../../src/workers/protocol.ts';
 import {derivative} from '../../src/math/analysis/derivative.ts';
 import {integrate} from '../../src/math/analysis/integral.ts';
+import {ANALYSIS_LIMITS} from '../../src/math/analysis/values.ts';
+import {MathFailure} from '../../src/math/contract.ts';
 import {defaultCoordinates} from '../../src/plot/coordinates/settings.ts';
 import {prepareSingleExpressionPaste} from '../../src/calculator/editor/clipboard.ts';
 import {rowUsesAnalysis} from '../../src/calculator/syntax/analysis-source.ts';
@@ -76,6 +78,53 @@ test('E7.7 off-grid probe breaks dyadic Simpson aliasing on a finite interval',(
   const result=integrate(x=>Math.sin(8*Math.PI*x)**2,0,1,()=>{});
   near(result.value,.5,1e-10);
   assert.ok(Math.abs(result.value-.5)<=result.error&&result.error<1e-9);
+});
+
+test('E7.7 ordinary refinement must not accept aliased children',async t=>{
+  for(const {cycles,c,a,length,reverse} of [
+    {cycles:8,c:1e-6,a:0,length:1},
+    {cycles:8,c:8e-7,a:0,length:1},
+    {cycles:8,c:1.2e-6,a:0,length:1},
+    {cycles:16,c:1e-6,a:0,length:1},
+    {cycles:12,c:1.2e-6,a:-1.25,length:2.5},
+    {cycles:8,c:1e-6,a:2,length:1.75,reverse:true},
+  ]){
+    await t.test(JSON.stringify({cycles,c,a,length,reverse}),()=>{
+      const f=(x:number)=>{const u=(x-a)/length;return Math.sin(cycles*Math.PI*u)**2+c*u**4;};
+      const result=integrate(f,reverse?a+length:a,reverse?a:a+length,()=>{});
+      // An integer number of periods of sin², plus the exact quartic area.
+      const expected=(reverse?-1:1)*length*(.5+c/5);
+      near(result.value,expected,1e-10);
+      assert.ok(Math.abs(result.value-expected)<=result.error&&result.error<1e-9,JSON.stringify(result));
+    });
+  }
+});
+
+test('E7.7 agreement of nested quadratures is not enough when their errors cancel',()=>{
+  // Exact integral from the even-power moments: 48·(2/9)−91·(2/7).
+  const expected=-46/3;
+  const result=integrate(x=>48*x**8-91*x**6,-1,1,()=>{});
+  near(result.value,expected,1e-10);
+  assert.ok(Math.abs(result.value-expected)<=result.error&&result.error<1e-9,JSON.stringify(result));
+});
+
+test('E7.7 bounded refinement refuses an unresolved integral and honors interruption',()=>{
+  const coarse=2**52;
+  assert.throws(()=>integrate(x=>(x-coarse)**2,coarse,coarse+2,()=>{}),
+    (e:unknown)=>e instanceof MathFailure&&e.diagnostic.code==='domain-error'&&e.diagnostic.reason==='integral-nonconvergence');
+  for(const [b,code,reason] of [[1,'operation-budget','integral-budget'],
+    [Infinity,'domain-error','integral-nonconvergence']] as const){
+    let samples=0;
+    assert.throws(()=>integrate(x=>{samples++;return Math.sin(1234567*x)**2;},0,b,()=>{}),
+      (e:unknown)=>e instanceof MathFailure&&e.diagnostic.code===code&&e.diagnostic.reason===reason);
+    assert.equal(samples,ANALYSIS_LIMITS.evaluations);
+  }
+  const interrupted=new MathFailure('time-budget','test deadline');
+  let samples=0,checks=0;
+  assert.throws(()=>integrate(x=>{samples++;return Math.sin(1234567*x)**2;},0,1,()=>{
+    if(++checks===8)throw interrupted;
+  }),(e:unknown)=>e===interrupted);
+  assert.equal(samples,7,'a rejected budget/cancellation check cannot evaluate another sample');
 });
 
 test('E7.8 aggregate identities, nested lexical index, dependency, limits and overflow',()=>{

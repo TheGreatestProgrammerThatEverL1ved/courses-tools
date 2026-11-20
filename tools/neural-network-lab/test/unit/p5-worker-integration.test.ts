@@ -50,6 +50,28 @@ const project=async(rows:ReturnType<typeof calculatorRows>)=>{
   return {analysis:analysis.entries,outcome};
 };
 
+test('P5 adaptive integral survives authored analysis projection and dependent geometry',async()=>{
+  const expected=.5+1/5000000;
+  const rows=calculatorRows([
+    createMathItem(String.raw`I=\int_0^1 (\sin(8\pi x)^2+x^4/1000000) dx`,'integral'),
+    createMathItem('measurementValue(I)','scalar'),
+    createMathItem('y=measurementValue(I)*x','line'),
+  ]);
+  const {analysis,outcome}=await project(rows);
+  const entry=analysis.find(e=>e.outcome.ok&&typeof e.outcome.value==='object'&&e.outcome.value.kind==='measurement');
+  assert.ok(entry?.outcome.ok&&typeof entry.outcome.value==='object'&&entry.outcome.value.kind==='measurement');
+  close(entry.outcome.value.value,expected);
+  assert.ok(outcome.result.ok);
+  const scalar=outcome.result.value.rows.find(row=>row.id==='scalar')?.result;
+  assert.ok(scalar?.ok&&scalar.value.kind==='scalar',JSON.stringify(scalar));
+  close(scalar.value.value,expected);
+  const curve=outcome.geometry?.curves.find(curve=>curve.id==='line')?.result;
+  assert.ok(curve?.ok&&'segments' in curve.value);
+  const points=curve.value.segments.flat();
+  assert.ok(points.some(([x])=>Math.abs(x)>=1));
+  for(const [x,y] of points)close(y,expected*x);
+});
+
 test('P5 analysis and Fit consume an actual positive-root recipe; prerequisite analysis does not read graph placeholders',async()=>{
   const featureBinding=copyFeatureBinding({kind:'root',symbol:'P_1',sources:['roots'],interval:[-3,3],ordinal:1,expectedCount:2});
   const point={...createMathItem(featureSource(featureBinding),'live'),featureBinding};

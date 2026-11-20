@@ -42,12 +42,21 @@ test('P5 MathLive→analysis Worker→results and plot→Undo/Redo→file→furt
     's=2','L=[0,1,2,3]','M=s L+1','M~m L+b','y=m x+b',
     'd=int_0^1 x^2 dx','measurementValue(d)','F(n)=cases(n<=1:1,F(n-1)+F(n-2))','a=F(40)','1+i',
     'Y=[2,3.2974425414002564,5.43656365691809,8.963378140676129]','Y~c exp(k L)',
+    'I=int_0^1 (sin(8*pi*x)^2+x^4/1000000) dx','y=measurementValue(I)*x',
   ].join('\n'));
-  await page.waitForFunction(()=>window.__plot.store.getSnapshot().document.items.length===12);
-  const mode=page.getByRole('checkbox',{name:'Комплексний режим',exact:true});
-  await mode.focus();await page.keyboard.press('Space');
+  await page.waitForFunction(()=>window.__plot.store.getSnapshot().document.items.length===14
+    &&window.__plot.store.getSnapshot().document.items.some(r=>r.source.startsWith('I=')));
   const ids=(await state(page)).document.items.map(r=>r.id);
   let p=await current(page);
+  const integralLine=p.geometry.curves.find(v=>v.id===ids[13])?.result;
+  assert.ok(integralLine?.ok&&'segments' in integralLine.value,
+    JSON.stringify(p.result.value.rows.filter(v=>ids.slice(12).includes(v.id))));
+  const integralPoints=integralLine.value.segments.flat();
+  assert.ok(integralPoints.some(([x])=>Math.abs(x)>=1));
+  integralPoints.forEach(([x,y])=>near(y,(.5+1/5000000)*x,1e-8));
+  const mode=page.getByRole('checkbox',{name:'Комплексний режим',exact:true});
+  await mode.focus();await page.keyboard.press('Space');
+  p=await current(page);
   const report=(i)=>p.result.value.rows.find(v=>v.id===ids[i]).result;
   const slope=()=>report(3).value.parameters.find(v=>v.name==='m').value;
   near(slope(),2,1e-8);near(report(5).value.value,1/3,1e-8);

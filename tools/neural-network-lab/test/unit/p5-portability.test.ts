@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDocumentStore} from '../../src/state/store.ts';
-import {createMathItem} from '../../src/state/items.ts';
+import {createMathItem,createTextItem} from '../../src/state/items.ts';
 import {createEmptyDocument} from '../../src/state/document.ts';
 import {exportPortable,readPortable} from '../../src/persistence/serialize.ts';
 import {calculatorRows} from '../../src/calculator/tables/projection.ts';
@@ -91,8 +91,20 @@ test('P5 semantics cannot be silently reclassified as released legacy math when 
   const complexSource=JSON.parse(await (await exportPortable(capture(complex))).text()) as PortableWork;
   assert.ok(complexSource.requiredCapabilities.includes('calculator.complex.v1'));
   await assert.rejects(readPortable(omit(complexSource,extended,'calculator.complex.v1')),/calculator\.extended-real\.v1/);
-  const complexWithoutRows=createDocumentStore({...createEmptyDocument(),items:[],complexMode:true});
-  const file=await exportPortable(capture(complexWithoutRows)),data=JSON.parse(await file.text()) as PortableWork;
-  assert.equal((await readPortable(file)).document.complexMode,true);
-  await assert.rejects(readPortable(omit(data,extended)),/calculator\.extended-real\.v1/);
+  const modeWithRows=createDocumentStore({...createEmptyDocument(),complexMode:true,items:[createMathItem('1+i','complex')]});
+  const modeWithSource=JSON.parse(await (await exportPortable(capture(modeWithRows))).text()) as PortableWork;
+  await assert.rejects(readPortable(omit(modeWithSource,extended)),/calculator\.extended-real\.v1/);
+});
+
+test('P5 complex mode without mathematical items needs no syntax profile marker',async()=>{
+  for(const items of [[],[createTextItem('folder',"Bob's folder"),createTextItem('note','Note: Re(z) ~ z')]]){
+    const store=createDocumentStore({...createEmptyDocument(),items});
+    store.dispatch({type:'set-complex-mode',enabled:true});
+    const work=capture(store),file=await exportPortable(work),data=JSON.parse(await file.text()) as PortableWork;
+    assert.ok(data.requiredCapabilities.includes('calculator.complex.v1'));
+    assert.ok(!data.requiredCapabilities.includes('calculator.extended-real.v1'));
+    assert.ok(!data.requiredCapabilities.includes('calculator.analysis.v1'));
+    assert.deepEqual((await readPortable(file)).document,work.document);
+    await assert.rejects(readPortable(omit(data,'calculator.complex.v1')),/calculator\.complex\.v1/);
+  }
 });

@@ -15,7 +15,7 @@ import { copyWork, copySelection } from './work.ts';
 import type { WorkMetadata } from './work.ts';
 import { assertPortableData, exact, FILE_FORMAT, SCHEMA_VERSION, MATH_SEMANTICS_VERSION, CAPABILITIES, FILE_LIMITS } from './schema.ts';
 import type { PortableWork } from './schema.ts';
-import {p5Capabilities} from './math-capability.ts';
+import {p5Capabilities,requiresExtendedMath} from './math-capability.ts';
 
 /** Structural validation deliberately does not require source to parse: invalid
  * mathematical drafts are data and receive isolated runtime diagnostics later. */
@@ -65,8 +65,9 @@ export function validateStructure(input:unknown):PortableWork {
   const document=copyDocument(d as unknown as LabDocument);
   const p5=p5Capabilities(document);
   const declared=input.requiredCapabilities as string[];
-  // A missing profile marker would otherwise select legacy syntax on open.
-  if(p5.analysis||p5.complex||declared.includes('calculator.analysis.v1')||declared.includes('calculator.complex.v1'))need('calculator.extended-real.v1');
+  // A missing profile marker would select legacy syntax on open. A mode-only
+  // file with no mathematical items has no authored source to downgrade.
+  if(requiresExtendedMath(document)&&(p5.analysis||p5.complex||declared.includes('calculator.analysis.v1')||declared.includes('calculator.complex.v1')))need('calculator.extended-real.v1');
   if(p5.analysis)need('calculator.analysis.v1');
   if(p5.complex)need('calculator.complex.v1');
  exact(input.workspace,['columns','networkRatio']);copyWorkspaceLayout(input.workspace as unknown as WorkspaceLayout);

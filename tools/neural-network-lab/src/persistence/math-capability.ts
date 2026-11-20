@@ -3,7 +3,7 @@ import {hasAnalysisSource} from '../calculator/syntax/analysis-source.ts';
 import {presentationExpressions} from '../plot/presentation/model.ts';
 /** Explicit export marker distinguishes new files from released v1 files;
  * old authored scalar products keep their legacy lexical profile on import. */
-export function requiresExtendedMath(d:LabDocument):boolean {return d.complexMode===true||d.items.some(i=>i.kind==='math'||i.kind==='table');}
+export function requiresExtendedMath(d:LabDocument):boolean {return d.items.some(i=>i.kind==='math'||i.kind==='table');}
 
 const complexSource=(s:string)=>/\b(?:conj|conjugate|Re|Im|arg)\s*(?:\}|\(|\\left\s*\()/.test(s);
 export function p5Capabilities(d:LabDocument) {

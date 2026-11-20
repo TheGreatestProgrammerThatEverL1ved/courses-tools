@@ -175,6 +175,27 @@ test('E7.9 refuses numerically non-affine basis probes rather than reporting a w
     const fit=ok(r[3]);assert.equal(fit.kind,'regression');near(fit.parameters[0].value,2,1e-8);
     near(fit.rmse,0,1e-8);
   }
+
+  const offset=analyze(sources('L=[1,2,3]','M=[10000000000000002,10000000000000004,10000000000000006]',
+    'M~10000000000000000+a*L','M~10000000000000000+4*b+0*L'));
+  for(const r of [offset.computed,offset.results]){
+    error(r[2],'domain-error','regression-nonconvergence');
+    const fit=ok(r[3]);assert.equal(fit.kind,'regression');near(fit.parameters[0].value,1,1e-8);
+    assert.deepEqual(fit.residuals,[-2,0,2]);near(fit.rmse,Math.sqrt(8/3),1e-8);
+    assert.equal(fit.rSquared,0);
+  }
+});
+
+test('E7.9 an exact Float64 fit remains optimal despite final rounded superposition',()=>{
+  const {computed,results}=analyze(sources('u=1/4503599627370496','v=1/1048576','L=[1,2,3]',
+    'M=[1+v,1+2*v+u,1+3*v+u]','M~1+a*L'));
+  const u=2**-52,v=2**-20;
+  for(const r of [computed,results]){
+    const fit=ok(r[4]);assert.equal(fit.kind,'regression');
+    const a=fit.parameters[0].value;
+    assert.deepEqual([1+a,1+2*a,1+3*a],[1+v,1+2*v+u,1+3*v+u]);
+    assert.deepEqual(fit.residuals,[0,0,0]);assert.equal(fit.rmse,0);assert.equal(fit.rSquared,1);
+  }
 });
 
 test('E7.10 nonlinear fit: independent exponential optimum, rank, constant response, nonconvergence',()=>{

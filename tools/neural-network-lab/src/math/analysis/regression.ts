@@ -92,8 +92,11 @@ export function regress(pairs:readonly Pair[],names:readonly string[],model:(x:n
   if(!n||n>ANALYSIS_LIMITS.fitParameters||pairs.length>ANALYSIS_LIMITS.fitSamples)
     fail('operation-budget','Перевищено ліміт параметрів або даних регресії.');
   if(pairs.length<Math.max(2,n))rankError();
-  const ys=pairs.map(p=>p[1]),responseScale=maxMagnitude(ys);
-  const scaledResponse=responseScale?ys.map(y=>y/responseScale):ys,mean=average(scaledResponse);
+  const ys=pairs.map(p=>p[1]),centered=ys.map(y=>y-ys[0]);
+  // Subtract a common offset before scaling: division of neighboring large
+  // values can erase or distort their small but representable variation.
+  const variation=centered.every(Number.isFinite)?centered:ys,responseScale=maxMagnitude(variation);
+  const scaledResponse=responseScale?variation.map(y=>y/responseScale):variation,mean=average(scaledResponse);
   const scaledSst=scaledResponse.reduce((s,y)=>s+(y-mean)**2,0);
   let evaluations=0;
   const run=(p:readonly number[])=>pairs.map(([x])=>{
@@ -117,11 +120,14 @@ export function regress(pairs:readonly Pair[],names:readonly string[],model:(x:n
       let probe:number[];
       try{probe=run(zero.map((_,j)=>i===j?2:0));}
       catch(e){if(e instanceof MathFailure&&['domain-error','nonfinite-result'].includes(e.diagnostic.code))affineError();throw e;}
-      probe.forEach((v,j)=>agree(v-base[j],2*columns[i][j],Math.max(Math.abs(v),Math.abs(base[j]))));
+      // The intercept is not evidence of accuracy in a small displacement.
+      probe.forEach((v,j)=>agree(v-base[j],2*columns[i][j],0));
     }
     predictions=run(p);
-    predictions.forEach((v,j)=>{
-      let expected=0,scale=Math.max(Math.abs(v),Math.abs(base[j]));
+    // A zero residual is an exact optimal loss for the evaluated model.
+    // Do not require its rounded expression to match an extrapolation.
+    if(!predictions.every((value,i)=>value===ys[i]))predictions.forEach((v,j)=>{
+      let expected=0,scale=0;
       for(let i=0;i<n;i++){
         const term=p[i]*columns[i][j];
         expected+=term;scale=Math.max(scale,Math.abs(term));

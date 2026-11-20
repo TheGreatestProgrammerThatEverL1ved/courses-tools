@@ -36,6 +36,7 @@ import type { DocumentBudget } from './limits.ts';
 import { ACTIVATIONS, isActivationName } from '../math/activations.ts';
 import type { ActivationName } from '../math/activations.ts';
 import type { AnalysisValue, Complex } from '../math/analysis/values.ts';
+import {analysisUnavailable} from '../math/analysis/memo.ts';
 import type { AnalysisAccess } from '../math/analysis/memo.ts';
 import { ANALYSIS_LIMITS } from '../math/analysis/values.ts';
 import { hasAnalysisSource, hasLongAnalysisAst, regressionBody, regressionSeparator } from './syntax/analysis-source.ts';
@@ -635,6 +636,27 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
         if(!byId.has(realizeShuffle))reject('invalid-input','Рядок shuffle відсутній.');
         const pending=[realizeShuffle];while(pending.length){checkDocument();const id=pending.pop()!;if(allowed.has(id))continue;allowed.add(id);pending.push(...byId.get(id)!.dependencies,...[...presentationRows.get(id)?.values()??[]].flatMap(field=>field.rows.flatMap(row=>[...row.dependencies])));}
       }
+      const projectedAnalysis=mode.analysis??analysisUnavailable();
+      let realizingAnalysis=false;
+      // Only the separate explicit Shuffle request can revisit long nodes
+      // containing a shuffle in its authorized dependency cone. Reuse the
+      // accepted projection for all other long nodes, including graph probes.
+      const shuffleAnalysis:AnalysisAccess=(node,run,context)=>{
+        if(realizingAnalysis)return run();
+        if(allowed.has(evaluatingRowId)){
+          const pending=[node,...(context?.captures.map(c=>c[2])??[])];
+          while(pending.length){
+            checkDocument();context?.check?.();
+            const part=pending.pop()!;if(!Array.isArray(part))continue;
+            if(part[0]==='KeyedShuffle'){
+              realizingAnalysis=true;try{return run();}finally{realizingAnalysis=false;}
+            }
+            for(let i=1;i<part.length;i++)pending.push(part[i]);
+          }
+        }
+        return projectedAnalysis(node,run,context);
+      };
+      const analysisAccess=realizeShuffle?shuffleAnalysis:mode.analysis;
       const runtimeOptions={shuffle:(namespace:string,input:NumericList,meter:import('../math/collections.ts').CollectionMeter,extentOnly=false):readonly string[]=>{
         const [ownerId,site]=JSON.parse(namespace) as [string,string],owner=byId.get(ownerId);
         if(!owner)throw new MathFailure('invalid-input','Джерело shuffle більше не існує.');
@@ -644,7 +666,7 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
         if(extentOnly||!allowed.has(ownerId)||!allowed.has(evaluatingRowId)){if(stored)return stored.order;throw new MathFailure('invalid-input','Натисніть «Перемішати», щоб зберегти фактичну перестановку.',{reason:'unrealized-shuffle'});}
         const order=drawShuffleOrder(input.keys,meter),entries=proposals??[...(owner.input.shuffleOrders??[])],next=entries.filter(entry=>entry.site!==site||!sameShuffleKeys(entry.order,input.keys));next.push({site,order});
         let checked:ShuffleOrders;try{checked=copyShuffleOrders(next);}catch{throw new MathFailure('operation-budget','Збережені перестановки shuffle перевищують бюджет.');}realized.set(ownerId,[...checked]);shuffleDraws++;return order;
-      },get analysisRow(){return analysisRow;},...(mode.analysis?{analysis:mode.analysis}:{})};
+      },get analysisRow(){return analysisRow;},...(analysisAccess?{analysis:analysisAccess}:{})};
       const authoredSites=new WeakMap<WorkingRow,WeakMap<object,string>>();
       function sourceSite(owner:WorkingRow,node:CalculatorAst,deadline:number):string{
         let sites=authoredSites.get(owner);if(!sites){
@@ -828,7 +850,7 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
       for (const id of order) {
         checkDocument();
         const row = byId.get(id)!;evaluatingRowId=row.boundOwner??id;
-        analysisRow=mode.analysis?JSON.stringify([evaluatingRowId,row.boundPath??'']):undefined;
+        analysisRow=analysisAccess?JSON.stringify([evaluatingRowId,row.boundPath??'']):undefined;
         if (row.result) continue;
         const failures = sorted(row.dependencies).filter(dependency => !row.input.tableColumn?.cellIds?.includes(dependency)&&!byId.get(dependency)!.result?.ok);
         if (failures.length&&!row.contextual) {

@@ -10,8 +10,10 @@ export type FeatureInput=PreparedExplicitCurve|FeatureCurve;
 export interface FeatureEvaluator {evaluate(x:number,remainingMs:number):Result<number>;enclose(a:number,b:number):RawCurveEnclosure}
 export function featureEvaluator(input:FeatureInput,check:()=>void,other?:FeatureInput):FeatureEvaluator{
  const runtime=createRealRuntime();
- if(input.kind==='explicit-curve'&&(!other||other.kind==='explicit-curve')){
-  const rawAst:RealAst=other?['Subtract',input.rawAst,other.rawAst]:input.rawAst,analysis=createDomainAnalysis(rawAst,check,input.limits),expression={source:input.source,rawAst,symbols:['x']};
+ if(input.kind==='explicit-curve'&&(!other||other.kind==='explicit-curve'&&other.complexMode===input.complexMode)){
+   const complexMode=input.complexMode;
+   const rawAst:RealAst=other?['Subtract',input.rawAst,other.rawAst]:input.rawAst,analysis=createDomainAnalysis(rawAst,check,input.limits,{},'x',complexMode),
+    expression={source:input.source,rawAst,symbols:['x'],...(complexMode?{complexMode}:{})};
   return {evaluate(x,remainingMs){check();return runtime.evaluate(expression,{x},{...input.limits,maxTimeMs:Math.max(1,Math.min(input.limits.maxTimeMs,remainingMs))});},enclose(a,b){check();return analysis.enclose({xMin:a,xMax:b,xMinClosed:true,xMaxClosed:true});}};
  }
  const first=input.kind==='numerical-feature-curve'?input.curve:featureEvaluator(input,check),second=other?other.kind==='numerical-feature-curve'?other.curve:featureEvaluator(other,check):undefined;

@@ -165,6 +165,7 @@ export function isComputeSnapshot(value: unknown): value is ComputeSnapshot {
     || !Array.isArray(value.rows) || value.rows.length > DOCUMENT_LIMITS.maxRows+2*TABLE_LIMITS.maxCells) return false;
   if(value.complexMode!==undefined&&value.complexMode!==true||value.analysis!==undefined&&!analysisEntries(value.analysis)||value.analysisFailure!==undefined&&!diagnostic(value.analysisFailure))return false;
   if(value.inspection!==undefined&&(!isCurveInspection(value.inspection)||value.plot!==undefined||value.realizeShuffle!==undefined))return false;
+  if(value.plot!==undefined&&value.realizeShuffle!==undefined)return false;
   if(value.environment!==undefined&&(!value.realizeShuffle||value.plot!==undefined||!isViewport(value.environment)))return false;
   if(value.network!==undefined&&!isNetworkRequest(value.network,value.rows))return false;
   let length = 0;

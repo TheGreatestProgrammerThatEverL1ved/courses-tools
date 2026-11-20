@@ -89,7 +89,7 @@ export async function estimateExplicitCurveBounds(prepared: PreparedExplicitCurv
       if (enclosures >= limits.maxIntervals) throw new BoundsStop('budget-exhausted', 'intervals');
       enclosures++;
     } else astChecks++;
-  }, prepared.limits);
+  }, prepared.limits, {}, 'x', prepared.complexMode);
   const runtime = execution?.runtime ?? createCalculatorRuntime();
   interface Leaf { piece: DomainPiece; depth: number; probed: boolean }
   let leaves: Leaf[] = [{ piece: { interval: { ...interval, xMinClosed: true, xMaxClosed: true }, enclosure: unknown() }, depth: 0, probed: false }];

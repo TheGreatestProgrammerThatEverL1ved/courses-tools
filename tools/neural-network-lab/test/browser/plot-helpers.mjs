@@ -257,7 +257,7 @@ export async function createPlotHarness(t, name, fixturePlugins = [], fixtureRoo
     const errors = []; page.on('pageerror', e => errors.push({ message: e.message, stack: e.stack, url: page.url() }));
     t.after(async () => { try { assert.deepEqual(errors, []); } finally { await page.close(); } });
     await observeWorkers(page);
-    if (delay) await page.addInitScript(() => {
+    if (delay) await page.addInitScript(purpose => {
       window.__delayed = []; window.__hold = false;
       const Native = window.Worker;
       window.Worker = class extends Native {
@@ -266,13 +266,13 @@ export async function createPlotHarness(t, name, fixturePlugins = [], fixtureRoo
           this.bound ??= new Map();
           const wrapped = event => {
             const deliver = () => typeof listener === 'function' ? listener.call(this, event) : listener.handleEvent(event);
-            if (window.__hold && event.data.type === 'result') window.__delayed.push(deliver); else deliver();
+            if (window.__hold && event.data.type === 'result' && (!purpose || event.data.purpose === purpose)) window.__delayed.push(deliver); else deliver();
           };
           this.bound.set(listener, wrapped); super.addEventListener(type, wrapped, options);
         }
         removeEventListener(type, listener, options) { super.removeEventListener(type, this.bound?.get(listener) ?? listener, options); this.bound?.delete(listener); }
       };
-    });
+    }, typeof delay === 'string' ? delay : undefined);
     await page.goto(url);
     try { await page.locator('math-field').waitFor(); }
     catch(error){

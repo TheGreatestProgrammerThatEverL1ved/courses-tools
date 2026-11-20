@@ -9,6 +9,7 @@ import {createFitScheduler} from '../../src/workers/fit-scheduler.ts';
 import {isFitSnapshot} from '../../src/workers/fit-protocol.ts';
 import type {FitRequest} from '../../src/workers/fit-protocol.ts';
 import {createComputationScheduler} from '../../src/workers/scheduler.ts';
+import {isComputeSnapshot} from '../../src/workers/protocol.ts';
 import type {ComputeInput,ComputeRequest} from '../../src/workers/protocol.ts';
 import {copyFeatureBinding,featureSource} from '../../src/math/analysis/feature-binding.ts';
 import {createPlotSession} from '../../src/plot/session.ts';
@@ -180,4 +181,50 @@ test('P5 shuffle only uses accepted current analysis/mode/extent and commits one
   liveExtent={...extent,width:extent.width+1}; // DOM changed before ResizeObserver.
   await stale.reply();await invalidated;
   assert.equal(store.getSnapshot(),current);assert.match(notes.at(-1)!,/скасовано/);
+});
+
+test('P5 explicit shuffle realizes an aggregate site without granting an ordinary frame realization',async()=>{
+  const source='s=\\sum_{n=1}^{4}(shuffle([1,2])[1])';
+  const rows=[{id:'sum',source}],diagnostic=await evaluateAnalysis({rows,viewport});
+  assert.equal(diagnostic.diagnostic,undefined);
+  assert.ok(diagnostic.entries.some(e=>!e.outcome.ok&&e.outcome.diagnostic.reason==='unrealized-shuffle'));
+  assert.equal(isComputeSnapshot({rows,plot:{curves:[],automatic:true,viewport},realizeShuffle:'sum'}),false);
+  const evaluate=createSnapshotEvaluator();
+  const before=await evaluate({rows,analysis:diagnostic.entries},()=>false);
+  assert.ok(before?.result.ok);
+  assert.equal(before.result.value.shuffleProposal,undefined);
+  const action=await evaluate({rows,analysis:diagnostic.entries,environment:viewport,realizeShuffle:'sum'},()=>false);
+  assert.ok(action?.result.ok,JSON.stringify(action));
+  const [proposal]=action.result.value.shuffleProposal??[];
+  assert.equal(proposal?.rowId,'sum');
+  assert.equal(proposal.orders.length,1);
+  const outcome=action.result.value.rows[0].result;
+  assert.ok(outcome.ok&&outcome.value.kind==='scalar'&&[4,8].includes(outcome.value.value));
+  const committed=[{...rows[0],shuffleOrders:proposal.orders}];
+  const ready=await evaluateAnalysis({rows:committed,viewport});
+  const after=await evaluate({rows:committed,analysis:ready.entries},()=>false);
+  assert.ok(after?.result.ok);
+  assert.equal(after.result.value.shuffleProposal,undefined);
+  assert.deepEqual(after.result.value.rows[0].result,outcome);
+  const again=await evaluate({rows:committed,analysis:ready.entries,environment:viewport,realizeShuffle:'sum'},()=>false);
+  assert.ok(again?.result.ok);
+  assert.equal(again.result.value.shuffleProposal?.[0]?.rowId,'sum','old success must not skip authorized realization');
+});
+
+test('P5 real projection of a complex value has the same domain in plot, Fit and trace',async()=>{
+  const curve={id:'line',source:'y=x+Re(sqrt(-1))'},rows=[curve],complexMode=true as const;
+  const draw=await createSnapshotEvaluator()({rows,complexMode,plot:{curves:[],automatic:true,viewport}},()=>false);
+  const shape=draw?.geometry?.curves[0].result;
+  assert.ok(shape?.ok&&'segments'in shape.value&&shape.value.segments.length);
+  assert.deepEqual(shape.value.gaps,[]);
+  for(const [x,y] of shape.value.segments.flat())close(y,x);
+  const fit=await createFitEvaluator()({...CURVE_FIT_OPTIONS,curve,rows,complexMode,
+    viewport:bounds,extent,interval:{xMin:bounds.xMin,xMax:bounds.xMax}},()=>false);
+  assert.ok(fit?.result.status==='estimated',JSON.stringify(fit));
+  close(fit.result.sampleBounds[0],-2);close(fit.result.sampleBounds[1],2);
+  const frame=await createSnapshotEvaluator()({rows,complexMode,inspection:{mode:'trace',sourceId:curve.id,x:1,viewport}},()=>false);
+  assert.ok(frame?.inspection?.ok,JSON.stringify(frame));
+  assert.deepEqual(frame.inspection.value.points[0].coordinates,[1,1]);
+  const real=await createSnapshotEvaluator()({rows,inspection:{mode:'trace',sourceId:curve.id,x:1,viewport}},()=>false);
+  assert.ok(!real?.inspection?.ok||real.inspection.value.points.length===0);
 });

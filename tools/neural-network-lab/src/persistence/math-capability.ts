@@ -5,7 +5,8 @@ import {presentationExpressions} from '../plot/presentation/model.ts';
  * old authored scalar products keep their legacy lexical profile on import. */
 export function requiresExtendedMath(d:LabDocument):boolean {return d.items.some(i=>i.kind==='math'||i.kind==='table');}
 
-const complexSource=(s:string)=>/\b(?:conj|conjugate|Re|Im|arg)\s*(?:\}|\(|\\left\s*\()/.test(s);
+const complexSource=(s:string)=>/(?<![A-Za-z_\\])(?:conj|conjugate|Re|Im|arg)\s*(?:\\left\s*)?\(/.test(s)
+  || /\\(?:operatorname|mathrm)\s*\{\s*(?:\\mathrm\s*\{\s*)?(?:conj|conjugate|Re|Im|arg)\s*\}/.test(s);
 export function p5Capabilities(d:LabDocument) {
   let analysis=false,complex=d.complexMode===true;
   const inspect=(s?:string|null)=>{

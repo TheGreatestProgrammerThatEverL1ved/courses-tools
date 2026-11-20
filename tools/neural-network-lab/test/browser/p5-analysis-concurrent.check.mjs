@@ -24,10 +24,12 @@ test('E7.5 real long-sum Worker overlaps newer accepted NN frame, and stale valu
     const record=()=>{
       const text=document.querySelector('[data-network-outputs]')?.textContent;
       const store=window.__plot.store.getSnapshot();
-      const matching=window.__workerTraffic.find(w=>!w.terminated&&w.requests.some(q=>q.purpose==='analysis'&&q.type==='run'&&q.inputRevision===store.versions.inputRevision)
-        &&w.responses.some(q=>q.type==='started')&&!w.responses.some(q=>q.type==='result'));
+      const currentVersions=wire=>!!wire&&Object.entries(store.versions).every(([k,v])=>wire[k]===v);
+      const matching=window.__workerTraffic.find(w=>!w.terminated&&w.requests.some(q=>q.purpose==='analysis'&&q.type==='run'&&currentVersions(q)
+        &&w.responses.some(r=>r.type==='started'&&r.requestId===q.requestId&&r.sessionId===q.sessionId&&currentVersions(r))
+        &&!w.responses.some(r=>r.type==='result'&&r.requestId===q.requestId)));
       const current=window.__workerTraffic.flatMap(w=>w.responses).filter(r=>r.geometry).at(-1);
-      if(matching&&current?.inputRevision===store.versions.inputRevision&&text?.includes('0.986614298')){
+      if(matching&&currentVersions(current)&&text?.includes('0.986614298')){
         window.__p5Evidence.push({
           inputRevision:current.inputRevision,
           forward:Object.values(current.network.forward.inputs)[0],
@@ -61,7 +63,7 @@ test('E7.5 real long-sum Worker overlaps newer accepted NN frame, and stale valu
   const evidence=await p.evaluate(()=>window.__p5Evidence);
   assert.ok(evidence.every(r=>r.forward===2&&!r.visibleOld&&r.activeAnalysis));
   await set(big);
-  const n=240000,expected=(n+1)*(n+2)*(2*n+3)/6-1;
+  const n=240000n,expected=String((n+1n)*(n+2n)*(2n*n+3n)/6n-1n);
   await p.waitForFunction(value=>[...document.querySelectorAll('.row-result')].some(r=>r.textContent===`= ${value}`&&getComputedStyle(r).visibility!=='hidden'),expected);
   assert.equal(await result.textContent(),`= ${expected}`);
   assert.ok(await p.evaluate(()=>window.__workerTraffic.some(w=>w.terminated&&w.responses.some(r=>r.purpose==='analysis'&&r.type==='started')&&!w.responses.some(r=>r.type==='result'))));

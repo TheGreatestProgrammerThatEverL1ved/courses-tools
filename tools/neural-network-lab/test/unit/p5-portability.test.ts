@@ -108,3 +108,22 @@ test('P5 complex mode without mathematical items needs no syntax profile marker'
     await assert.rejects(readPortable(omit(data,'calculator.complex.v1')),/calculator\.complex\.v1/);
   }
 });
+
+test('P4 identifier indices with complex operator spellings do not require a new capability',async()=>{
+  const store=createDocumentStore({...createEmptyDocument(),items:[
+    createMathItem('a_{Re}=2','definition'),createMathItem('a_{Re}','reference'),
+  ]});
+  const previous=JSON.parse(await (await exportPortable(capture(store))).text()) as PortableWork;
+  const restored=await readPortable(omit(previous,'calculator.complex.v1'));
+  assert.ok(!previous.requiredCapabilities.includes('calculator.complex.v1'));
+  const evaluated=createCalculatorRuntime().evaluate(calculatorRows(restored.document.items));
+  assert.ok(evaluated.ok);
+  assert.deepEqual(evaluated.value.rows[1].result,{ok:true,value:{kind:'scalar',value:2}});
+
+  for(const source of ['2Re(1+i)','\\operatorname{\\mathrm{Re}}(1+i)','\\mathrm{Im}\\left(i\\right)','conj(1+i)','arg(i)']){
+    store.setExpressionSource(source);
+    const file=await exportPortable(capture(store)),data=JSON.parse(await file.text()) as PortableWork;
+    assert.ok(data.requiredCapabilities.includes('calculator.complex.v1'),source);
+    await assert.rejects(readPortable(omit(data,'calculator.complex.v1')),/calculator\.complex\.v1/);
+  }
+});

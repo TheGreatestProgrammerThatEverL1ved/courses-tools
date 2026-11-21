@@ -3,6 +3,11 @@ import {floatUnits,isExactProbabilityRatio,ONE_UNITS,probabilityRatio,probabilit
 import {budget,noop,Sum,type Check} from './special.ts';
 
 const MAX_ATOMS=10_000;
+/** Internal AST transport, not an authored source limit. A discrete payload
+ * has at most MAX_ATOMS support/mass pairs and at most MAX_ATOMS input
+ * weights across all groups. Budget for three finite Float64 decimals plus
+ * the JSON delimiters per input and a fixed envelope. */
+export const DISTRIBUTION_LITERAL_UNITS=88*MAX_ATOMS+128;
 const FIRST_NORMAL=2**-1022;
 export type Atom=readonly [value:number,mass:number];
 export type DiscreteParameters={

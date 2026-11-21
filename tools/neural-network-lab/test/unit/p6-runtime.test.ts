@@ -71,6 +71,19 @@ test('P6 TeX command syntax enters the same analysis lane as bare and wrapped ca
   }
 });
 
+test('P6 large valid weighted discrete projection keeps exact weights in Worker geometry',async()=>{
+  const p=await project([
+    row('D','D=discretedist([1...4095],repeat([1.234567890123456*10^{100}],[4095]))'),
+    row('mass','y=D.pmf(x)'),
+  ],{...viewport,xMin:0,xMax:3.5});
+  const d=p.result.rows.find(r=>r.id==='D')?.result;
+  assert.ok(d?.ok&&d.value.kind==='distribution',JSON.stringify(d).slice(0,500));
+  assert.ok(JSON.stringify(d.value).length>200_000);
+  const r=p.geometry.curves.find(g=>g.id==='mass')?.result;
+  assert.ok(r?.ok&&'segments'in r.value,JSON.stringify(r));
+  assert.deepEqual(r.value.segments,[[[1,1/4095]],[[2,1/4095]],[[3,1/4095]]]);
+});
+
 test('P6 paired reductions use row positions before removing blanks; bad authored cells are not missing data',async()=>{
   const original=createTable(['x_1','y_1'],5);
   const data=[['1','','4','8','10'],['2','900','5','','9']];

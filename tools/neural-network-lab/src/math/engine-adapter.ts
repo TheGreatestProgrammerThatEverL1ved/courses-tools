@@ -18,6 +18,7 @@ import { ACTIVATIONS, isActivationName } from './activations.ts';
 import { COMPLEX_NAMES } from './complex.ts';
 import {isStatisticalOperator} from './analysis/statistical-operators.ts';
 import {randomMetadata} from './analysis/random-state.ts';
+import {DISTRIBUTION_LITERAL_UNITS} from './analysis/distributions/discrete.ts';
 
 export const COMPUTE_ENGINE_VERSION = '0.131.3';
 const numericLiteral = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
@@ -186,7 +187,7 @@ export function validateRealAst(raw: unknown, limits: Limits, deadline: number):
       return Object.freeze(['AnalysisFault',node[1],node[2]] as const);
     }
     if(operator==='distributionliteral'){
-      if(typeof node[1]!=='string'||!node[1]||node[1].length>200_000)fail('invalid-type','Некоректні дані розподілу.');
+       if(typeof node[1]!=='string'||!node[1]||node[1].length>DISTRIBUTION_LITERAL_UNITS)fail('invalid-type','Некоректні дані розподілу.');
       return Object.freeze(['distributionliteral',node[1]] as const);
     }
     if(operator==='randomkeyed'){

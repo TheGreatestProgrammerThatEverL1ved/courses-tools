@@ -1,8 +1,16 @@
 import {fail} from '../../contract.ts';
+import {floatUnits,probabilityRatio} from './dyadic.ts';
 import {budget,noop,Sum,unit,type Check} from './special.ts';
 
 const MAX_ATOMS=10_000;
+const FIRST_NORMAL=2**-1022;
 export type Atom=readonly [value:number,mass:number];
+export type DiscreteParameters={
+  atoms:readonly Atom[];
+  /** Positive raw weights, grouped by atom; present only if Float64 atom
+   * projections cannot preserve a subnormal aggregate. */
+  rawWeights?:readonly (readonly number[])[];
+};
 
 export function exactRecord(v:unknown,keys:readonly string[]):v is Record<string,unknown>{
   return v!==null&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype&&
@@ -22,47 +30,36 @@ export const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinit
 export const canonical=(v:unknown):v is number=>finite(v)&&!Object.is(v,-0);
 export const parameterError=()=>fail('domain-error','Неприпустимі параметри розподілу.',{reason:'distribution-parameters'});
 
-export function createAtoms(values:unknown,weights:unknown,check:Check):readonly Atom[]{
+export function createAtoms(values:unknown,weights:unknown,check:Check):DiscreteParameters{
   if(Array.isArray(values)&&values.length>MAX_ATOMS)return budget();
   if(!denseArray(values,undefined,check)||values.length===0||
     (weights!==undefined&&(!denseArray(weights,undefined,check)||weights.length!==values.length)))
     return parameterError();
   const wList=weights as readonly unknown[]|undefined;
-  const groups=new Map<number,{max:number,sum:Sum}>();
-  let max=0;
+  const groups=new Map<number,{weights:number[];units:bigint}>();
+  let total=0n;
   for(let i=0;i<values.length;i++){
     check();
     const x=values[i],w=wList===undefined?1:wList[i];
     if(!finite(x)||!finite(w)||w<0)return parameterError();
     if(w===0)continue;
     let group=groups.get(x);
-    if(!group||w>group.max)groups.set(x,group={max:w,sum:new Sum()});
-    max=Math.max(max,w);
+    if(!group)groups.set(x,group={weights:[],units:0n});
+    const units=floatUnits(w);
+    group.weights.push(w);group.units+=units;total+=units;
   }
-  if(!max)return parameterError();
-  for(let i=0;i<values.length;i++){
-    check();
-    const w=(wList===undefined?1:wList[i]) as number;
-    if(w>0){const g=groups.get(values[i] as number)!;g.sum.add(w/g.max);}
-  }
-  // Divide by the maximum without overflowing either the duplicate sum
-  // or the total. Preserve groups of tiny weights before dividing.
+  if(!total)return parameterError();
+  const sorted=[...groups].sort(([x],[y])=>{check();return x<y?-1:x>y?1:0;});
   const atoms:Atom[]=[];
-  const total=new Sum();
-  for(const [x,{max:local,sum}] of groups){
+  let needsRaw=false;
+  for(const [x,{units}] of sorted){
     check();
-    const scaled=local<=Number.MAX_VALUE/sum.value?(local*sum.value)/max:(local/max)*sum.value;
-    total.add(scaled);
-    atoms.push([x===0?0:x,scaled]);
+    const mass=probabilityRatio(units,total);
+    if(mass<=FIRST_NORMAL)needsRaw=true;
+    atoms.push(Object.freeze([x===0?0:x,mass]));
   }
-  atoms.sort(([x],[y])=>{check();return x<y?-1:x>y?1:0;});
-  const out:Atom[]=[];
-  for(const [x,weight] of atoms){
-    check();
-    const mass=weight/total.value;
-    if(mass>0)out.push(Object.freeze([x,mass]));
-  }
-  return Object.freeze(out);
+  return needsRaw?{atoms:Object.freeze(atoms),rawWeights:Object.freeze(sorted.map(([,group])=>
+    Object.freeze(group.weights.sort((a,b)=>{check();return a<b?-1:a>b?1:0;}))))}:{atoms:Object.freeze(atoms)};
 }
 
 export function isAtoms(v:unknown):v is readonly Atom[]{
@@ -76,6 +73,26 @@ export function isAtoms(v:unknown):v is readonly Atom[]{
     last=x;total.add(mass);
   }
   return v.length===1?total.value===1:Math.abs(total.value-1)<=2*Number.EPSILON;
+}
+
+export function isWeightedAtoms(v:unknown,raw:unknown):boolean{
+  if(!denseArray(v)||!v.length||!denseArray(raw,v.length))return false;
+  let last=-Infinity,count=0,total=0n,small=false;
+  const units:bigint[]=[];
+  for(let i=0;i<v.length;i++){
+    const atom=v[i], group=raw[i];
+    if(!denseArray(atom,2)||!denseArray(group)||!group.length)return false;
+    const [x,m]=atom;
+    if(!canonical(x)||x<=last||!canonical(m)||m<0||m>1)return false;
+    last=x;small||=m<=FIRST_NORMAL;
+    let sum=0n,prev=0;
+    for(const w of group){
+      if(!finite(w)||w<=0||w<prev||++count>MAX_ATOMS)return false;
+      prev=w;sum+=floatUnits(w);
+    }
+    total+=sum;units.push(sum);
+  }
+  return small&&units.every((u,i)=>probabilityRatio(u,total)===(v[i] as Atom)[1]);
 }
 
 function bound(atoms:readonly Atom[],x:number,inclusive:boolean,check:Check):number{
@@ -92,44 +109,65 @@ export function atomPdf(atoms:readonly Atom[],x:number,check:Check):number{
   const atom=atoms[bound(atoms,x,false,check)];
   return atom?.[0]===x?atom[1]:0;
 }
-function mass(atoms:readonly Atom[],i:number,j:number,check:Check):number{
+function rawSums(weights:readonly (readonly number[])[],check:Check):{sums:bigint[];total:bigint}{
+  let total=0n;
+  const sums=weights.map(group=>{
+    let sum=0n;
+    for(const w of group){check();sum+=floatUnits(w);}
+    total+=sum;
+    return sum;
+  });
+  return {sums,total};
+}
+function mass(d:DiscreteParameters,i:number,j:number,check:Check):number{
+  if(i===j)return 0;
+  if(i===0&&j===d.atoms.length)return 1;
+  if(d.rawWeights){
+    const {sums,total}=rawSums(d.rawWeights,check);
+    let part=0n;
+    for(;i<j;i++){check();part+=sums[i];}
+    return probabilityRatio(part,total);
+  }
   const sum=new Sum();
-  for(;i<j;i++){check();sum.add(atoms[i][1]);}
+  for(;i<j;i++){check();sum.add(d.atoms[i][1]);}
   return unit(sum.value);
 }
-export function atomCdf(atoms:readonly Atom[],x:number,check:Check):number{
-  const i=bound(atoms,x,true,check);
-  return i===atoms.length?1:mass(atoms,0,i,check);
+export function atomCdf(d:DiscreteParameters,x:number,check:Check):number{
+  return mass(d,0,bound(d.atoms,x,true,check),check);
 }
-export function atomSf(atoms:readonly Atom[],x:number,check:Check):number{
-  const i=bound(atoms,x,true,check);
-  return i===0?1:mass(atoms,i,atoms.length,check);
+export function atomSf(d:DiscreteParameters,x:number,check:Check):number{
+  return mass(d,bound(d.atoms,x,true,check),d.atoms.length,check);
 }
-export function atomInterval(atoms:readonly Atom[],l:number,r:number,check:Check):number{
-  return mass(atoms,bound(atoms,l,false,check),bound(atoms,r,true,check),check);
+export function atomInterval(d:DiscreteParameters,l:number,r:number,check:Check):number{
+  return mass(d,bound(d.atoms,l,false,check),bound(d.atoms,r,true,check),check);
 }
-export function atomQuantile(atoms:readonly Atom[],p:number,check:Check):number{
+export function atomQuantile(d:DiscreteParameters,p:number,check:Check):number{
+  const {atoms,rawWeights}=d;
   if(p===0)return atoms[0][0];
   if(p===1)return atoms[atoms.length-1][0];
-  const sum=new Sum();
-  if(p<=0.5){
-    for(const [x,w] of atoms){
-      check();sum.add(w);
-      if(sum.value>=p)return x;
+  // Invert the same prefix probabilities as CDF, not their separately
+  // rounded survival complements. On a rounded plateau choose its start.
+  if(rawWeights){
+    const {sums,total}=rawSums(rawWeights,check);
+    // Compare to the midpoint of p and its predecessor, using integer
+    // units rather than rounding 10,000 candidate ratios.
+    const target=floatUnits(p),b=new DataView(new ArrayBuffer(8));
+    b.setFloat64(0,p);
+    const bits=b.getBigUint64(0);
+    b.setBigUint64(0,bits-1n);
+    const limit=(target+floatUnits(b.getFloat64(0)))*total;
+    let prefix=0n;
+    for(let i=0;i<atoms.length-1;i++){
+      check();prefix+=sums[i];
+      const raw=prefix<<1075n;
+      if(raw>limit||(raw===limit&&(bits&1n)===0n))return atoms[i][0];
     }
   }else{
-    for(let i=atoms.length-1;i>=0;i--){
+    const sum=new Sum();
+    for(let i=0;i<atoms.length-1;i++){
       check();sum.add(atoms[i][1]);
-      const previous=atoms[i-1];
-      if(previous&&previous[1]>4*Number.EPSILON&&Math.abs(sum.value-(1-p))<=4*Number.EPSILON){
-        // Reconcile rounded, observable CDF jumps with their published
-        // prefix sum. Otherwise use the better-resolved right tail.
-        if(mass(atoms,0,i,check)<p)return atoms[i][0];
-        continue;
-      }
-      if(sum.value>1-p)return atoms[i][0];
+      if(sum.value>=p)return atoms[i][0];
     }
-    return atoms[0][0];
   }
-  return budget();
+  return atoms[atoms.length-1][0];
 }

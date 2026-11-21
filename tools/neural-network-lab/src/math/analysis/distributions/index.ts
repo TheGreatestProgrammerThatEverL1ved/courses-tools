@@ -1,11 +1,12 @@
 import {fail} from '../../contract.ts';
-import {bisectLog,locationScale,normalLogPdf,normalLogTail,normalQuantile,standardize,uniformRatio} from './continuous.ts';
+import {bisectLog,locationScale,normalLogCentral,normalLogPdf,normalLogTail,normalQuantile,standardize,uniformRatio} from './continuous.ts';
 import {binomialPdf,binomialTails,countInterval,geometricInterval,geometricPdf,geometricTails,integerQuantile,
   poissonPdf,poissonTails,type Tails} from './counts.ts';
 import {atomCdf,atomInterval,atomPdf,atomQuantile,atomSf,canonical,createAtoms,denseArray,exactRecord,finite,
-  isAtoms,parameterError,type Atom} from './discrete.ts';
+  isAtoms,isWeightedAtoms,parameterError,type DiscreteParameters} from './discrete.ts';
+import {affineBlend} from './dyadic.ts';
 import {boundedCheck,noop,unit,type Check} from './special.ts';
-import {chiLogPdf,chiLogs,logStandardAbs,SMALL_T_DOF,smallStudentCenter,studentLogPdf,studentLogTail} from './t-chi.ts';
+import {chi2Cdf,chiLogPdf,chiLogs,logStandardAbs,SMALL_T_DOF,smallStudentCentral,studentLogCentral,studentLogPdf,studentLogTail} from './t-chi.ts';
 
 type Parameters={
   normaldist:{mean:number;sd:number};
@@ -15,7 +16,7 @@ type Parameters={
   binomialdist:{trials:number;probability:number};
   poissondist:{mean:number};
   geodist:{probability:number};
-  discretedist:{atoms:readonly Atom[]};
+  discretedist:DiscreteParameters;
 };
 export type DistributionName=keyof Parameters;
 export type Distribution={
@@ -28,6 +29,9 @@ const arity=()=>fail('invalid-arity','Неприпустима кількіст�
 
 /** Defaults follow [Desmos Probability Distributions](https://help.desmos.com/hc/en-us/articles/360022401451).
  * Discrete atoms are sorted, unique [value, normalized mass] pairs. */
+export function createDistribution<N extends DistributionName>(
+  name:N,args:readonly(number|readonly number[])[],check?:Check,
+):Extract<Distribution,{name:N}>;
 export function createDistribution(
   name:DistributionName,args:readonly(number|readonly number[])[],check:Check=noop,
 ):Distribution{
@@ -86,7 +90,7 @@ export function createDistribution(
     case 'discretedist':{
       if(args.length<1||args.length>2)return arity();
       if(args.length===2&&args[1]===undefined)return parameterError();
-      return Object.freeze({kind,name,atoms:createAtoms(args[0],args[1],check)});
+      return Object.freeze({kind,name,...createAtoms(args[0],args[1],check)});
     }
     default:return parameterError();
   }
@@ -107,7 +111,8 @@ export function isDistribution(v:unknown):v is Distribution{
     case 'binomialdist':return fields('trials','probability')&&canonical(d.trials)&&trials(d.trials)&&canonical(d.probability)&&probability(d.probability);
     case 'poissondist':return fields('mean')&&canonical(d.mean)&&d.mean>0;
     case 'geodist':return fields('probability')&&canonical(d.probability)&&probability(d.probability);
-    case 'discretedist':return fields('atoms')&&isAtoms(d.atoms);
+    case 'discretedist':return fields('atoms')?isAtoms(d.atoms):
+      fields('atoms','rawWeights')&&isWeightedAtoms(d.atoms,d.rawWeights);
     default:return false;
   }
 }
@@ -135,7 +140,8 @@ export function distributionPdf(d:Distribution,x:number,check:Check=noop):number
   }
 }
 
-type Smooth=Extract<Distribution,{name:'normaldist'|'tdist'|'chisqdist'}>;
+type Symmetric=Extract<Distribution,{name:'normaldist'|'tdist'}>;
+type Smooth=Symmetric|Extract<Distribution,{name:'chisqdist'}>;
 function symmetricLogs(small:number,right:boolean):readonly [number,number]{
   const big=Math.log(-Math.expm1(small));
   return right?[big,small]:[small,big];
@@ -147,6 +153,64 @@ function continuousLogs(d:Smooth,x:number,check:Check):readonly [number,number]{
     case 'chisqdist':return x<=0?[-Infinity,0]:chiLogs(d.dof,x,check);
   }
 }
+
+/** Two-sided p-value at x. Double the smaller tail before binary64 rounding. */
+export function distributionTwoSided(d:Symmetric,x:number,check:Check=noop):number{
+  coordinate(x);
+  check=boundedCheck(check);
+  check();
+  const logTail=d.name==='normaldist'?normalLogTail(Math.abs(standardize(x,d.mean,d.sd)),check):
+    studentLogTail(d.dof,logStandardAbs(x,d.shift,d.scale),check);
+  return unit(Math.exp(logTail+Math.LN2));
+}
+
+function checkProbability(p:number):void{
+  if(typeof p!=='number'||!probability(p))
+    fail('domain-error','Ймовірність квантіля має бути в [0, 1].',{reason:'distribution-probability'});
+}
+
+function studentLogMagnitude(dof:number,central:number,tail:number,check:Check):number{
+  const logCentral=Math.log(central),linear=logCentral-Math.LN2-studentLogPdf(dof,-Infinity,1);
+  if(central<2e-9&&2*linear-Math.min(0,Math.log(dof)) < -30)return linear;
+  if(dof===1){
+    if(central<=0.5)return Math.log(Math.tan(Math.PI*central/2));
+    return tail<1e-10?-Math.log(Math.PI)-Math.log(tail):-Math.log(Math.tan(Math.PI*tail));
+  }
+  const logTail=Math.log(tail);
+  return bisectLog(-1456,1456,central<=0.5?
+    x=>studentLogCentral(dof,x,check)<logCentral:x=>studentLogTail(dof,x,check)>logTail,check);
+}
+
+/** Nonnegative distance from the center enclosing centralProbability with
+ * equal tails, expressed in the distribution's units (independent of shift). */
+export function symmetricCentralCutoff(d:Symmetric,centralProbability:number,check:Check=noop):number{
+  checkProbability(centralProbability);
+  check=boundedCheck(check);
+  check();
+  const c=centralProbability;
+  if(c===0)return 0;
+  if(c===1)return Infinity;
+  const tail=(1-c)/2;
+  if(d.name==='tdist'){
+    const logZ=studentLogMagnitude(d.dof,c,tail,check);
+    return locationScale(0,d.scale,Math.exp(logZ),logZ);
+  }
+  if(c<=1e-4){
+    // Revert erf(z/sqrt(2)) at zero; never form .5+c/2 or round
+    // the standardized cutoff to a subnormal before applying scale.
+    const z=c*Math.sqrt(Math.PI/2),w=z*z;
+    const correction=w*(1/6+w*7/120);
+    return locationScale(0,d.sd,z*(1+correction),Math.log(c)+Math.log(Math.PI/2)/2+Math.log1p(correction));
+  }
+  if(c<=0.5){
+    const target=Math.log(c);
+    const logZ=bisectLog(-12,0,t=>normalLogCentral(Math.exp(t),check)<target,check);
+    return locationScale(0,d.sd,Math.exp(logZ),logZ);
+  }
+  const z=-normalQuantile(tail,check);
+  return locationScale(0,d.sd,z,Math.log(z));
+}
+
 function uniformTails(d:Extract<Distribution,{name:'uniformdist'}>,x:number):Tails{
   if(x<=d.min)return [0,1];
   if(x>=d.max)return [1,0];
@@ -169,8 +233,9 @@ export function distributionCdf(d:Distribution,x:number,check:Check=noop):number
     case 'binomialdist':return binomialTails(d.trials,d.probability,x,check)[0];
     case 'poissondist':return poissonTails(d.mean,x,check)[0];
     case 'geodist':return geometricTails(d.probability,x)[0];
-    case 'discretedist':return atomCdf(d.atoms,x,check);
+    case 'discretedist':return atomCdf(d,x,check);
     case 'uniformdist':return uniformTails(d,x)[0];
+    case 'chisqdist':return d.dof===2?chi2Cdf(x):Math.exp(continuousLogs(d,x,check)[0]);
     default:return Math.exp(continuousLogs(d,x,check)[0]);
   }
 }
@@ -184,7 +249,7 @@ export function distributionSf(d:Distribution,x:number,check:Check=noop):number{
     case 'binomialdist':return binomialTails(d.trials,d.probability,x,check)[1];
     case 'poissondist':return poissonTails(d.mean,x,check)[1];
     case 'geodist':return geometricTails(d.probability,x)[1];
-    case 'discretedist':return atomSf(d.atoms,x,check);
+    case 'discretedist':return atomSf(d,x,check);
     case 'uniformdist':return uniformTails(d,x)[1];
     default:return Math.exp(continuousLogs(d,x,check)[1]);
   }
@@ -193,15 +258,11 @@ export function distributionSf(d:Distribution,x:number,check:Check=noop):number{
 /** Generalized inverse, with p=0/1 returning the effective support endpoints.
  * Nonfinite values are left for the caller to diagnose at the runtime boundary. */
 export function distributionQuantile(d:Distribution,p:number,check:Check=noop):number{
-  if(typeof p!=='number'||!probability(p))
-    return fail('domain-error','Ймовірність квантіля має бути в [0, 1].',{reason:'distribution-probability'});
+  checkProbability(p);
   check=boundedCheck(check);
   check();
   switch(d.name){
-    case 'uniformdist':{
-      const span=d.max-d.min;
-      return Number.isFinite(span)?(p<=0.5?d.min+p*span:d.max-(1-p)*span):(1-p)*d.min+p*d.max;
-    }
+    case 'uniformdist':return affineBlend(d.min,d.max,p);
     case 'normaldist':{
       if(p===0||p===1)return p===0?-Infinity:Infinity;
       const z=normalQuantile(p,check);
@@ -210,14 +271,7 @@ export function distributionQuantile(d:Distribution,p:number,check:Check=noop):n
     case 'tdist':{
       if(p===0||p===1)return p===0?-Infinity:Infinity;
       if(p===0.5)return d.shift;
-      const q=Math.min(p,1-p),target=Math.log(q),offset=0.5-q;
-      const linear=Math.log(offset)-studentLogPdf(d.dof,-Infinity,1);
-      let logZ:number;
-      if(d.dof===1)
-        logZ=q>=0.25?Math.log(Math.tan(Math.PI*offset)):q<1e-10?-Math.log(Math.PI)-target:-Math.log(Math.tan(Math.PI*q));
-      else if(offset<1e-9&&2*linear-Math.min(0,Math.log(d.dof)) < -30)logZ=linear;
-      else logZ=bisectLog(-40,1456,d.dof<=SMALL_T_DOF?
-        x=>smallStudentCenter(d.dof,x)<offset:x=>studentLogTail(d.dof,x,check)>target,check);
+      const logZ=studentLogMagnitude(d.dof,2*Math.abs(p-0.5),Math.min(p,1-p),check);
       const z=(p<0.5?-1:1)*Math.exp(logZ);
       return locationScale(d.shift,d.scale,z,logZ);
     }
@@ -237,20 +291,20 @@ export function distributionQuantile(d:Distribution,p:number,check:Check=noop):n
       if(p===0||p===1)return p===0?0:d.trials;
       if(d.probability===0.5&&p===0.5)return Math.floor(d.trials/2);
       return integerQuantile(0,d.trials,countGuess(d.trials*d.probability,d.trials*d.probability*(1-d.probability),1-2*d.probability,p,check),
-        x=>binomialTails(d.trials,d.probability,x,check),x=>binomialPdf(d.trials,d.probability,x),p,check);
+        x=>binomialTails(d.trials,d.probability,x,check),p,check);
     case 'poissondist':
       if(p===0||p===1)return p===0?0:Infinity;
       return integerQuantile(0,Infinity,countGuess(d.mean,d.mean,1,p,check),
-        x=>poissonTails(d.mean,x,check),x=>poissonPdf(d.mean,x),p,check);
+        x=>poissonTails(d.mean,x,check),p,check);
     case 'geodist':{
       // Zero chance of success means all mass at +Infinity: no finite draw.
       if(d.probability===0)return Infinity;
       if(d.probability===1||p===0)return 1;
       if(p===1)return Infinity;
-      const guess=Math.ceil(Math.log1p(-p)/Math.log1p(-d.probability));
-      return integerQuantile(1,Infinity,guess,x=>geometricTails(d.probability,x),x=>geometricPdf(d.probability,x),p,check);
+      const logTarget=Math.log1p(-p),logFailure=Math.log1p(-d.probability),guess=Math.ceil(logTarget/logFailure);
+      return integerQuantile(1,Infinity,guess,x=>geometricTails(d.probability,x),p,check,k=>k*logFailure<=logTarget);
     }
-    case 'discretedist':return atomQuantile(d.atoms,p,check);
+    case 'discretedist':return atomQuantile(d,p,check);
   }
 }
 
@@ -259,21 +313,37 @@ function logDifference(large:number,small:number):number{
   return Math.exp(large+Math.log(-Math.expm1(small-large)));
 }
 
+function panelLogDensities(d:Smooth,l:number,r:number):readonly [number,number,number]{
+  if(d.name==='normaldist'){
+    const a=standardize(l,d.mean,d.sd),b=standardize(r,d.mean,d.sd),s=Math.log(d.sd);
+    return [normalLogPdf(a)-s,normalLogPdf(a/2+b/2)-s,normalLogPdf(b)-s];
+  }
+  if(d.name==='tdist'){
+    const a=logStandardAbs(l,d.shift,d.scale),b=logStandardAbs(r,d.shift,d.scale);
+    const high=Math.max(a,b),delta=Math.min(a,b)-high;
+    const sameSign=(l<d.shift)===(r<d.shift);
+    const mid=high===-Infinity?-Infinity:high-Math.LN2+(sameSign?Math.log1p(Math.exp(delta)):Math.log(-Math.expm1(delta)));
+    const logPdf=(z:number)=>studentLogPdf(d.dof,z,d.scale);
+    return [logPdf(a),logPdf(mid),logPdf(b)];
+  }
+  return [chiLogPdf(d.dof,l),chiLogPdf(d.dof,l+(r-l)/2),chiLogPdf(d.dof,r)];
+}
+
 function smoothInterval(d:Smooth,l:number,r:number,check:Check):number{
   const [c0,s0]=continuousLogs(d,l,check),[c1,s1]=continuousLogs(d,r,check);
   const [hi,lo]=c1<=s0?[c1,c0]:[s0,s1];
   if(Number.isFinite(r-l)&&hi-lo<=1e-6){
     // Two nearby tails may round to the same value. Where density varies
     // slowly across the interval, a local Simpson panel avoids subtraction.
-    const logPdf=(x:number)=>d.name==='normaldist'?normalLogPdf(standardize(x,d.mean,d.sd))-Math.log(d.sd):
-      d.name==='tdist'?studentLogPdf(d.dof,logStandardAbs(x,d.shift,d.scale),d.scale):chiLogPdf(d.dof,x);
-    const a=logPdf(l),b=logPdf(l+(r-l)/2),c=logPdf(r);
+    // Work in standardized coordinates so the midpoint need not be a
+    // representable world-coordinate number.
+    const [a,b,c]=panelLogDensities(d,l,r);
     if(Math.max(a,b,c)-Math.min(a,b,c)<1e-3)
       return unit(Math.exp(Math.log(r-l)+b+Math.log((Math.exp(a-b)+4+Math.exp(c-b))/6)));
   }
   if(d.name==='tdist'&&d.dof<=SMALL_T_DOF&&Number.isFinite(l)&&Number.isFinite(r)){
-    const center=(x:number)=>(x<d.shift?-1:1)*smallStudentCenter(d.dof,logStandardAbs(x,d.shift,d.scale));
-    return unit(center(r)-center(l));
+    const center=(x:number)=>(x<d.shift?-1:1)*smallStudentCentral(d.dof,logStandardAbs(x,d.shift,d.scale),check);
+    return unit((center(r)-center(l))/2);
   }
   return logDifference(hi,lo);
 }
@@ -290,10 +360,16 @@ export function distributionInterval(d:Distribution,lower:number,upper:number,ch
       x=>binomialTails(d.trials,d.probability,x,check),check);
     case 'poissondist':return countInterval(lower,upper,x=>poissonPdf(d.mean,x),x=>poissonTails(d.mean,x,check),check);
     case 'geodist':return geometricInterval(d.probability,lower,upper);
-    case 'discretedist':return atomInterval(d.atoms,lower,upper,check);
+    case 'discretedist':return atomInterval(d,lower,upper,check);
     case 'uniformdist':{
       const l=Math.max(lower,d.min),r=Math.min(upper,d.max);
       return l<r?uniformRatio(l,r,d.min,d.max):0;
+    }
+    case 'chisqdist':{
+      if(lower===upper||upper<=0)return 0;
+      if(d.dof!==2)return smoothInterval(d,lower,upper,check);
+      const l=Math.max(0,lower);
+      return Math.exp(-l/2)*chi2Cdf(upper-l);
     }
     default:return lower===upper?0:smoothInterval(d,lower,upper,check);
   }

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDistribution as create,distributionPdf as pdf,distributionCdf as cdf,distributionSf as sf,
-  distributionQuantile as inverse,distributionInterval as interval,isDistribution,type DistributionName,
+  distributionQuantile as inverse,distributionInterval as interval,distributionTwoSided as twoSided,
+  symmetricCentralCutoff as centralCutoff,isDistribution,type DistributionName,
 } from '../../src/math/analysis/distributions/index.ts';
 import {MathFailure} from '../../src/math/contract.ts';
 
@@ -10,6 +11,12 @@ const relative=(actual:number,expected:number,tolerance=2e-13)=>
 const diagnostic=(code:string,reason:string)=>(e:unknown)=>
   e instanceof MathFailure&&e.diagnostic.code===code&&e.diagnostic.reason===reason;
 const badParameters=diagnostic('domain-error','distribution-parameters');
+const adjacent=(p:number,step:-1|1)=>{
+  const bits=new DataView(new ArrayBuffer(8));
+  bits.setFloat64(0,p);
+  bits.setBigUint64(0,bits.getBigUint64(0)+BigInt(step));
+  return bits.getFloat64(0);
+};
 
 test('distribution defaults and finite canonical cloneable data',()=>{
   assert.deepEqual(create('normaldist',[]),{kind:'distribution',name:'normaldist',mean:0,sd:1});
@@ -91,6 +98,15 @@ test('uniform support, finite extremes, and interval without subtracting rounded
   assert.equal(interval(big,-Infinity,Infinity),1);
 });
 
+test('uniform inverse rounds the affine blend once, including cancellation and ties',()=>{
+  const a=2**52,d=create('uniformdist',[-a,a+1]);
+  assert.equal(inverse(d,0.5),0.5);
+  assert.equal(inverse(d,0.25),-a/2+0.25);
+  assert.equal(inverse(d,0.75),a/2+1); // .75 lies halfway between two representable results.
+  const m=Number.MIN_VALUE;
+  assert.equal(inverse(create('uniformdist',[m,2*m]),0.5),2*m);
+});
+
 test('Student t: exact center, shifted/scaled Cauchy, and far tails',()=>{
   const d=create('tdist',[1,6,2]);
   assert.equal(cdf(d,6),0.5);assert.equal(sf(d,6),0.5);assert.equal(inverse(d,0.5),6);
@@ -144,6 +160,57 @@ test('intervals use smaller tails and resolve very narrow continuous windows',()
   relative(interval(normal,10,10.01),7.322259727383068e-25);
   relative(interval(chi,150,152),Math.exp(-75)*-Math.expm1(-1));
   relative(interval(cauchy,1e130,1e140),(1e-130-1e-140)/Math.PI);
+});
+
+test('continuous interval regressions: unrepresentable world midpoint, small t, and subnormal exponential',()=>{
+  const a=2**52,sd=2**22,h=1/sd;
+  // Integrate φ(1+t) on [0,h]. The quadratic coefficient vanishes;
+  // the omitted term changes the result by less than 2e-21 relatively.
+  const exact=Math.exp(-0.5)/Math.sqrt(2*Math.PI)*h*(1-h/2);
+  relative(interval(create('normaldist',[a,sd]),a+sd,a+sd+1),exact,2e-14);
+  // For shifted Cauchy, atan(1+h)-atan(1)=atan(h/(2+h)).
+  relative(interval(create('tdist',[1,a,sd]),a+sd,a+sd+1),Math.atan(h/(2+h))/Math.PI,2e-14);
+  // 100-digit mpmath regularized beta ratio using the exact binary64 inputs.
+  relative(interval(create('tdist',[1e-8]),0,1e-4),4.4068678992337024e-9,2e-14);
+  relative(interval(create('tdist',[1e-8]),-1e-4,1e-4),8.813735798467405e-9,2e-14);
+  const chi=create('chisqdist',[2]),m=Number.MIN_VALUE;
+  // CDF is strictly below x/2. Odd subnormal units must round down.
+  assert.deepEqual([1,2,3,4,5,6,7].map(n=>cdf(chi,n*m)),[0,m,m,2*m,2*m,3*m,3*m]);
+  assert.equal(cdf(chi,2**-1021-m),2**-1022-m);
+  assert.equal(interval(chi,0,3*m),m);
+});
+
+test('symmetric inference helpers round only after combining tails or inverting the central mass',()=>{
+  const normal=create('normaldist',[]);
+  const m=Number.MIN_VALUE;
+  // 100-digit erfc(38.5/sqrt(2)) is 2.8163649263410349e-324.
+  assert.equal(sf(normal,38.5),0);
+  assert.equal(twoSided(normal,38.5),m);
+  assert.equal(twoSided(normal,-38.5),m);
+  assert.equal(twoSided(normal,0),1);
+  assert.equal(twoSided(normal,Infinity),0);
+  const cauchy=create('tdist',[1,0,8e-16]);
+  // atan(scale / MAX_VALUE) * 2/pi is approximately 2.83e-324.
+  assert.equal(sf(cauchy,Number.MAX_VALUE),0);
+  assert.equal(twoSided(cauchy,Number.MAX_VALUE),m);
+  const shifted=create('tdist',[1,6,2]);
+  relative(twoSided(shifted,8),0.5);
+  relative(centralCutoff(shifted,0.5),2);
+  relative(centralCutoff(shifted,0.95),2/Math.tan(Math.PI*0.025));
+  assert.equal(centralCutoff(normal,0),0);
+  assert.equal(centralCutoff(normal,1),Infinity);
+  relative(centralCutoff(normal,0.95),1.959963984540054);
+  relative(centralCutoff(normal,1e-30),1e-30*Math.sqrt(Math.PI/2));
+  relative(centralCutoff(create('normaldist',[100,2**100]),m),2**-974*Math.sqrt(Math.PI/2));
+  // t_7 density at zero = 16/(5*pi*sqrt(7)); scale multiplies the radius.
+  relative(centralCutoff(create('tdist',[7,6,2]),1e-30),1e-30*5*Math.PI*Math.sqrt(7)/16);
+  // As dof tends to zero P(|T|<=sqrt(dof)*sinh(u)) ~ dof*u.
+  relative(centralCutoff(create('tdist',[1e-100]),1e-104),1e-50*Math.sinh(1e-4));
+  relative(centralCutoff(create('tdist',[m]),m),Math.sqrt(m)*Math.sinh(1));
+  // 80-digit regularized-beta central inversion (the SciPy ppf is less
+  // accurate near zero for this small noninteger dof).
+  relative(centralCutoff(create('tdist',[0.25]),0.001),0.0023271956454241753);
+  assert.throws(()=>centralCutoff(normal,-0.1),diagnostic('domain-error','distribution-probability'));
 });
 
 test('binomial mass, generalized inverse at exact jumps, and extreme counts',()=>{
@@ -214,6 +281,28 @@ test('geometric trials to first success, jumps, and both probability endpoints',
   assert.equal(interval(impossible,0,1e100),0);assert.equal(interval(impossible,0,Infinity),1);
 });
 
+test('isolated count jumps distinguish the probability immediately below, at, and above',()=>{
+  const fixtures=[
+    {d:create('binomialdist',[3,0.25]),start:0,p:[27/64,54/64,63/64]},
+    // Rounded high-precision values of e^-1.25 times its finite PMF sums.
+    {d:create('poissondist',[1.25]),start:0,p:[0.2865047968601901,0.6446357929354277,
+      0.8684676654824512,0.9617309457103778,0.9908757207816047]},
+    {d:create('geodist',[0.25]),start:1,p:[1/4,7/16,37/64,175/256]},
+    {d:create('discretedist',[[0,1,2,3],[1,2,4,1]]),start:0,p:[1/8,3/8,7/8]},
+  ];
+  for(const {d,start,p} of fixtures)p.forEach((jump,i)=>{
+    const k=start+i;
+    assert.equal(cdf(d,k),jump,`${d.name} CDF(${k})`);
+    assert.deepEqual([adjacent(jump,-1),jump,adjacent(jump,1)].map(q=>inverse(d,q)),[k,k,k+1],d.name);
+  });
+  // In contrast, near 1 this geometric CDF is genuinely flat in binary64;
+  // the high-precision logarithmic inverse still identifies a specific count.
+  const geo=create('geodist',[1e-12]),p=1-2**-53,k=36_736_800_569_659;
+  assert.equal(cdf(geo,k-1),p);
+  assert.equal(cdf(geo,k),p);
+  assert.equal(inverse(geo,p),k);
+});
+
 test('finite discrete: merge duplicates, omit zero mass and retain exact fractional support and tiny tails',()=>{
   const d=create('discretedist',[[3.25,-1.5,3.25,0,8],[1,2,3,2,0]]);
   assert.deepEqual(d,{kind:'distribution',name:'discretedist',atoms:[[-1.5,0.25],[0,0.25],[3.25,0.5]]});
@@ -238,6 +327,35 @@ test('finite discrete: merge duplicates, omit zero mass and retain exact fractio
   relative(sf(upper,0),6e-20);relative(interval(upper,1,2),3e-20);
 });
 
+test('finite discrete inverts its prefix and preserves aggregates of individually underflowed atoms',()=>{
+  const manual={kind:'distribution',name:'discretedist',atoms:[[0,.75-2**-52],[1,2**-53],[2,.25]]};
+  assert.ok(isDistribution(manual));
+  assert.equal(cdf(manual,1),adjacent(.75,-1));
+  assert.equal(inverse(manual,adjacent(.75,-1)),1);
+  assert.equal(inverse(manual,.75),2);
+  assert.equal(inverse(manual,adjacent(.75,1)),2);
+
+  const m=Number.MIN_VALUE,d=create('discretedist',[[0,1,2],[2,m,m]]);
+  assert.equal(d.name,'discretedist');
+  assert.deepEqual(d.atoms,[[0,1],[1,0],[2,0]]);
+  assert.equal(pdf(d,1),0);
+  assert.equal(sf(d,0),m);
+  assert.equal(sf(d,1),0);
+  assert.equal(interval(d,1,2),m);
+  assert.equal(inverse(d,1),2);
+  const cloned:unknown=structuredClone(d);
+  assert.ok(isDistribution(cloned));
+  assert.equal(sf(cloned,0),m);
+  assert.ok(isDistribution(JSON.parse(JSON.stringify(d))));
+  assert.ok(!isDistribution({...d,rawWeights:[[2],[2*m],[m]]}));
+  assert.ok(!isDistribution({...d,rawWeights:undefined}));
+  // Move the dominant atom to the right: the aggregate is a CDF, too.
+  const ascending=create('discretedist',[[0,1,2],[m,m,2]]);
+  assert.equal(cdf(ascending,0),0);assert.equal(cdf(ascending,1),m);
+  assert.equal(inverse(ascending,m),1);assert.equal(inverse(ascending,2*m),2);
+  assert.equal(pdf(create('discretedist',[[0,1,1],[2,m,m]]),1),m);
+});
+
 test('expensive operations are cancellable and unsupported iteration/counts fail with a budget diagnostic',()=>{
   const stop=new Error('check stopped'),cancel=()=>{let steps=0;return ()=>{if(++steps===5)throw stop;};};
   const isStop=(e:unknown)=>e===stop;
@@ -245,6 +363,10 @@ test('expensive operations are cancellable and unsupported iteration/counts fail
   assert.throws(()=>cdf(create('chisqdist',[80]),60,cancel()),isStop);
   assert.throws(()=>inverse(create('tdist',[5]),0.01,cancel()),isStop);
   assert.throws(()=>inverse(create('poissondist',[50]),0.9,cancel()),isStop);
+  const normal=create('normaldist',[]);
+  assert.equal(normal.name,'normaldist');
+  assert.throws(()=>twoSided(normal,3,cancel()),isStop);
+  assert.throws(()=>centralCutoff(normal,0.25,cancel()),isStop);
   const budget=diagnostic('operation-budget','distribution-budget');
   assert.throws(()=>create('discretedist',[Array(10_001).fill(0)]),budget);
   assert.throws(()=>cdf(create('chisqdist',[1e100]),1e100),budget);

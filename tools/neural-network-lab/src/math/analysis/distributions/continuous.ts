@@ -11,6 +11,11 @@ export function normalLogTail(z:number,check:Check):number{
   if(z>=40)return -Infinity;
   return gammaLogs(0.5,z*z/2,check)[1]-Math.LN2;
 }
+export function normalLogCentral(z:number,check:Check):number{
+  // P(-z <= Z <= z), not 1 minus the tails near the center.
+  if(z>=40)return 0;
+  return gammaLogs(0.5,z*z/2,check)[0];
+}
 
 export const normalLogPdf=(z:number)=>-z*z/2-LOG_SQRT_2PI;
 

@@ -1,4 +1,6 @@
 import {presentationExpressions} from '../../plot/presentation/model.ts';
+import {isStatisticalAnalysis} from '../../math/analysis/statistical-operators.ts';
+import {hasStatisticalAnalysisSource} from './statistical-source.ts';
 
 /** Scope operators are recognized only outside balanced groups. */
 export function topSeparator(source:string,pattern:RegExp):{index:number;length:number}|undefined{
@@ -38,8 +40,8 @@ export function hasAnalysisSource(s:string):boolean{
 
 export function rowUsesAnalysis(row:import('../dependencies.ts').CalculatorRow):boolean{
   if(!row.legacySyntax&&[row.source,row.parameterBounds?.min,row.parameterBounds?.max,
-    row.sliderBounds?.min,row.sliderBounds?.max,row.sliderBounds?.step].some(s=>s!==undefined&&hasAnalysisSource(s)))return true;
-  for(const source of presentationExpressions(row.presentation))if(hasAnalysisSource(source))return true;
+    row.sliderBounds?.min,row.sliderBounds?.max,row.sliderBounds?.step].some(s=>s!==undefined&&(hasAnalysisSource(s)||!row.preStatistics&&hasStatisticalAnalysisSource(s))))return true;
+  for(const source of presentationExpressions(row.presentation))if(hasAnalysisSource(source)||!row.preStatistics&&hasStatisticalAnalysisSource(source))return true;
   return false;
 }
 
@@ -56,7 +58,7 @@ export function hasLongAnalysisAst(tree:unknown):boolean{
   const stack=[tree];
   while(stack.length){
     const node=stack.pop();if(!Array.isArray(node))continue;
-    if(['Integral','SumOver','ProductOver','Recursive','FitModel'].includes(node[0]))return true;
+    if(['Integral','SumOver','ProductOver','Recursive','FitModel'].includes(node[0])||isStatisticalAnalysis(node[0]))return true;
     stack.push(...node.slice(1));
   }
   return false;

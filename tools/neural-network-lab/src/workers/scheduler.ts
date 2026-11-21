@@ -168,9 +168,11 @@ export function createComputationScheduler(options: SchedulerOptions = {}) {
         }
         if (data.result.ok && (data.result.value.rows.length !== active.snapshot!.rows.length
           || data.result.value.rows.some((row, index) => row.id !== active!.snapshot!.rows[index].id
-            || row.source !== active!.snapshot!.rows[index].source
-            || JSON.stringify([row.legacySyntax,row.parameterBounds,row.sliderBounds,row.shuffleOrders,row.connectPoints,row.featureBinding,row.tableCell,row.tableColumn,row.presentation])!==JSON.stringify([active!.snapshot!.rows[index].legacySyntax,active!.snapshot!.rows[index].parameterBounds,active!.snapshot!.rows[index].sliderBounds,active!.snapshot!.rows[index].shuffleOrders,active!.snapshot!.rows[index].connectPoints,active!.snapshot!.rows[index].featureBinding,active!.snapshot!.rows[index].tableCell,active!.snapshot!.rows[index].tableColumn,active!.snapshot!.rows[index].presentation])))) { fail('malformed-response'); return; }
+             || row.source !== active!.snapshot!.rows[index].source
+             || row.preStatistics!==active!.snapshot!.rows[index].preStatistics
+            || JSON.stringify([row.legacySyntax,row.parameterBounds,row.sliderBounds,row.shuffleOrders,row.randomSamples,row.connectPoints,row.featureBinding,row.tableCell,row.tableColumn,row.presentation])!==JSON.stringify([active!.snapshot!.rows[index].legacySyntax,active!.snapshot!.rows[index].parameterBounds,active!.snapshot!.rows[index].sliderBounds,active!.snapshot!.rows[index].shuffleOrders,active!.snapshot!.rows[index].randomSamples,active!.snapshot!.rows[index].connectPoints,active!.snapshot!.rows[index].featureBinding,active!.snapshot!.rows[index].tableCell,active!.snapshot!.rows[index].tableColumn,active!.snapshot!.rows[index].presentation])))) { fail('malformed-response'); return; }
         if(data.result.ok&&data.result.value.shuffleProposal&&(active.snapshot!.realizeShuffle===undefined||data.result.value.shuffleProposal.some(entry=>!active!.snapshot!.rows.some(row=>row.id===entry.rowId)))){fail('malformed-response');return;}
+        if(data.result.ok&&data.result.value.randomProposal&&(active.snapshot!.realizeRandom===undefined||data.result.value.randomProposal.some(entry=>entry.rowId!==active!.snapshot!.realizeRandom))){fail('malformed-response');return;}
         if(!inspectionMatches(data.inspection,active.snapshot!.inspection)){fail('malformed-response');return;}
         if(!networkFrameMatches(data.network,active.snapshot!.network)){fail('malformed-response');return;}
         const plot = active.snapshot!.plot;

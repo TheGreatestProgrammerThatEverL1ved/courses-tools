@@ -8,6 +8,8 @@ import { createRealRuntime } from '../../math/runtime.ts';
 import { symbolsIn } from '../../math/engine-adapter.ts';
 import type { DomainAnalysis, DomainInterval, DomainPiece, NumericalCurve, PlotViewport, RawCurveEnclosure, SamplingRange } from './contract.ts';
 import { ACTIVATIONS } from '../../math/activations.ts';
+import {closedDistribution,distributionRange,isDiscrete,literalDistribution} from './distribution.ts';
+import type {Distribution} from '../../math/analysis/distributions/index.ts';
 
 type Range = SamplingRange;
 type Enclosure = RawCurveEnclosure;
@@ -51,6 +53,7 @@ function powerSlope(a: Range, n: number, power: (x: number) => number): Range {
 export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') => void, limits: Limits, bindings:Readonly<Record<string,SamplingRange>>={},parameterSymbol='x',complexMode?:true): DomainAnalysis {
   let runtime: ReturnType<typeof createRealRuntime> | undefined;
   const localLowerings=new Map<RealAst,RealAst|undefined>();
+  const distributions=new Map<RealAst,Distribution|undefined>();
   let usesCollections=false;const pending=[ast];while(pending.length){const node=pending.pop()!;if(Array.isArray(node)){if(isCollectionOperator(node[0])){usesCollections=true;break;}pending.push(...(node as readonly RealAst[]).slice(1));}}
   const constantExpression=(node:RealAst)=>({source:'',rawAst:node,symbols:[],...(complexMode?{complexMode}:{})});
   const typedConstants=new Map<RealAst,NodeEnclosure>();
@@ -168,8 +171,20 @@ export function createDomainAnalysis(ast: RealAst, check: (work?: 'enclosure') =
         : Object.hasOwn(REAL_CONSTANTS, node) ? { range: [REAL_CONSTANTS[node], REAL_CONSTANTS[node]], slope: [0, 0], domain: 'valid' }
         : { range: unknown, slope: unknown, domain: 'uncertain' };
       if (!Array.isArray(node)) { const n = Number((node as { num: string }).num); return { range: [n, n], slope: [0, 0], domain: 'valid' }; }
-      const [op, ...args] = node;
-      if(op==='AnalysisFault')return {domain:'invalid',range:unknown,slope:unknown};
+       const [op, ...args] = node;
+       if(op==='AnalysisFault')return {domain:'invalid',range:unknown,slope:unknown};
+       if(op==='randomkeyed')return numericExponent(node)??uncertain();
+       if(op==='pdf'||op==='pmf'||op==='cdf'||op==='inversecdf'){
+         if(!distributions.has(args[0]))distributions.set(args[0],symbolsIn(args[0]).length?undefined:literalDistribution(args[0])??closedDistribution(args[0],limits));
+         const dist=distributions.get(args[0]);
+         if(!dist)return uncertain();
+         const values=args.slice(1).map(walk),domain=combine(values);
+         if(domain!=='valid')return {domain,range:unknown,slope:unknown};
+         const r=distributionRange(dist,op,values[0].range,values[1]?.range,check);
+         if(!r||!r.every(Number.isFinite))return uncertain();
+         if(r[0]!==r[1]&&(isDiscrete(dist)||dist.name==='uniformdist'&&(op==='pdf'||op==='pmf')))return uncertain();
+         return {domain,range:widen(Math.min(...r),Math.max(...r)),slope:unknown};
+       }
       // A real-only enclosure of the operand cannot diagnose a complex
       // projection. Closed projections can use the actual typed runtime;
       // otherwise no interval proof is available here.

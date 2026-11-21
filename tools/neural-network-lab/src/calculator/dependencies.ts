@@ -42,10 +42,14 @@ import { ANALYSIS_LIMITS } from '../math/analysis/values.ts';
 import { hasAnalysisSource, hasLongAnalysisAst, regressionBody, regressionSeparator } from './syntax/analysis-source.ts';
 import { COMPLEX_NAMES } from '../math/complex.ts';
 import { substituteLocal } from '../math/analysis/derivative.ts';
+import {isStatisticalOperator} from '../math/analysis/statistical-operators.ts';
+import {copyRandomSamples,randomElementAst,randomSamplesLength} from '../math/analysis/random-state.ts';
+import type {RandomSample,RandomSamples} from '../math/analysis/random-state.ts';
+import {drawSample} from '../math/analysis/random.ts';
 export { DOCUMENT_LIMITS } from './limits.ts';
 export type { DocumentLimits, DocumentBudget } from './limits.ts';
 
-export interface CalculatorRow {readonly presentation?:PresentationSources;readonly tableCell?:TableCellInput;readonly tableColumn?:TableColumnInput;readonly featureBinding?:FeatureBinding; readonly id: string; readonly source: string;readonly legacySyntax?:true;readonly parameterBounds?:ParameterBounds;readonly sliderBounds?:SliderBounds;readonly shuffleOrders?:ShuffleOrders;readonly connectPoints?:true }
+export interface CalculatorRow {readonly presentation?:PresentationSources;readonly tableCell?:TableCellInput;readonly tableColumn?:TableColumnInput;readonly featureBinding?:FeatureBinding; readonly id: string; readonly source: string;readonly legacySyntax?:true;readonly preStatistics?:true;readonly parameterBounds?:ParameterBounds;readonly sliderBounds?:SliderBounds;readonly shuffleOrders?:ShuffleOrders;readonly randomSamples?:RandomSamples;readonly connectPoints?:true }
 export type CalculatorAst = number | string | RealNumberLiteral
   | readonly [RealOperator | ActivationName | 'Delimiter', ...CalculatorAst[]]
   | readonly ['Point', CalculatorAst, CalculatorAst]
@@ -84,6 +88,7 @@ export interface EvaluatedRow extends CalculatorRow {
 }
 export interface CalculatorDocument {
   readonly shuffleProposal?:readonly {readonly rowId:string;readonly orders:ShuffleOrders}[];
+  readonly randomProposal?:readonly {readonly rowId:string;readonly samples:RandomSamples}[];
   readonly rows: readonly EvaluatedRow[];
   readonly symbols: readonly { readonly symbol: string; readonly kind: 'variable' | 'function' | 'conflict'; readonly rowIds: readonly string[] }[];
 }
@@ -125,7 +130,7 @@ const constants = new Set([...Object.keys(REAL_CONSTANTS), 'ImaginaryUnit']);
 const reserved = new Set([...constants, 'x', 'y', ...VIEWPORT_SYMBOLS]);
 function definitionSymbol(raw: unknown): string {
   if(typeof raw==='string'&&(Object.hasOwn(COMPLEX_NAMES,raw)||['measurementValue','measurementError'].includes(raw)))reject('invalid-definition','Вбудовану функцію не можна перевизначати.');
-  if (isColorOperator(raw)||isCollectionOperator(raw)||typeof raw==='string'&&(Object.hasOwn(COLOR_NAMES,raw)||Object.hasOwn(COLLECTION_NAMES,raw))||isGeometryOperator(raw)||typeof raw==='string'&&Object.hasOwn(GEOMETRY_NAMES,raw)||isScalarFunction(raw)||typeof raw==='string'&&Object.hasOwn(SCALAR_NAMES,raw)) reject('invalid-definition','Вбудовану функцію не можна перевизначати.');
+  if (isStatisticalOperator(raw)||isColorOperator(raw)||isCollectionOperator(raw)||typeof raw==='string'&&(Object.hasOwn(COLOR_NAMES,raw)||Object.hasOwn(COLLECTION_NAMES,raw))||isGeometryOperator(raw)||typeof raw==='string'&&Object.hasOwn(GEOMETRY_NAMES,raw)||isScalarFunction(raw)||typeof raw==='string'&&Object.hasOwn(SCALAR_NAMES,raw)) reject('invalid-definition','Вбудовану функцію не можна перевизначати.');
   if (isActivationName(raw)) reject('invalid-definition', 'Вбудовану функцію не можна перевизначати.', { symbol: raw });
   const symbol = typeof raw === 'string' ? normalizeSymbol(raw) : undefined;
   if (!symbol || reserved.has(symbol)) reject('invalid-definition', 'Недопустимий символ визначення.', { symbol: typeof raw === 'string' ? raw : undefined });
@@ -179,7 +184,7 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
     mode=next;
   }
 
-  function resolveOnce(input: readonly CalculatorRow[], budget: DocumentBudget, preparing?: 'curve' | 'plot', includeBounds=true,realizeShuffle?:string,shuffleProbes:readonly import('../math/runtime.ts').NumericBindings[]=[{x:0,y:0},{x:1,y:1},{x:-1,y:-1}],columnExtents:ReadonlyMap<string,number>=new Map(),realized=new Map<string,ShuffleOrder[]>()): CalculatorResult<{
+  function resolveOnce(input: readonly CalculatorRow[], budget: DocumentBudget, preparing?: 'curve' | 'plot', includeBounds=true,realizeShuffle?:string,shuffleProbes:readonly import('../math/runtime.ts').NumericBindings[]=[{x:0,y:0},{x:1,y:1},{x:-1,y:-1}],columnExtents:ReadonlyMap<string,number>=new Map(),realized=new Map<string,ShuffleOrder[]>(),realizeRandom?:string,randomized=new Map<string,RandomSamples>()): CalculatorResult<{
     document: CalculatorDocument; curve?: CalculatorResult<PreparedPlot>;
   }> {
     return attempt(() => {
@@ -222,18 +227,20 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
         const meta=(key:string)=>{const d=Object.getOwnPropertyDescriptor(item,key);if(d&&!('value'in d))reject('invalid-input','Accessors у метаданих таблиці не підтримуються.');return d?.value;};
         const cellInput=meta('tableCell'),columnInput=meta('tableColumn'),tableCell=cellInput===undefined?undefined:copyTableCell(cellInput),tableColumn=columnInput===undefined?undefined:copyTableColumn(columnInput);
         totalTableUnits+=(tableCell?tableCell.tableId.length+tableCell.columnId.length+tableCell.rowId.length:0)+(tableColumn?tableColumn.tableId.length+[...tableColumn.rowIds,...tableColumn.cellIds??[]].reduce((n,id)=>n+id.length,0):0);if(totalTableUnits>1_000_000)reject('document-budget','Метадані таблиць перевищують бюджет.');
-        const legacy=Object.getOwnPropertyDescriptor(item,'legacySyntax');if(legacy&&(!('value' in legacy)||legacy.value!==true))reject('invalid-input','Некоректний синтаксичний профіль.');
+         const legacy=Object.getOwnPropertyDescriptor(item,'legacySyntax');if(legacy&&(!('value' in legacy)||legacy.value!==true))reject('invalid-input','Некоректний синтаксичний профіль.');
+         const pre=Object.getOwnPropertyDescriptor(item,'preStatistics');if(pre&&(!('value'in pre)||pre.value!==true))reject('invalid-input','Некоректний статистичний профіль.');
         const bounds=Object.getOwnPropertyDescriptor(item,'parameterBounds');if(bounds&&!('value' in bounds))reject('invalid-input','Accessors у межах параметра не підтримуються.');
         const parameterBounds=bounds?copyParameterBounds(bounds.value):undefined;
         const connect=Object.getOwnPropertyDescriptor(item,'connectPoints');if(connect&&(!('value' in connect)||connect.value!==true))reject('invalid-input','Некоректне з’єднання точок.');
-        const shuffle=Object.getOwnPropertyDescriptor(item,'shuffleOrders');if(shuffle&&!('value' in shuffle))reject('invalid-input','Accessors у shuffle не підтримуються.');const shuffleOrders=shuffle?copyShuffleOrders(shuffle.value):undefined;
+         const shuffle=Object.getOwnPropertyDescriptor(item,'shuffleOrders');if(shuffle&&!('value' in shuffle))reject('invalid-input','Accessors у shuffle не підтримуються.');const shuffleOrders=shuffle?copyShuffleOrders(shuffle.value):undefined;
+         const random=Object.getOwnPropertyDescriptor(item,'randomSamples');if(random&&!('value' in random))reject('invalid-input','Accessors у random не підтримуються.');const randomSamples=random?copyRandomSamples(random.value):undefined;
         const slider=Object.getOwnPropertyDescriptor(item,'sliderBounds');if(slider&&!('value' in slider))reject('invalid-input','Accessors у межах слайдера не підтримуються.');
         const sliderBounds=slider?copySliderBounds(slider.value):undefined;
         const presentationInput=Object.getOwnPropertyDescriptor(item,'presentation');if(presentationInput&&!('value'in presentationInput))reject('invalid-input','Getters у формулах вигляду не підтримуються.');const presentation=presentationInput?copyPresentationSources(presentationInput.value):undefined;
         if (byId.has(id.value)) reject('duplicate-row-id', 'ID рядка має бути унікальним.', { rowIds: [id.value] });
-        totalSource += presentationSourceLength(presentation)+shuffleOrdersLength(shuffleOrders)+sliderBoundsLength(sliderBounds)+source.value.length+(parameterBounds?parameterBounds.min.length+parameterBounds.max.length:0);
+         totalSource += presentationSourceLength(presentation)+shuffleOrdersLength(shuffleOrders)+randomSamplesLength(randomSamples)+sliderBoundsLength(sliderBounds)+source.value.length+(parameterBounds?parameterBounds.min.length+parameterBounds.max.length:0);
         if (totalSource > documentLimits.maxTotalSourceLength) reject('document-budget', 'Перевищено сумарну довжину source.');
-        const row: WorkingRow = { input: { id: id.value, source: source.value,...(tableCell?{tableCell}:{}),...(tableColumn?{tableColumn}:{}),...(legacy?{legacySyntax:true as const}:{}),...(parameterBounds?{parameterBounds}:{}),...(sliderBounds?{sliderBounds}:{}),...(presentation?{presentation}:{}),...(shuffleOrders?{shuffleOrders}:{}),...(connect?{connectPoints:true as const}:{}) }, explicit: !!preparing && index === 0,
+         const row: WorkingRow = { input: { id: id.value, source: source.value,...(tableCell?{tableCell}:{}),...(tableColumn?{tableColumn}:{}),...(legacy?{legacySyntax:true as const}:{}),...(pre?{preStatistics:true as const}:{}),...(parameterBounds?{parameterBounds}:{}),...(sliderBounds?{sliderBounds}:{}),...(presentation?{presentation}:{}),...(shuffleOrders?{shuffleOrders}:{}),...(randomSamples?{randomSamples}:{}),...(connect?{connectPoints:true as const}:{}) }, explicit: !!preparing && index === 0,
           kind: 'expression', parameters: [],
           body: source.value, dependencies: new Set(), remainingTimeMs: limits.maxTimeMs };
         rows.push(row); byId.set(id.value, row);
@@ -275,11 +282,11 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
           }
           const equal = definitionEqual(row.input.source);
           if (equal < 0) return;
-          const head = unwrap(parser.parseRow(row.input.source.slice(0, equal), new Set(), remainingBudget(deadline),row.input.legacySyntax)).rawAst;
+           const head = unwrap(parser.parseRow(row.input.source.slice(0, equal), new Set(), remainingBudget(deadline),row.input.legacySyntax,row.input.preStatistics)).rawAst;
           if(head==='r'&&!row.input.legacySyntax&&preparing!=='curve'){row.kind='curve';row.spatial='polar-curve';row.parameters=['theta'];row.body=row.input.source.slice(equal+1);return;}
           const hasCoordinate=(node:unknown):boolean=>node==='x'||node==='y'||Array.isArray(node)&&node.slice(1).some(hasCoordinate);
           const hasY=(node:unknown):boolean=>node==='y'||Array.isArray(node)&&(node[0]==='Restrict'?hasY(node[1]):node.slice(1).some(hasY));
-          if(preparing!=='curve'&&(head==='x'||Array.isArray(head)&&Object.hasOwn(REAL_OPERATORS,head[0])&&hasCoordinate(head)||head==='y'&&hasY(unwrap(parser.parseRow(row.input.source.slice(equal+1),new Set(['x','y']),remainingBudget(deadline),row.input.legacySyntax)).rawAst))){
+           if(preparing!=='curve'&&(head==='x'||Array.isArray(head)&&Object.hasOwn(REAL_OPERATORS,head[0])&&hasCoordinate(head)||head==='y'&&hasY(unwrap(parser.parseRow(row.input.source.slice(equal+1),new Set(['x','y']),remainingBudget(deadline),row.input.legacySyntax,row.input.preStatistics)).rawAst))){
             row.kind='curve';row.spatial='implicit-curve';row.body=row.input.source;return;
           }
           if (row.explicit) {
@@ -314,7 +321,7 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
         else {
           // Keep the original whole-row lexical budget despite splitting the
           // definition head and body. A bad body still leaves its kind known.
-          const lexical = rowWork(row, deadline => prepareRealSource(row.input.source, limits, deadline,row.input.legacySyntax));
+           const lexical = rowWork(row, deadline => prepareRealSource(row.input.source, limits, deadline,row.input.legacySyntax,row.input.preStatistics));
           if (!lexical.ok) row.diagnostic = lexical.diagnostic;
         }
       }
@@ -359,7 +366,7 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
         const virtual:WorkingRow[]=[];
         for(const key of SLIDER_BOUND_KEYS){
           let id='@slider:'+byId.size;while(byId.has(id))id+=':';
-          const row:WorkingRow={input:{id,source:owner.input.sliderBounds[key],...(owner.input.legacySyntax?{legacySyntax:true as const}:{})},
+           const row:WorkingRow={input:{id,source:owner.input.sliderBounds[key],...(owner.input.legacySyntax?{legacySyntax:true as const}:{}),...(owner.input.preStatistics?{preStatistics:true as const}:{})},
             explicit:false,boundOwner:owner.input.id,boundKey:key,boundPath:'slider/'+key,kind:'expression',parameters:[],body:owner.input.sliderBounds[key],dependencies:new Set(),remainingTimeMs:limits.maxTimeMs};
           if(definitionEqual(row.body)>=0)row.diagnostic={code:'invalid-definition',message:'Межа слайдера — вираз, а не визначення.'};
           virtual.push(row);rows.push(row);byId.set(id,row);
@@ -377,7 +384,7 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
           const virtual:WorkingRow[]=[];
           for(const part of parsed.value){if(part.kind!=='expression')continue;
             let id='@presentation:'+byId.size;while(byId.has(id))id+=':';
-            const row:WorkingRow={input:{id,source:part.source},explicit:false,boundOwner:owner.input.id,boundPath:'presentation/'+field+'/'+virtual.length,presentationField:field,kind:'expression',parameters:[],body:part.source,dependencies:new Set(),remainingTimeMs:limits.maxTimeMs};
+             const row:WorkingRow={input:{id,source:part.source,...(owner.input.preStatistics?{preStatistics:true as const}:{})},explicit:false,boundOwner:owner.input.id,boundPath:'presentation/'+field+'/'+virtual.length,presentationField:field,kind:'expression',parameters:[],body:part.source,dependencies:new Set(),remainingTimeMs:limits.maxTimeMs};
             if(PRESENTATION_FIELDS[field]!=='condition'&&definitionEqual(part.source)>=0)row.diagnostic={code:'invalid-definition',message:'Формула вигляду — вираз, а не визначення.'};
             virtual.push(row);rows.push(row);byId.set(id,row);
           }
@@ -401,7 +408,7 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
           if(row.spatial==='implicit-curve'||row.spatial==='inequality')locals.add('y');
           const scalars = new Set([...constants, ...locals, ...VIEWPORT_SYMBOLS]);
           for (const definition of definitions.values()) if (definition.kind === 'variable') scalars.add(definition.symbol);
-          let parsedRaw = unwrap(parser.parseRow(row.body, scalars, remainingBudget(deadline),row.input.legacySyntax)).rawAst;
+           let parsedRaw = unwrap(parser.parseRow(row.body, scalars, remainingBudget(deadline),row.input.legacySyntax,row.input.preStatistics)).rawAst;
           const containsSelf=(node:unknown):boolean=>Array.isArray(node)&&(node[0]===row.symbol||node.slice(1).some(containsSelf));
           let cases=parsedRaw;while(Array.isArray(cases)&&cases[0]==='Delimiter'&&cases.length===2)cases=cases[1];
           if(!row.input.legacySyntax&&row.kind==='function'&&Array.isArray(cases)&&cases[0]==='Which'&&containsSelf(cases)){
@@ -476,12 +483,12 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
             }
             if(depth===0&&row.spatial==='polar-curve'){
               const radius=walk(node,depth+1);locals.delete('theta');
-              try{const bounds=row.input.parameterBounds??{min:'0',max:angle==='degrees'?'360':'2π'};return ['Polar',radius,walk(unwrap(parser.parseRow(bounds.min,scalars,remainingBudget(deadline),row.input.legacySyntax)).rawAst,depth+1),walk(unwrap(parser.parseRow(bounds.max,scalars,remainingBudget(deadline),row.input.legacySyntax)).rawAst,depth+1)];}finally{locals.add('theta');}
+               try{const bounds=row.input.parameterBounds??{min:'0',max:angle==='degrees'?'360':'2π'};return ['Polar',radius,walk(unwrap(parser.parseRow(bounds.min,scalars,remainingBudget(deadline),row.input.legacySyntax,row.input.preStatistics)).rawAst,depth+1),walk(unwrap(parser.parseRow(bounds.max,scalars,remainingBudget(deadline),row.input.legacySyntax,row.input.preStatistics)).rawAst,depth+1)];}finally{locals.add('theta');}
             }
             if(depth===0&&row.spatial==='parametric-curve'){
               const x=walk(args[0][1],depth+1),y=walk(args[0][2],depth+1);locals.delete('t');
               try{const bounds=row.input.parameterBounds??{min:'0',max:angle==='degrees'?'360':'2π'};
-                return ['Parametric',x,y,walk(unwrap(parser.parseRow(bounds.min,scalars,remainingBudget(deadline),row.input.legacySyntax)).rawAst,depth+1),walk(unwrap(parser.parseRow(bounds.max,scalars,remainingBudget(deadline),row.input.legacySyntax)).rawAst,depth+1)];
+                 return ['Parametric',x,y,walk(unwrap(parser.parseRow(bounds.min,scalars,remainingBudget(deadline),row.input.legacySyntax,row.input.preStatistics)).rawAst,depth+1),walk(unwrap(parser.parseRow(bounds.max,scalars,remainingBudget(deadline),row.input.legacySyntax,row.input.preStatistics)).rawAst,depth+1)];
               }finally{locals.add('t');}
             }
             if (depth === 0 && row.kind === 'point') {
@@ -548,7 +555,7 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
           }
           let ast:CalculatorAst;
           if(row.regression){
-            const lhs=walk(unwrap(parser.parseRow(row.regression.lhs,scalars,remainingBudget(deadline))).rawAst,1);
+             const lhs=walk(unwrap(parser.parseRow(row.regression.lhs,scalars,remainingBudget(deadline),row.input.legacySyntax,row.input.preStatistics)).rawAst,1);
             for(const s of row.regression.names)locals.add(s);
             ast=['Regression',lhs,walk(raw,1)];
           }else ast=walk(raw, 0);
@@ -632,9 +639,10 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
       for (const row of rows) if (row.diagnostic) row.result = { ok: false, diagnostic: row.diagnostic };
 
       const allowed=new Set<string>();let evaluatingRowId='',analysisRow:string|undefined,shuffleDraws=0;
-      if(realizeShuffle){
-        if(!byId.has(realizeShuffle))reject('invalid-input','Рядок shuffle відсутній.');
-        const pending=[realizeShuffle];while(pending.length){checkDocument();const id=pending.pop()!;if(allowed.has(id))continue;allowed.add(id);pending.push(...byId.get(id)!.dependencies,...[...presentationRows.get(id)?.values()??[]].flatMap(field=>field.rows.flatMap(row=>[...row.dependencies])));}
+       const stochasticTarget=realizeShuffle??realizeRandom;
+       if(stochasticTarget){
+         if(!byId.has(stochasticTarget))reject('invalid-input','Рядок випадкової дії відсутній.');
+         const pending=[stochasticTarget];while(pending.length){checkDocument();const id=pending.pop()!;if(allowed.has(id))continue;allowed.add(id);pending.push(...byId.get(id)!.dependencies,...[...presentationRows.get(id)?.values()??[]].flatMap(field=>field.rows.flatMap(row=>[...row.dependencies])));}
       }
       const projectedAnalysis=mode.analysis??analysisUnavailable();
       let realizingAnalysis=false;
@@ -648,7 +656,7 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
           while(pending.length){
             checkDocument();context?.check?.();
             const part=pending.pop()!;if(!Array.isArray(part))continue;
-            if(part[0]==='KeyedShuffle'){
+             if(realizeShuffle&&part[0]==='KeyedShuffle'||realizeRandom&&part[0]==='randomkeyed'){
               realizingAnalysis=true;try{return run();}finally{realizingAnalysis=false;}
             }
             for(let i=1;i<part.length;i++)pending.push(part[i]);
@@ -656,14 +664,32 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
         }
         return projectedAnalysis(node,run,context);
       };
-      const analysisAccess=realizeShuffle?shuffleAnalysis:mode.analysis;
-      const runtimeOptions={shuffle:(namespace:string,input:NumericList,meter:import('../math/collections.ts').CollectionMeter,extentOnly=false):readonly string[]=>{
+       const analysisAccess=stochasticTarget?shuffleAnalysis:mode.analysis;
+       const runtimeOptions:import('../math/runtime.ts').RuntimeOptions={random:(meta,method,args,check,extentOnly)=>{
+         const owner=byId.get(meta.owner);
+         if(!owner)reject('invalid-input','Джерело випадкової вибірки більше не існує.');
+         const proposals=randomized.get(meta.owner),fresh=proposals?.find(s=>s.site===meta.site&&s.recipe===meta.recipe);
+         if(fresh)return fresh;
+         // A dependency with a current sample is never silently regenerated by
+         // clicking a consumer. Missing prerequisites must be materialized first.
+         if(extentOnly||realizeRandom!==meta.owner||!allowed.has(evaluatingRowId))return meta.sample;
+         const prior=realizingAnalysis;let sample:RandomSample;
+         realizingAnalysis=true;
+         try{sample={site:meta.site,recipe:meta.recipe,...drawSample(method,args(),check)};}
+         finally{realizingAnalysis=prior;}
+          // Only new draws count here. An old sample at another site may be
+          // replaced later in this same evaluation. Merge dormant sites once
+          // the entire row has finished successfully.
+          const next=[...(proposals??[]).filter(s=>s.site!==meta.site),sample];
+         let checked:RandomSamples;try{checked=copyRandomSamples(next);}catch{throw new MathFailure('operation-budget','Збережені випадкові вибірки перевищують бюджет.');}
+         randomized.set(meta.owner,checked);return sample;
+       },shuffle:(namespace:string,input:NumericList,meter:import('../math/collections.ts').CollectionMeter,extentOnly=false):readonly string[]=>{
         const [ownerId,site]=JSON.parse(namespace) as [string,string],owner=byId.get(ownerId);
         if(!owner)throw new MathFailure('invalid-input','Джерело shuffle більше не існує.');
         const proposals=realized.get(ownerId),fresh=proposals?.find(entry=>entry.site===site&&sameShuffleKeys(entry.order,input.keys));
         if(fresh)return fresh.order;
         const stored=owner.input.shuffleOrders?.find(entry=>entry.site===site&&sameShuffleKeys(entry.order,input.keys));
-        if(extentOnly||!allowed.has(ownerId)||!allowed.has(evaluatingRowId)){if(stored)return stored.order;throw new MathFailure('invalid-input','Натисніть «Перемішати», щоб зберегти фактичну перестановку.',{reason:'unrealized-shuffle'});}
+         if(extentOnly||!realizeShuffle||!allowed.has(ownerId)||!allowed.has(evaluatingRowId)){if(stored)return stored.order;throw new MathFailure('invalid-input','Натисніть «Перемішати», щоб зберегти фактичну перестановку.',{reason:'unrealized-shuffle'});}
         const order=drawShuffleOrder(input.keys,meter),entries=proposals??[...(owner.input.shuffleOrders??[])],next=entries.filter(entry=>entry.site!==site||!sameShuffleKeys(entry.order,input.keys));next.push({site,order});
         let checked:ShuffleOrders;try{checked=copyShuffleOrders(next);}catch{throw new MathFailure('operation-budget','Збережені перестановки shuffle перевищують бюджет.');}realized.set(ownerId,[...checked]);shuffleDraws++;return order;
       },get analysisRow(){return analysisRow;},...(analysisAccess?{analysis:analysisAccess}:{})};
@@ -745,7 +771,16 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
           }
           if(node[0]==='Interval')return ['KeyedInterval',JSON.stringify([owner.boundOwner??owner.input.id,(owner.boundPath??'')+sourceSite(owner,node,deadline)]),...node.slice(1).map(arg=>expand(arg as CalculatorAst,locals,depth+1,owner,overrides))] as RealAst;
           if(node[0]==='Range')return ['KeyedRange',JSON.stringify([owner.boundOwner??owner.input.id,(owner.boundPath??'')+sourceSite(owner,node,deadline)]),...node.slice(1).map(arg=>expand(arg as CalculatorAst,locals,depth+1,owner,overrides))] as RealAst;
-          if(node[0]==='Restrict')return ['Restrict',expand(node[1] as CalculatorAst,locals,depth+1,owner,overrides),expand(node[2] as CalculatorAst,new Map([...locals,['y','y']]),depth+1,owner,overrides)];
+           if(node[0]==='Restrict')return ['Restrict',expand(node[1] as CalculatorAst,locals,depth+1,owner,overrides),expand(node[2] as CalculatorAst,new Map([...locals,['y','y']]),depth+1,owner,overrides)];
+           if(node[0]==='random'||node[0]==='samplerandom'){
+             if(owner.boundOwner||owner.kind==='function'||owner.kind==='curve')reject('invalid-type','random потребує окремого рядка даних без вільної координати.');
+             const site=sourceSite(owner,node,deadline),recipe=JSON.stringify(node),stored=owner.input.randomSamples?.find(s=>s.site===site&&s.recipe===recipe);
+              const args=node.slice(1).map(a=>expand(a as CalculatorAst,locals,depth+1,owner,overrides));
+              if(args.some(a=>symbolsIn(a).length))reject('invalid-type','Випадкова вибірка потребує сталих параметрів.');
+              if(realizeRandom!==owner.input.id&&stored?.scalar&&typeof stored.values[0]==='number')
+                return randomElementAst(stored.values[0]);
+              return ['randomkeyed',JSON.stringify([owner.input.id,site,recipe,stored??null]),node[0],...args];
+           }
           if(node[0]==='Shuffle'){const site=sourceSite(owner,node,deadline);return ['KeyedShuffle',JSON.stringify([owner.boundOwner??owner.input.id,(owner.boundPath??'')+site,(owner.boundOwner?byId.get(owner.boundOwner)!.input:owner.input).shuffleOrders?.filter(entry=>entry.site===(owner.boundPath??'')+site)??[]]),expand(node[1] as CalculatorAst,locals,depth+1,owner,overrides)] as RealAst;}
           if(node[0]==='List')return ['KeyedList',JSON.stringify([owner.boundOwner??owner.input.id,(owner.boundPath??'')+sourceSite(owner,node,deadline)]),...node.slice(1).map(arg=>expand(arg as CalculatorAst,locals,depth+1,owner,overrides))] as RealAst;
           if (node[0] !== 'Call') return [node[0], ...node.slice(1).map(arg => expand(arg as CalculatorAst, locals, depth + 1,owner,overrides))] as RealAst;
@@ -805,16 +840,18 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
       function resolveClosed(tree:RealAst,source:string,deadline:number,allowFailure:boolean):RealAst{
         checkTime(deadline);checkDocument();
         if(!Array.isArray(tree))return tree;
-        if(['Integral','SumOver','ProductOver','Recursive','FitParameter','MeasurementValue','MeasurementError','ScopedWith'].includes(tree[0])
-          &&hasLongAnalysisAst(tree)&&symbolsIn(tree as RealAst).length===0){
+         if(tree[0]==='randomkeyed'||tree[0]==='distributionliteral')return tree as RealAst;
+         if((['Integral','SumOver','ProductOver','Recursive','FitParameter','MeasurementValue','MeasurementError','ScopedWith'].includes(tree[0])
+           &&hasLongAnalysisAst(tree)||isStatisticalOperator(tree[0]))&&symbolsIn(tree as RealAst).length===0){
           const value=runtime.evaluateValue(expression(source,tree as RealAst),{},remainingBudget(deadline),runtimeOptions);
           if(!value.ok){
             if(mode.collectAnalysis)return tree as RealAst;
             if(allowFailure)return ['AnalysisFault',value.diagnostic.message,value.diagnostic.reason??value.diagnostic.code];
             throw new CalculatorFailure(value.diagnostic);
           }
-          if(typeof value.value==='number')return {num:Object.is(value.value,-0)?'-0':String(value.value)};
-          if(value.value.kind==='measurement')return ['MeasurementLiteral',value.value.value,value.value.error];
+           if(typeof value.value==='number')return {num:Object.is(value.value,-0)?'-0':String(value.value)};
+           if(value.value.kind==='measurement')return ['MeasurementLiteral',value.value.value,value.value.error];
+           if(value.value.kind==='distribution')return ['distributionliteral',JSON.stringify(value.value)];
           return tree as RealAst;
         }
         if(tree[0]==='ScopedWith'&&hasLongAnalysisAst(tree[2])){
@@ -904,7 +941,7 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
         } else if (row.explicit) {
           curve = rowWork(row, deadline => {
             const expandedTree=expanded(row,deadline);
-            const rawAst = validateRealAst(hasLongAnalysisAst(expandedTree)?resolveClosed(expandedTree,row.input.source,deadline,false):expandedTree, limits, deadline);
+             const rawAst = validateRealAst(hasLongAnalysisAst(expandedTree)?resolveClosed(expandedTree,row.input.source,deadline,false):expandedTree, limits, deadline);
             if(hasContinuousAst(rawAst)){
               if(symbolsIn(rawAst).length)reject('invalid-type','Неперервний for потребує одного локального параметра без іншої вільної координати.');
                const domains:ContinuousDomain[]=[],collected=runtime.evaluateValue(expression(row.input.source,rawAst),{},remainingBudget(deadline),{...runtimeOptions,collectIntervals:domains});
@@ -955,10 +992,10 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
           const value=rowWork<CalculatorValue>(row,deadline=>{
             const rawAst=expanded(row,deadline),key=JSON.stringify([row.input.source,rawAst,limits.maxOperations,limits.maxAbsExponent,limits.maxRationalBits,limits.maxRationalSteps]),known=numericCache.get(row.input.id);
             const wrap=(value:GeometryValue):CalculatorValue=>typeof value==='number'?{kind:'scalar',value}:value;
-            if(!realizeShuffle&&known?.key===key)return wrap(known.value);
+             if(!stochasticTarget&&known?.key===key)return wrap(known.value);
             if(hasContinuousAst(rawAst)){if(realizeShuffle&&allowed.has(row.input.id))realizeContinuous(row,rawAst,deadline);row.kind='curve';row.spatial='generated-curve';return {kind:'function',symbol:row.symbol??'for',parameters:[]};}
             const value=unwrap(runtime.evaluateValue(expression(row.input.source,rawAst),{},remainingBudget(deadline),runtimeOptions));
-            if(!row.boundOwner&&!realizeShuffle)numericCache.set(row.input.id,{key,value});return wrap(value);
+             if(!row.boundOwner&&!stochasticTarget)numericCache.set(row.input.id,{key,value});return wrap(value);
           });
           if(!value.ok&&value.diagnostic.code==='document-budget')throw new CalculatorFailure(value.diagnostic);
           row.result=value;
@@ -1001,7 +1038,24 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
         }
         presentationResults.set(owner,output);presentationDependencies.set(owner,deps);
       }
-      return freeze({ curve, document: { ...(realizeShuffle?{shuffleProposal:[...realized].map(([rowId,orders])=>({rowId,orders}))}:{}), rows: rows.filter(row => !row.explicit&&!row.boundOwner).map(row => ({ ...row.input, kind: row.kind, symbol: row.symbol,
+        const randomProposal=[...randomized].flatMap(([rowId,fresh])=>{
+          const owner=byId.get(rowId)!;
+          if(!owner.result?.ok)return [];
+          const replaced=new Set(fresh.map(s=>s.site)),old=(owner.input.randomSamples??[]).filter(s=>{
+            if(replaced.has(s.site))return false;
+            let at:CalculatorAst=owner.ast!;
+            for(const i of s.site.split('/').slice(1)){
+              checkDocument();if(!Array.isArray(at)||Number(i)>=at.length)return false;
+              at=at[Number(i)] as CalculatorAst;
+            }
+            return Array.isArray(at)&&(at[0]==='random'||at[0]==='samplerandom')&&s.recipe===JSON.stringify(at);
+          });
+          let samples:RandomSamples;
+          try{samples=copyRandomSamples([...old,...fresh].sort((a,b)=>a.site.localeCompare(b.site)));}
+          catch{reject('operation-budget','Збережені випадкові вибірки перевищують бюджет.');}
+          return [{rowId,samples}];
+        });
+        return freeze({ curve, document: { ...(realizeShuffle?{shuffleProposal:[...realized].map(([rowId,orders])=>({rowId,orders}))}:{}),...(realizeRandom?{randomProposal}:{}), rows: rows.filter(row => !row.explicit&&!row.boundOwner).map(row => ({ ...row.input, kind: row.kind, symbol: row.symbol,
          parameters: row.parameters, dependencies: sorted(row.dependencies), ast: row.ast, result: row.result!,...(row.recursive?{recursive:true as const}:{}),...(presentationResults.has(row.input.id)?{presentationResult:presentationResults.get(row.input.id),presentationDependencies:presentationDependencies.get(row.input.id),...(presentationShuffle.has(row.input.id)?{presentationHasShuffle:true as const}:{})}:{}),...(sliderResults.has(row.input.id)?{sliderResult:sliderResults.get(row.input.id),sliderDependencies:sliderDependencies.get(row.input.id)}:{}) })),
       symbols: [...definitions.values()].sort((a, b) => a.symbol < b.symbol ? -1 : a.symbol > b.symbol ? 1 : 0)
         .map(definition => ({ symbol: definition.symbol, kind: definition.kind, rowIds: sorted(definition.rows.map(row => row.input.id)) })) } });
@@ -1012,10 +1066,10 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
    * existing resolver until those finite extents stabilize; every pass shares
    * the document deadline and realized shuffle choices. No partial pass is
    * published, cached failures cannot escape, and nonconvergence is explicit. */
-  function resolve(input:readonly CalculatorRow[],budget:DocumentBudget,preparing?:'curve'|'plot',includeBounds=true,realizeShuffle?:string,shuffleProbes?:readonly import('../math/runtime.ts').NumericBindings[]):ReturnType<typeof resolveOnce>{
-    const start=performance.now(),extents=new Map<string,number>(),realized=new Map<string,ShuffleOrder[]>();let currentBudget=budget;
+   function resolve(input:readonly CalculatorRow[],budget:DocumentBudget,preparing?:'curve'|'plot',includeBounds=true,realizeShuffle?:string,shuffleProbes?:readonly import('../math/runtime.ts').NumericBindings[],realizeRandom?:string):ReturnType<typeof resolveOnce>{
+     const start=performance.now(),extents=new Map<string,number>(),realized=new Map<string,ShuffleOrder[]>(),randomized=new Map<string,RandomSamples>();let currentBudget=budget;
     for(let pass=0;pass<=TABLE_LIMITS.maxColumns;pass++){
-      const result=resolveOnce(input,currentBudget,preparing,includeBounds,realizeShuffle,shuffleProbes,extents,realized);if(!result.ok)return result;
+       const result=resolveOnce(input,currentBudget,preparing,includeBounds,realizeShuffle,shuffleProbes,extents,realized,realizeRandom,randomized);if(!result.ok)return result;
       let changed=false;for(const row of result.value.document.rows){
         const col=row.tableColumn;if(!col||!row.result.ok||row.result.value.kind!=='list')continue;
         const length=row.result.value.slots?.length??row.result.value.values.length;
@@ -1031,11 +1085,11 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
     return {ok:false,diagnostic:{code:'operation-budget',message:'Кількість рядків таблиці не стабілізувалася.',reason:'table-extent-cycle'}};
   }
 
-  function evaluate(input: readonly CalculatorRow[], budget: DocumentBudget = {},realizeShuffle?:string,shuffleProbes?:readonly import('../math/runtime.ts').NumericBindings[]): CalculatorResult<CalculatorDocument> {
+   function evaluate(input: readonly CalculatorRow[], budget: DocumentBudget = {},realizeShuffle?:string,shuffleProbes?:readonly import('../math/runtime.ts').NumericBindings[],realizeRandom?:string): CalculatorResult<CalculatorDocument> {
     // A single live document worth of successful scalar values; a resized plane
     // only changes expanded AST keys of viewport-dependent expressions.
     if(Array.isArray(input)){const ids=new Set(input.map(r=>r?.id));for(const id of numericCache.keys())if(!ids.has(id))numericCache.delete(id);}
-    const result = resolve(input, budget,undefined,true,realizeShuffle,shuffleProbes);
+     const result = resolve(input, budget,undefined,true,realizeShuffle,shuffleProbes,realizeRandom);
     return result.ok ? { ok: true, value: result.value.document } : result;
   }
 
@@ -1069,15 +1123,17 @@ export function createCalculatorRuntime(angle:'radians'|'degrees'='radians',init
           reject('invalid-input', 'Рядок потребує власних id і source без accessors.');
         const meta=(key:string)=>{const d=Object.getOwnPropertyDescriptor(value,key);if(d&&!('value'in d))reject('invalid-input','Accessors у метаданих таблиці не підтримуються.');return d?.value;};
         const cellInput=meta('tableCell'),columnInput=meta('tableColumn'),tableCell=cellInput===undefined?undefined:copyTableCell(cellInput),tableColumn=columnInput===undefined?undefined:copyTableColumn(columnInput);
-        const legacy=Object.getOwnPropertyDescriptor(value,'legacySyntax');if(legacy&&(!('value' in legacy)||legacy.value!==true))reject('invalid-input','Некоректний синтаксичний профіль.');
+         const legacy=Object.getOwnPropertyDescriptor(value,'legacySyntax');if(legacy&&(!('value' in legacy)||legacy.value!==true))reject('invalid-input','Некоректний синтаксичний профіль.');
+         const pre=Object.getOwnPropertyDescriptor(value,'preStatistics');if(pre&&(!('value'in pre)||pre.value!==true))reject('invalid-input','Некоректний статистичний профіль.');
       const bounds=Object.getOwnPropertyDescriptor(value,'parameterBounds');if(bounds&&!('value' in bounds))reject('invalid-input','Accessors у межах параметра не підтримуються.');
       const parameterBounds=bounds?copyParameterBounds(bounds.value):undefined;
       const connect=Object.getOwnPropertyDescriptor(value,'connectPoints');if(connect&&(!('value' in connect)||connect.value!==true))reject('invalid-input','Некоректне з’єднання точок.');
-      const shuffle=Object.getOwnPropertyDescriptor(value,'shuffleOrders');if(shuffle&&!('value' in shuffle))reject('invalid-input','Accessors у shuffle не підтримуються.');const shuffleOrders=shuffle?copyShuffleOrders(shuffle.value):undefined;
+       const shuffle=Object.getOwnPropertyDescriptor(value,'shuffleOrders');if(shuffle&&!('value' in shuffle))reject('invalid-input','Accessors у shuffle не підтримуються.');const shuffleOrders=shuffle?copyShuffleOrders(shuffle.value):undefined;
+       const random=Object.getOwnPropertyDescriptor(value,'randomSamples');if(random&&!('value' in random))reject('invalid-input','Accessors у random не підтримуються.');const randomSamples=random?copyRandomSamples(random.value):undefined;
       const slider=Object.getOwnPropertyDescriptor(value,'sliderBounds');if(slider&&!('value' in slider))reject('invalid-input','Accessors у межах слайдера не підтримуються.');
       const sliderBounds=slider?copySliderBounds(slider.value):undefined;
       const presentationInput=Object.getOwnPropertyDescriptor(value,'presentation');if(presentationInput&&!('value'in presentationInput))reject('invalid-input','Getters у формулах вигляду не підтримуються.');const presentation=presentationInput?copyPresentationSources(presentationInput.value):undefined;
-      return { id: id.value, source: source.value,...(tableCell?{tableCell}:{}),...(tableColumn?{tableColumn}:{}),...(legacy?{legacySyntax:true as const}:{}),...(parameterBounds?{parameterBounds}:{}),...(sliderBounds?{sliderBounds}:{}),...(presentation?{presentation}:{}),...(shuffleOrders?{shuffleOrders}:{}),...(connect?{connectPoints:true as const}:{}) };
+        return { id: id.value, source: source.value,...(tableCell?{tableCell}:{}),...(tableColumn?{tableColumn}:{}),...(legacy?{legacySyntax:true as const}:{}),...(pre?{preStatistics:true as const}:{}),...(parameterBounds?{parameterBounds}:{}),...(sliderBounds?{sliderBounds}:{}),...(presentation?{presentation}:{}),...(shuffleOrders?{shuffleOrders}:{}),...(randomSamples?{randomSamples}:{}),...(connect?{connectPoints:true as const}:{}) };
       };
       const row = read(input), rows: CalculatorRow[] = [];
       for (let i = 0; i < definitions.length; i++) {

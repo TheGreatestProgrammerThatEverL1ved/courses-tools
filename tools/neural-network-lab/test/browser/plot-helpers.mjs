@@ -266,7 +266,9 @@ export async function createPlotHarness(t, name, fixturePlugins = [], fixtureRoo
           this.bound ??= new Map();
           const wrapped = event => {
             const deliver = () => typeof listener === 'function' ? listener.call(this, event) : listener.handleEvent(event);
-            if (window.__hold && event.data.type === 'result' && (!purpose || event.data.purpose === purpose)) window.__delayed.push(deliver); else deliver();
+            const matches=purpose==='random'?this.record.requests.some(q=>q.requestId===event.data.requestId&&q.snapshot?.realizeRandom)
+              :!purpose||event.data.purpose===purpose;
+            if (window.__hold && event.data.type === 'result' && matches) window.__delayed.push(deliver); else deliver();
           };
           this.bound.set(listener, wrapped); super.addEventListener(type, wrapped, options);
         }

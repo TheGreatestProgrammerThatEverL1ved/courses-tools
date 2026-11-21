@@ -3,7 +3,10 @@ import {isCollectionOperator} from './collections-operators.ts';
 import { isConditionOperator } from './condition-operators.ts';
 import { fail } from './contract.ts';
 import type {RealAst} from './contract.ts';
-type ValueType='scalar'|'point'|'color'|'polygon'|'boolean'|'list-scalar'|'list-point'|'list-color'|'empty-list'|'endpoint'|'measurement'|'regression'|'complex';
+import {isDistributionOperator,isPlotOperator,isStatistic,isStatisticalOperator,isTestOperator} from './analysis/statistical-operators.ts';
+import {randomMetadata} from './analysis/random-state.ts';
+type ValueType='scalar'|'point'|'color'|'polygon'|'boolean'|'list-scalar'|'list-point'|'list-color'|'empty-list'|'endpoint'|'measurement'|'regression'|'complex'|'statistics'|'distribution'|'test'|'confidence'|'statistic-plot';
+const argsAt=(op:unknown)=>op==='randomkeyed'?3:['ColumnFormula','Column','KeyedList','KeyedShuffle','KeyedRange','KeyedInterval','distributionliteral'].includes(String(op))?2:1;
 /** Type checks on an expanded inert tree. Lazy branches with a proven false
  * constant condition stay inactive; every branch still passed raw validation.
  * Unknown conditions retain every reachable value type, never a guessed cast. */
@@ -33,10 +36,29 @@ export function analyzeValueTypes(ast:RealAst,condition:(node:RealAst)=>boolean|
    for(const t of types(node[offset]))value.add(t==='point'||t==='list-point'?'list-point':t==='color'||t==='list-color'?'list-color':t==='empty-list'?'empty-list':'list-scalar');cache.set(node,value);return value;
   }
   if(Array.isArray(node)){
-   const args=(node as readonly RealAst[]).slice(node[0]==='ColumnFormula'||node[0]==='Column'||node[0]==='KeyedList'||node[0]==='KeyedShuffle'||node[0]==='KeyedRange'||node[0]==='KeyedInterval'?2:1),op=node[0],lifted=args.some(arg=>listTypes(arg).length>0);
+    const args=(node as readonly RealAst[]).slice(argsAt(node[0])),op=node[0],lifted=args.some(arg=>listTypes(arg).length>0);
     if(op==='AnalysisFault'){/* No values from this branch. */}
     else if(op==='Integral'||op==='MeasurementLiteral')value.add('measurement');
-    else if(op==='FitModel')value.add('regression');
+     else if(op==='FitModel')value.add('regression');
+     else if(op==='stats')value.add('statistics');
+     else if(isDistributionOperator(op)||op==='distributionliteral')value.add('distribution');
+     else if(isTestOperator(op)||op==='testnull'&&args.length===2)value.add('test');
+     else if(op==='testconf')value.add('confidence');
+     else if(isPlotOperator(op))value.add('statistic-plot');
+      else if(op==='randomkeyed'||op==='random'||op==='samplerandom'){
+        const stored=op==='randomkeyed'?randomMetadata(node[1] as string).sample:undefined;
+        if(stored){
+          const first=stored.values[0],element=typeof first==='number'?'scalar':first?.kind;
+          value.add(stored.scalar?element!:element?`list-${element}`:'empty-list');
+          cache.set(node,value);return value;
+        }
+        const sampling=op==='samplerandom'||op==='randomkeyed'&&node[2]==='samplerandom';
+       const listTypesForRandom=sampling?listTypes(args[0]):[];
+       const scalar=args.length===(sampling?1:0);
+       if(!listTypesForRandom.length)value.add(scalar?'scalar':'list-scalar');
+       for(const t of listTypesForRandom)value.add(scalar?t==='list-point'?'point':t==='list-color'?'color':'scalar':t);
+     }
+     else if(isStatisticalOperator(op))value.add(['pdf','pmf','cdf','inversecdf'].includes(op)&&lifted?'list-scalar':'scalar');
     else if(op==='Conjugate'||(['Add','Subtract','Multiply','Divide','Negate','Power','Sqrt','Root','Exp','Ln','Log'].includes(op)&&args.some(a=>types(a).has('complex'))))value.add('complex');
     else if(op==='ConditionValue'){const pending:RealAst[]=[args[0]];let list=false;while(pending.length){check();const n=pending.pop()!;if(Array.isArray(n)&&(isConditionOperator(n[0])||n[0]==='Delimiter'))pending.push(...(n as readonly RealAst[]).slice(1));else if([...types(n)].some(isList))list=true;}value.add(list?'list-scalar':'scalar');}
    else if(isColorOperator(op))value.add(lifted?'list-color':'color');
@@ -65,7 +87,7 @@ export function analyzeValueTypes(ast:RealAst,condition:(node:RealAst)=>boolean|
  }
  function walk(node:RealAst):void{
   check();if(!Array.isArray(node))return;
-   const args=(node as readonly RealAst[]).slice(node[0]==='ColumnFormula'||node[0]==='Column'||node[0]==='KeyedList'||node[0]==='KeyedShuffle'||node[0]==='KeyedRange'||node[0]==='KeyedInterval'?2:1),op=node[0];
+    const args=(node as readonly RealAst[]).slice(argsAt(node[0])),op=node[0];
    if(op==='AnalysisFault')return;
    if(op==='ScopedWith'){types(node);walk(args[2]);walk(args[1]);return;}
    if(['Differentiate','Integral','SumOver','ProductOver','Recursive','FitModel','FitParameter'].includes(op))return;
@@ -86,7 +108,23 @@ export function analyzeValueTypes(ast:RealAst,condition:(node:RealAst)=>boolean|
    return;
   }
   for(const arg of args)walk(arg);
-   const assertTypes=(node:RealAst,allowed:readonly ValueType[])=>{if([...types(node)].some(t=>!allowed.includes(t)))fail('invalid-type','Аргумент має неправильний тип.',{operator:op});};
+    const assertTypes=(node:RealAst,allowed:readonly ValueType[])=>{if([...types(node)].some(t=>!allowed.includes(t)))fail('invalid-type','Аргумент має неправильний тип.',{operator:op});};
+    if(isStatisticalOperator(op)){
+      const numeric:ValueType[]=['scalar','list-scalar','empty-list'];
+      if(op==='distributionliteral')return;
+      if(['pdf','pmf','cdf','inversecdf'].includes(op)){assertTypes(args[0],['distribution']);args.slice(1).forEach(a=>assertTypes(a,numeric));return;}
+      if(op.startsWith('stat')&&op!=='stats'){assertTypes(args[0],['statistics']);return;}
+      if(op==='conflower'||op==='confupper'){assertTypes(args[0],['confidence']);return;}
+      if(op.startsWith('test')){assertTypes(args[0],['test']);if(args[1])assertTypes(args[1],['scalar']);return;}
+      if(op==='randomkeyed'||op==='random'||op==='samplerandom'){
+        const sample=op==='samplerandom'||op==='randomkeyed'&&node[2]==='samplerandom';
+        if(sample)assertTypes(args[0],['distribution','list-scalar','list-point','list-color','empty-list']);
+        args.slice(sample?1:0).forEach(a=>assertTypes(a,['scalar']));return;
+      }
+      if(isStatistic(op)||isPlotOperator(op)||isTestOperator(op)||isDistributionOperator(op)){
+        args.forEach((a,i)=>assertTypes(a,op==='zproptest'&&i<2?[...numeric,'point']:numeric));return;
+      }
+    }
    if(op==='MeasurementValue'||op==='MeasurementError'){assertTypes(args[0],['measurement']);return;}
    if(['Conjugate','Re','Im','Argument','Abs','Add','Subtract','Multiply','Divide','Negate','Power','Sqrt','Root','Exp','Ln','Log'].includes(op)&&args.some(a=>types(a).has('complex'))){
     args.forEach(a=>assertTypes(a,['scalar','complex']));return;

@@ -1,6 +1,10 @@
 import { ANALYSIS_LIMITS } from '../math/analysis/values.ts';
 import type { AnalysisValue, Complex } from '../math/analysis/values.ts';
 import { normalizeSymbol } from '../math/symbols.ts';
+import {isDistribution} from '../math/analysis/distributions/index.ts';
+import {isStatistics} from '../math/analysis/statistics.ts';
+import {isStatisticPlot} from '../plot/statistics.ts';
+import {isConfidence,isTestResult} from '../math/analysis/inference.ts';
 
 export const record = (v:unknown):v is Record<string,unknown> => !!v && typeof v==='object' && !Array.isArray(v);
 export const exact = (v:Record<string,unknown>, names:readonly string[]) =>
@@ -9,6 +13,11 @@ export const finite = (v:unknown):v is number => typeof v==='number' && Number.i
 
 export function isAnalysisValue(v:unknown):v is AnalysisValue {
   if (!record(v)) return false;
+  if(v.kind==='distribution')return isDistribution(v);
+  if(v.kind==='statistics')return isStatistics(v);
+  if(v.kind==='statistic-plot')return isStatisticPlot(v);
+  if(v.kind==='confidence')return isConfidence(v);
+  if(v.kind==='test-result')return isTestResult(v);
   if (v.kind==='measurement') return exact(v,['kind','value','error']) && finite(v.value) && finite(v.error) && v.error>=0;
   if (v.kind!=='regression' || !exact(v,['kind','method','parameters','residuals','rmse','rSquared'])
       || (v.method!=='linear'&&v.method!=='nonlinear') || !Array.isArray(v.parameters)

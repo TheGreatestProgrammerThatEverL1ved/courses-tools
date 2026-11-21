@@ -104,7 +104,7 @@ export function createNumericRenderer<T extends NumericObject>(board: NumericBoa
         }
         if(shape?.boundarySegments){
           const boundaries=shape.boundarySegments;
-          for(const kind of ['strict','inclusive'] as const){const group=boundaries.filter((_,index)=>(shape.boundaryKinds?.[index]??shape.boundary)===kind);if(group.length)objects.push(board.create('curve',pack(numericSegments(connectPaths(group).map(s=>s.map(p=>viewport?displayPoint(p,viewport):p)),true)),{name:'',...curveAttributes(validatedStyle),dash:kind==='strict'?2:0,visible:visible&&(presentation?.curveVisible??true),highlight:false,fixed:true,withLabel:false,doAdvancedPlot:false,doAdvancedPlotOld:false,RDPsmoothing:false}));}
+          for(const kind of ['strict','inclusive'] as const){const group=boundaries.filter((_,index)=>(shape.boundaryKinds?.[index]??shape.boundary)===kind);if(group.length)objects.push(board.create('curve',pack(numericSegments(connectPaths(group).map(s=>s.map(p=>viewport?displayPoint(p,viewport):p)),true)),{name:'',...curveAttributes(validatedStyle),...(shape.statistic==='histogram'?{}:{dash:kind==='strict'?2:0}),visible:visible&&(presentation?.curveVisible??true),highlight:false,fixed:true,withLabel:false,doAdvancedPlot:false,doAdvancedPlotOld:false,RDPsmoothing:false}));}
         }
         if (point && (!viewport || displayPoint(point.coordinates,viewport).every(Number.isFinite))) objects.push(board.create('point', [...(viewport ? displayPoint(point.coordinates,viewport) : point.coordinates)], {
           // Setting face again makes JSXGraph replace the SVG node, even for the same face.

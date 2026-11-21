@@ -2,15 +2,17 @@ import {COLOR_NAMES} from '../../math/color-operators.ts';
 import {COLLECTION_NAMES} from '../../math/collections-operators.ts';
 import { GEOMETRY_NAMES } from '../../math/geometry.ts';
 import { SCALAR_NAMES } from '../../math/catalog/registry.ts';
-import { REAL_LIMITS } from '../../math/contract.ts';
+import { MathFailure, REAL_LIMITS } from '../../math/contract.ts';
 import { DOCUMENT_LIMITS } from '../limits.ts';
 import { ACTIVATION_NAMES } from '../../math/activations.ts';
 import {normalizeAnalysisSource} from '../syntax/analysis-source.ts';
+import {lowerStatisticalMembers} from '../syntax/statistical-source.ts';
+import {statisticalSourceNames} from '../../math/analysis/statistical-operators.ts';
 
 export type PasteResult = { ok: true; latex: string } | { ok: false; message: string };
 const incomplete = 'Незавершений або непідтримуваний вираз у буфері. Вставлення скасовано.';
 const ambiguous = 'Буфер містить кілька виразів або неоднозначні межі. Вставлення скасовано.';
-const namedFunctions = [...ACTIVATION_NAMES,...Object.keys(SCALAR_NAMES),...Object.keys(GEOMETRY_NAMES),...Object.keys(COLOR_NAMES),...Object.keys(COLLECTION_NAMES),'cases','measurementValue','measurementError','conj','conjugate','Re','Im','arg'];
+const namedFunctions = [...ACTIVATION_NAMES,...Object.keys(SCALAR_NAMES),...Object.keys(GEOMETRY_NAMES),...Object.keys(COLOR_NAMES),...Object.keys(COLLECTION_NAMES),...statisticalSourceNames,'cases','measurementValue','measurementError','conj','conjugate','Re','Im','arg'];
 const operators: ReadonlySet<string> = new Set(namedFunctions);
 const constants = new Set(['pi', 'theta', 'alpha', 'beta', 'gamma']);
 
@@ -205,7 +207,7 @@ class ExpressionParser {
           if (command !== 'operatorname' || this.command() !== 'mathrm') throw new SyntaxErrorInClipboard();
           this.require('{');
         }
-        const name = /^[A-Za-z]+/.exec(this.source.slice(this.index))?.[0];
+        const name = /^[A-Za-z]+[0-9]?/.exec(this.source.slice(this.index))?.[0];
         if (!name || !operators.has(name)) throw new SyntaxErrorInClipboard();
         this.index += name.length; this.require('}');
         if (nestedStyle) this.require('}');
@@ -240,8 +242,10 @@ class ExpressionParser {
       return exponent === undefined ? normalized : `${normalized}\\cdot 10^{${exponent}}`;
     }
     if (/[\p{L}]/u.test(char)) {
+      const remaining = this.source.slice(this.index);
+      const stat=statisticalSourceNames.find(item=>remaining.startsWith(item)&&remaining[item.length]==='(');
+      if(stat){this.index+=stat.length;return this.call(`\\operatorname{${stat}}`);}
       if (!this.latex) {
-        const remaining = this.source.slice(this.index);
         const name = namedFunctions.find(item => remaining.startsWith(item) && remaining[item.length] === '(');
         if (name) {
           this.index += name.length;
@@ -275,6 +279,9 @@ class ExpressionParser {
   private call(name: string): string {
     const fenced = this.latex && this.take('\\left');
     this.require('(');
+    if(['\\operatorname{random}','\\operatorname{normaldist}','\\operatorname{uniformdist}'].includes(name)&&this.take(fenced?'\\right':')')){
+      if(fenced)this.require(')');return `${name}\\left(\\right)`;
+    }
     return `${name}\\left(${fenced ? this.groupBodyForRight(')') : this.groupBody(')')}\\right)`;
   }
   private groupBodyForRight(close:string):string{return this.delimitedBody(close,true,close===']');}
@@ -304,11 +311,12 @@ export function prepareSingleExpressionPaste(text: string): PasteResult {
   const latex = display || dollar || paren || source.includes('\\');
   if (source.includes('\n') && !(display || dollar || paren || (latex && source.startsWith('\\frac') && multilineWithinGroups(source)))) return { ok: false, message: ambiguous };
   try {
-    const result = new ExpressionParser(source.replace(/\\(?:left|right)(?=\\[{}])/g,'').replace(/\\([{}])/g,'$1'), latex).parse();
+    const lowered=lowerStatisticalMembers(source);
+    const result = new ExpressionParser(lowered.replace(/\\(?:left|right)(?=\\[{}])/g,'').replace(/\\([{}])/g,'$1'), latex||lowered!==source).parse();
     if(result.length>REAL_LIMITS.maxSourceLength)return {ok:false,message:'Clipboard-вираз перевищує чинний ліміт source.'};
     return { ok: true, latex: result };
   } catch (error) {
-    if (!(error instanceof SyntaxErrorInClipboard)) throw error;
+    if (!(error instanceof SyntaxErrorInClipboard)&&!(error instanceof MathFailure)) throw error;
     return { ok: false, message: incomplete };
   }
 }

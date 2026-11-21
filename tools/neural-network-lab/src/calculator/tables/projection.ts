@@ -16,14 +16,14 @@ export function calculatorRows(items:readonly CalculatorItem[]):readonly Calcula
   const samples=new Map(items.flatMap(item=>item.kind==='table'?item.randomSamples??[]:[]).map(entry=>[entry.rowId,entry.samples]));
  for(const item of items){
   if(item.kind==='math'){
-   const {id,source,binding,legacySyntax,parameterBounds,sliderBounds,shuffleOrders,randomSamples,connectPoints,featureBinding,presentation}=item;
-   if(binding||source.trim())rows.push({id,source:binding?bindingSource(binding):source,...(legacySyntax?{legacySyntax}:{}),...(parameterBounds?{parameterBounds}:{}),...(sliderBounds?{sliderBounds}:{}),...(shuffleOrders?{shuffleOrders}:{}),...(randomSamples?{randomSamples}:{}),...(connectPoints?{connectPoints}:{}),...(featureBinding?{featureBinding}:{}),...(presentation?{presentation}:{})});
+    const {id,source,binding,legacySyntax,preStatistics,parameterBounds,sliderBounds,shuffleOrders,randomSamples,connectPoints,featureBinding,presentation}=item;
+    if(binding||source.trim())rows.push({id,source:binding?bindingSource(binding):source,...(legacySyntax?{legacySyntax}:{}),...(preStatistics?{preStatistics}:{}),...(parameterBounds?{parameterBounds}:{}),...(sliderBounds?{sliderBounds}:{}),...(shuffleOrders?{shuffleOrders}:{}),...(randomSamples?{randomSamples}:{}),...(connectPoints?{connectPoints}:{}),...(featureBinding?{featureBinding}:{}),...(presentation?{presentation}:{})});
   }else if(item.kind==='table'){
    for(const column of item.columns){
-    if(column.formula===null)for(let i=0;i<item.rowIds.length;i++){const cell=column.cells[i];rows.push({id:cell.id,source:fresh()+'='+cell.source,tableCell:{tableId:item.id,columnId:column.id,rowId:item.rowIds[i]}});}
-    rows.push({id:column.id,source:tableSymbol(column.symbol)+'='+(column.formula??'[]'),tableColumn:{tableId:item.id,rowIds:item.rowIds,...(column.formula===null?{cellIds:column.cells.map(c=>c.id)}:{})}});
+     if(column.formula===null)for(let i=0;i<item.rowIds.length;i++){const cell=column.cells[i];rows.push({id:cell.id,source:fresh()+'='+cell.source,...(cell.preStatistics?{preStatistics:true as const}:{}),tableCell:{tableId:item.id,columnId:column.id,rowId:item.rowIds[i]}});}
+     rows.push({id:column.id,source:tableSymbol(column.symbol)+'='+(column.formula??'[]'),...(column.preStatistics?{preStatistics:true as const}:{}),tableColumn:{tableId:item.id,rowIds:item.rowIds,...(column.formula===null?{cellIds:column.cells.map(c=>c.id)}:{})}});
    }
-   for(const column of item.columns.slice(1))rows.push({id:column.plotId,source:`(${tableSymbol(item.columns[0].symbol)},${tableSymbol(column.symbol)})`,...(column.presentation?{presentation:column.presentation}:{}),...(column.connectPoints?{connectPoints:true}:{})});
+    for(const column of item.columns.slice(1))rows.push({id:column.plotId,source:`(${tableSymbol(item.columns[0].symbol)},${tableSymbol(column.symbol)})`,...(column.preStatistics?{preStatistics:true as const}:{}),...(column.presentation?{presentation:column.presentation}:{}),...(column.connectPoints?{connectPoints:true}:{})});
   }
  }
  return rows.map(row=>{

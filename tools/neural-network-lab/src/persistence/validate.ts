@@ -13,7 +13,7 @@ import { bindingExists, bindingSource, isNetworkBinding } from '../network/bindi
 import { parameters } from '../network/model.ts';
 import { copyWork, copySelection } from './work.ts';
 import type { WorkMetadata } from './work.ts';
-import { assertPortableData, exact, FILE_FORMAT, SCHEMA_VERSION, MATH_SEMANTICS_VERSION, CAPABILITIES, FILE_LIMITS, STATISTICS_CAPABILITY, RANDOM_SAMPLES_CAPABILITY } from './schema.ts';
+import { assertPortableData, exact, FILE_FORMAT, SCHEMA_VERSION, MATH_SEMANTICS_VERSION, STATISTICS_MATH_VERSION, CAPABILITIES, FILE_LIMITS, STATISTICS_CAPABILITY, RANDOM_SAMPLES_CAPABILITY } from './schema.ts';
 import type { PortableWork } from './schema.ts';
 import {mathCapabilities,requiresExtendedMath} from './math-capability.ts';
 
@@ -24,7 +24,8 @@ export function validateStructure(input:unknown):PortableWork {
  exact(input,['format','schemaVersion','mathSemanticsVersion','requiredCapabilities','metadata','document','selection','workspace','bindingStates','resourceIds','resources']);
  if(input.format!==FILE_FORMAT)throw Error('Невідомий формат файла.');
  if(input.schemaVersion!==SCHEMA_VERSION)throw Error(`Непідтримувана schemaVersion: ${String(input.schemaVersion)}.`);
- if(input.mathSemanticsVersion!==MATH_SEMANTICS_VERSION)throw Error('Непідтримувана mathSemanticsVersion.');
+ const statisticsVersion=input.mathSemanticsVersion===STATISTICS_MATH_VERSION;
+ if(!statisticsVersion&&input.mathSemanticsVersion!==MATH_SEMANTICS_VERSION)throw Error('Непідтримувана mathSemanticsVersion.');
  if(!Array.isArray(input.requiredCapabilities)||input.requiredCapabilities.some(c=>typeof c!=='string'||!CAPABILITIES.includes(c))||new Set(input.requiredCapabilities).size!==input.requiredCapabilities.length)throw Error('Невідома або повторена обов’язкова capability.');
  const need=(c:string)=>{if(!(input.requiredCapabilities as string[]).includes(c))throw Error(`Відсутня обов’язкова capability ${c}.`);};
  need('calculator.items.v1');need('initialization.v1');
@@ -39,7 +40,7 @@ export function validateStructure(input:unknown):PortableWork {
   if(!item||typeof item!=='object')throw Error('Некоректний item.');
   if((item.kind==='math'||item.kind==='table')&&Object.hasOwn(item,'randomSamples'))need(RANDOM_SAMPLES_CAPABILITY);
   if(item.kind==='math'){
-   exact(item,['id','kind','parentId','source','visible','curveStyle','pointStyle','curveLabel','pointLabel'],['binding','slider','legacySyntax','parameterBounds','sliderBounds','shuffleOrders','randomSamples','connectPoints','featureBinding','presentation']);if(item.featureBinding!==undefined){if(!isFeatureBinding(item.featureBinding)||item.source!==featureSource(item.featureBinding))throw Error('Некоректне джерело live feature.');need('plot.live-features.v1');if((item.featureBinding as {secondInterval?:unknown}).secondInterval)need('plot.paired-features.v1');if((item.featureBinding as {spatial?:unknown}).spatial)need('plot.implicit-features.v1');if((item.featureBinding as {branches?:unknown}).branches)need('plot.family-features.v1');if((item.featureBinding as {sources:readonly string[]}).sources.some(id=>(d.items as Record<string,unknown>[]).some(source=>source.id===id&&source.binding!==undefined)))need('plot.network-features.v1');if((item.featureBinding as {parameter?:unknown}).parameter)need('plot.parameter-features.v1');}if(item.parameterBounds!==undefined){exact(item.parameterBounds,['min','max']);need('plot.parameter-bounds.v1');}if(item.legacySyntax!==undefined){if(item.legacySyntax!==true)throw Error('Невідомий синтаксичний профіль.');need('calculator.extended-real.v1');}
+    exact(item,['id','kind','parentId','source','visible','curveStyle','pointStyle','curveLabel','pointLabel'],['binding','slider','legacySyntax','preStatistics','parameterBounds','sliderBounds','shuffleOrders','randomSamples','connectPoints','featureBinding','presentation']);if(item.featureBinding!==undefined){if(!isFeatureBinding(item.featureBinding)||item.source!==featureSource(item.featureBinding))throw Error('Некоректне джерело live feature.');need('plot.live-features.v1');if((item.featureBinding as {secondInterval?:unknown}).secondInterval)need('plot.paired-features.v1');if((item.featureBinding as {spatial?:unknown}).spatial)need('plot.implicit-features.v1');if((item.featureBinding as {branches?:unknown}).branches)need('plot.family-features.v1');if((item.featureBinding as {sources:readonly string[]}).sources.some(id=>(d.items as Record<string,unknown>[]).some(source=>source.id===id&&source.binding!==undefined)))need('plot.network-features.v1');if((item.featureBinding as {parameter?:unknown}).parameter)need('plot.parameter-features.v1');}if(item.parameterBounds!==undefined){exact(item.parameterBounds,['min','max']);need('plot.parameter-bounds.v1');}if(item.legacySyntax!==undefined){if(item.legacySyntax!==true)throw Error('Невідомий синтаксичний профіль.');need('calculator.extended-real.v1');}
    if((input.requiredCapabilities as string[]).includes('calculator.extended-real.v1')&&item.legacySyntax!==true)need('calculator.values.v1');
    if((input.requiredCapabilities as string[]).includes('calculator.extended-real.v1')&&item.legacySyntax!==true&&[item.source,(item.parameterBounds as {min:string;max:string}|undefined)?.min,(item.parameterBounds as {min:string;max:string}|undefined)?.max,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.min,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.max,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.step].some(s=>typeof s==='string'&&hasGeneratorSource(s)))need('calculator.generators.v1');
    if(item.legacySyntax!==true&&[item.source,(item.parameterBounds as {min:string;max:string}|undefined)?.min,(item.parameterBounds as {min:string;max:string}|undefined)?.max,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.min,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.max,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.step].some(s=>typeof s==='string'&&hasColorSource(s)))need('calculator.colors.v1');
@@ -66,15 +67,13 @@ export function validateStructure(input:unknown):PortableWork {
   const document=copyDocument(d as unknown as LabDocument);
   const math=mathCapabilities(document);
   const declared=input.requiredCapabilities as string[];
-  // A missing profile marker would select legacy syntax on open. A mode-only
-  // file with no mathematical items has no authored source to downgrade.
-  // Unmarked bare statistics can coincide byte-for-byte with a P5 product
-  // (mean(2)). Do not guess the author's intent and weaken marker validation.
-  if(math.statistics||declared.includes(STATISTICS_CAPABILITY)||declared.includes(RANDOM_SAMPLES_CAPABILITY)
-    ||requiresExtendedMath(document)&&(math.analysis||math.complex||declared.includes('calculator.analysis.v1')||declared.includes('calculator.complex.v1')))need('calculator.extended-real.v1');
+  if(!statisticsVersion&&(math.randomSamples||math.preStatistics||declared.includes(STATISTICS_CAPABILITY)||declared.includes(RANDOM_SAMPLES_CAPABILITY)))
+    throw Error('Вибірки й статистичний профіль потребують mathSemanticsVersion 2.');
+  if(statisticsVersion||requiresExtendedMath(document)&&(math.analysis||math.complex||declared.includes('calculator.analysis.v1')||declared.includes('calculator.complex.v1')))
+    need('calculator.extended-real.v1');
   if(math.analysis)need('calculator.analysis.v1');
   if(math.complex)need('calculator.complex.v1');
-  if(math.statistics)need(STATISTICS_CAPABILITY);
+  if(statisticsVersion&&(math.statistics||math.preStatistics||!math.randomSamples))need(STATISTICS_CAPABILITY);
  exact(input.workspace,['columns','networkRatio']);copyWorkspaceLayout(input.workspace as unknown as WorkspaceLayout);
  exact(input.selection,['selectedEntityId','selectedItemId','selectedNetworkId','numericDraft']);
  if(input.selection.numericDraft!==null)exact(input.selection.numericDraft,['entityId','text']);

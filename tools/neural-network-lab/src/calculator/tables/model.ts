@@ -12,8 +12,9 @@ import {copyCurveStyle,copyPointStyle,defaultCurveStyle,defaultPointStyle} from 
 import type {CurveStyle,PointStyle} from '../../plot/styles.ts';
 import {TABLE_LIMITS} from './row-contract.ts';
 
-export interface TableCell {readonly id:string;readonly source:string}
+export interface TableCell {readonly id:string;readonly source:string;readonly preStatistics?:true}
 export interface TableColumn {
+ readonly preStatistics?:true;
  readonly presentation?:PresentationSources;
  readonly id:string;readonly plotId:string;readonly symbol:string;
  /** null selects authored cells; their drafts survive a temporary formula. */
@@ -52,12 +53,13 @@ export function copyTable(input:unknown):TableItem{
  const t=fields(input,['kind','id','parentId','rowIds','columns'],['shuffleOrders','randomSamples']);if(t.kind!=='table'||!token(t.id)||t.parentId!==null&&!token(t.parentId))throw Error('Некоректний власник таблиці.');
  const rowIds=array(t.rowIds,TABLE_LIMITS.maxRows).map(id=>{if(!token(id))throw Error('Некоректний ID рядка таблиці.');return id;});
  const columns=array(t.columns,TABLE_LIMITS.maxColumnsPerTable).map(raw=>{
-  const c=fields(raw,['id','plotId','symbol','formula','cells','visible','connectPoints','curveStyle','pointStyle'],['presentation']);
+   const c=fields(raw,['id','plotId','symbol','formula','cells','visible','connectPoints','curveStyle','pointStyle'],['presentation','preStatistics']);
+   if(Object.hasOwn(c,'preStatistics')&&c.preStatistics!==true)throw Error('Некоректний статистичний профіль стовпця.');
   if(!token(c.id)||!token(c.plotId)||typeof c.symbol!=='string'||normalizeSymbol(c.symbol)!==c.symbol||['x','y','t','r','theta','width','height','Pi','ExponentialE','ImaginaryUnit','True','False'].includes(c.symbol))throw Error('Стовпець потребує імені змінної, наприклад x_1.');
   if(c.formula!==null&&(typeof c.formula!=='string'||c.formula.length>REAL_LIMITS.maxSourceLength)||typeof c.visible!=='boolean'||typeof c.connectPoints!=='boolean')throw Error('Некоректна формула або стиль стовпця.');
-  const cells=array(c.cells,TABLE_LIMITS.maxRows).map(raw=>{const cell=fields(raw,['id','source']);if(!token(cell.id)||typeof cell.source!=='string'||cell.source.length>REAL_LIMITS.maxSourceLength)throw Error('Некоректна комірка таблиці.');return Object.freeze({id:cell.id,source:cell.source});});
+   const cells=array(c.cells,TABLE_LIMITS.maxRows).map(raw=>{const cell=fields(raw,['id','source'],['preStatistics']);if(!token(cell.id)||typeof cell.source!=='string'||cell.source.length>REAL_LIMITS.maxSourceLength||Object.hasOwn(cell,'preStatistics')&&cell.preStatistics!==true)throw Error('Некоректна комірка таблиці.');return Object.freeze({id:cell.id,source:cell.source,...(cell.preStatistics?{preStatistics:true as const}:{})});});
   if(cells.length!==rowIds.length)throw Error('Стовпці мають однакові рядки.');
-  return Object.freeze({...(c.presentation===undefined?{}:{presentation:copyPresentationSources(c.presentation)}),id:c.id,plotId:c.plotId,symbol:c.symbol,formula:c.formula as string|null,cells:Object.freeze(cells),visible:c.visible,connectPoints:c.connectPoints,curveStyle:copyCurveStyle(c.curveStyle as CurveStyle),pointStyle:copyPointStyle(c.pointStyle as PointStyle)});
+   return Object.freeze({...(c.presentation===undefined?{}:{presentation:copyPresentationSources(c.presentation)}),...(c.preStatistics?{preStatistics:true as const}:{}),id:c.id,plotId:c.plotId,symbol:c.symbol,formula:c.formula as string|null,cells:Object.freeze(cells),visible:c.visible,connectPoints:c.connectPoints,curveStyle:copyCurveStyle(c.curveStyle as CurveStyle),pointStyle:copyPointStyle(c.pointStyle as PointStyle)});
  });
  if(!rowIds.length||columns.length<2||rowIds.length*columns.length>TABLE_LIMITS.maxCells)throw Error('Таблиця потребує щонайменше двох стовпців і одного рядка в межах 4096 комірок.');
  const owners=tableRowOwners(columns);

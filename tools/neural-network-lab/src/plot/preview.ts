@@ -14,7 +14,7 @@ export interface PreviewOrigin {
  * Gaps/diagnostics describe origin sampling, not the target viewport. */
 export type PlotPreview = Readonly<{ origin: PreviewOrigin } & (
   { kind: 'point'; point: NumericPoint } |
-  { kind: 'curve'; topology?:'path'|'region'|'points';elementIndices?:readonly number[];elementPositions?:readonly number[];connectionPairs?:SampledCurve['connectionPairs'];elementKeys?:readonly string[];branchKeys?:readonly string[];connectionSegments?:SampledCurve['segments'];markers?:SampledCurve['markers'];boundary?:'strict'|'inclusive';boundarySegments?:readonly (readonly import('./sampling/contract.ts').Point[])[];boundaryKinds?:readonly ('strict'|'inclusive')[]; segments: SampledCurve['segments']; gaps: SampledCurve['gaps'];
+  { kind: 'curve'; statistic?:SampledCurve['statistic'];topology?:'path'|'region'|'points';elementIndices?:readonly number[];elementPositions?:readonly number[];connectionPairs?:SampledCurve['connectionPairs'];elementKeys?:readonly string[];branchKeys?:readonly string[];connectionSegments?:SampledCurve['segments'];markers?:SampledCurve['markers'];boundary?:'strict'|'inclusive';boundarySegments?:readonly (readonly import('./sampling/contract.ts').Point[])[];boundaryKinds?:readonly ('strict'|'inclusive')[]; segments: SampledCurve['segments']; gaps: SampledCurve['gaps'];
     diagnostics: SampledCurve['diagnostics']; partial: boolean }
 )>;
 

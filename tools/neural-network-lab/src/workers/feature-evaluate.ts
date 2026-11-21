@@ -86,7 +86,7 @@ export function featureInputRows(rows:readonly CalculatorRow[],network?:NetworkR
  return {baseRows:rows.filter(row=>!linkedIds.has(row.id)),networkRows:rows.filter(row=>linkedIds.has(row.id))};
 }
 export const featureStyleCarriers=(networkRows:readonly CalculatorRow[])=>networkRows.flatMap(row=>row.presentation?
- [{id:row.id,source:'0',presentation:row.presentation,...(row.shuffleOrders?{shuffleOrders:row.shuffleOrders}:{})}]:[]);
+ [{id:row.id,source:'0',presentation:row.presentation,...(row.preStatistics?{preStatistics:true as const}:{}),...(row.shuffleOrders?{shuffleOrders:row.shuffleOrders}:{})}]:[]);
 /** All provisional points exist only for source dependency analysis. No such
  * placeholder can reach evaluation, geometry or dependents in a publication. */
 export async function resolveFeatureRows(runtime:ReturnType<typeof createCalculatorRuntime>,input:readonly CalculatorRow[],meter:SamplingMeter,cancelled:()=>boolean,budget:DocumentBudget={},network?:NetworkRequest,networkRows:readonly CalculatorRow[]=[],probeRuntime=runtime):Promise<ResolvedFeatureRows|undefined>{

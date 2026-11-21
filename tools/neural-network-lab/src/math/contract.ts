@@ -3,6 +3,7 @@ import { COLLECTION_OPERATORS } from './collections-operators.ts';
 import { GEOMETRY_OPERATORS } from './geometry-operators.ts';
 import { CONDITION_OPERATORS } from './condition-operators.ts';
 import { SCALAR_FUNCTIONS } from './catalog/registry.ts';
+import {STATISTICAL_OPERATORS} from './analysis/statistical-operators.ts';
 export { GREEK_NAMES } from './symbols.ts';
 import type { ActivationName } from './activations.ts';
 import type { AnalysisValue, Complex } from './analysis/values.ts';
@@ -26,7 +27,7 @@ export type Result<T> = { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly diagnostic: Diagnostic };
 
 export const REAL_OPERATORS = Object.freeze({
-  ...COLOR_OPERATORS, ...SCALAR_FUNCTIONS, ...GEOMETRY_OPERATORS, ...COLLECTION_OPERATORS, ...CONDITION_OPERATORS, ConditionValue:[1,1], Restrict:[2,2], Which:[2,1000],
+   ...COLOR_OPERATORS, ...SCALAR_FUNCTIONS, ...GEOMETRY_OPERATORS, ...COLLECTION_OPERATORS, ...CONDITION_OPERATORS, ...STATISTICAL_OPERATORS, ConditionValue:[1,1], Restrict:[2,2], Which:[2,1000],
   Add: [2, 10_000], Subtract: [2, 2], Multiply: [2, 10_000], Divide: [2, 2],
   Negate: [1, 1], Power: [2, 2], Sqrt: [1, 1], Root: [2, 2],
   ScopedWith:[3,3], Differentiate:[2,3], Integral:[4,4], SumOver:[4,4], ProductOver:[4,4],

@@ -22,6 +22,9 @@ import { createSamplingMeter, sampleExplicitCurve } from '../plot/sampling/expli
 import { PLOT_LIMITS } from '../plot/sampling/contract.ts';
 import type { ComputeSnapshot, PlotGeometry } from './protocol.ts';
 import {readAnalysis} from '../math/analysis/memo.ts';
+import {sampleStatisticPlot} from '../plot/sampling/statistical.ts';
+import {closedDistribution,isDiscrete,literalDistribution,sampleDiscreteLaw} from '../plot/sampling/distribution.ts';
+import {symbolsIn} from '../math/engine-adapter.ts';
 
 /** Worker-owned runtime. No preparation cache outlives its authoritative request. */
 export function createSnapshotEvaluator() {
@@ -50,7 +53,7 @@ export function createSnapshotEvaluator() {
     if(!hasFeatures)featureCache=undefined;
     else if(resolved&&!resolved.failures.size&&!cancelled())featureCache={key:featureKey,value:{rows:structuredClone(resolved.rows),failures:new Map()}};
     if(!resolved||cancelled())return;
-    const ordinary=calculator.evaluate([...resolved.rows,...featureStyleCarriers(networkRows)],meter?budget(meter.limits.maxTimeMs):snapshot.budget,snapshot.realizeShuffle,probes);
+    const ordinary=calculator.evaluate([...resolved.rows,...featureStyleCarriers(networkRows)],meter?budget(meter.limits.maxTimeMs):snapshot.budget,snapshot.realizeShuffle,probes,snapshot.realizeRandom);
     const evaluated=new Map(ordinary.ok?ordinary.value.rows.map(r=>[r.id,r]):[]);
     const result:CalculatorResult<CalculatorDocument>=ordinary.ok?{ok:true,value:{...ordinary.value,symbols:ordinary.value.symbols,rows:snapshot.rows.map(row=>{
       const binding=bindings.get(row.id);if(!binding){const evaluatedRow=evaluated.get(row.id)!;return {...evaluatedRow,...(row.featureBinding?{source:row.source,featureBinding:row.featureBinding}:{}),...(row.featureBinding?{dependencies:[...new Set([...evaluatedRow.dependencies,...row.featureBinding.sources])]}:{}),...(resolved.failures.has(row.id)?{result:{ok:false as const,diagnostic:resolved.failures.get(row.id)!}}:{})};}
@@ -67,7 +70,7 @@ export function createSnapshotEvaluator() {
     type Outcome={result:CalculatorResult<CalculatorDocument>;geometry?:PlotGeometry;network?:import('../network/compute.ts').NetworkFrame;inspection?:InspectionOutcome};
     const seal=(outcome:Outcome):Outcome=>{
       if(tableExpressions.size&&outcome.result.ok)outcome={...outcome,result:{ok:true,value:{...outcome.result.value,rows:outcome.result.value.rows.map(row=>tableExpressions.has(row.id)?{...row,tableExpression:tableExpressions.get(row.id)}:row)}}};
-      if(!outcome.result.ok||!outcome.result.value.shuffleProposal&&!outcome.result.value.rows.some(r=>r.tableExpression||r.presentationResult||r.result.ok&&(r.result.value.kind==='polygon'||r.result.value.kind==='list'||r.result.value.kind==='regression')))return outcome;
+      if(!outcome.result.ok||!outcome.result.value.shuffleProposal&&!outcome.result.value.randomProposal&&!outcome.result.value.rows.some(r=>r.tableExpression||r.presentationResult||r.result.ok&&['polygon','list','regression','distribution','statistics','test-result','confidence','statistic-plot'].includes(r.result.value.kind)))return outcome;
       const reserved={type:'result',sessionId:'s'.repeat(128),requestId:'r'.repeat(128),documentEpoch:Number.MAX_SAFE_INTEGER,mathRevision:Number.MAX_SAFE_INTEGER,inputRevision:Number.MAX_SAFE_INTEGER,viewportRevision:Number.MAX_SAFE_INTEGER};
       if(isWireData({...reserved,...outcome}))return outcome;
       const failure:CalculatorResult<never>={ok:false,diagnostic:{code:'document-budget',message:'Обчислені значення документа перевищують бюджет передачі. Зменште кількість або розмір типізованих значень.'}};
@@ -80,8 +83,12 @@ export function createSnapshotEvaluator() {
     const candidates=snapshot.plot.automatic&&result.ok?drawableRows(result.value):snapshot.plot.curves;
     if(snapshot.plot.automatic&&candidates.length>PLOT_LIMITS.maxCurves)return seal({result,...(network?{network}:{}),geometry:{automatic:true as const,viewport:snapshot.plot.viewport,limits:meter!.limits,curves:[],diagnostic:{code:'operation-budget' as const,message:'Перевищено чинний ліміт 8 одночасних побудов. Зменште кількість графічних рядків.'}}});
     for (const candidate of candidates) {
-      const row={id:candidate.id,source:candidate.source};
-      if (cancelled()) return undefined;
+        const row={id:candidate.id,source:candidate.source};
+        if (cancelled()) return undefined;
+        const authored=evaluated.get(row.id)?.result;
+        if(authored?.ok&&authored.value.kind==='statistic-plot'){
+          curves.push({...row,result:sampleStatisticPlot(authored.value,snapshot.plot.viewport,meter!,cancelled)});continue;
+        }
       const remaining = Math.floor(meter!.limits.maxTimeMs - (performance.now() - meter!.start));
       if (remaining < 1) {
         if('kind' in candidate&&candidate.kind==='point'){curves.push({...row,result:{ok:false,diagnostic:{code:'operation-budget',message:'Вичерпано часовий бюджет побудови точки.'}}});continue;}
@@ -114,9 +121,17 @@ export function createSnapshotEvaluator() {
       } else if(prepared.ok&&prepared.value.kind==='polygon'){sampled={ok:true,value:await samplePolygon(prepared.value,snapshot.plot.viewport,meter!,{cancelled})};
       } else if(prepared.ok&&prepared.value.kind==='generated-curve'){sampled={ok:true,value:await sampleGeneratedCurve(prepared.value,snapshot.plot.viewport,meter!,{cancelled})};
       } else if(prepared.ok&&prepared.value.kind==='curve-family'){sampled={ok:true,value:await sampleCurveFamily(prepared.value,snapshot.plot.viewport,meter!,{cancelled})};
-      } else if (prepared.ok && prepared.value.kind === 'explicit-curve') {
+       } else if (prepared.ok && prepared.value.kind === 'explicit-curve') {
+         let ast=prepared.value.rawAst;
+         while(Array.isArray(ast)&&ast[0]==='Delimiter')ast=ast[1];
+         if(Array.isArray(ast)&&(ast[0]==='pdf'||ast[0]==='pmf'||ast[0]==='cdf')&&ast.length===3&&ast[2]==='x'&&!symbolsIn(ast[1]).length){
+           const dist=literalDistribution(ast[1])??closedDistribution(ast[1],prepared.value.limits);
+           if(dist&&isDiscrete(dist)){
+             curves.push({...row,result:sampleDiscreteLaw(dist,ast[0]==='cdf'?'cdf':'mass',snapshot.plot.viewport,meter!,cancelled)});continue;
+           }
+         }
         const original=snapshot.rows.find(r=>r.id===row.id),evaluatedRow=evaluated.get(row.id);
-        if(original&&!original.featureBinding&&!original.legacySyntax&&evaluatedRow){
+         if(original&&!original.featureBinding&&!original.legacySyntax&&!original.preStatistics&&evaluatedRow){
           const equal=definitionEqual(original.source),expression=evaluatedRow.kind==='function'&&evaluatedRow.symbol?tableSymbol(evaluatedRow.symbol)+'(x)':equal>=0?original.source.slice(equal+1):original.source;
           tableExpressions.set(row.id,expression);
         }

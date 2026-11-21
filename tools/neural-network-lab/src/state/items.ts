@@ -30,6 +30,7 @@ interface ItemBase { readonly id: ItemId; readonly parentId: ItemId | null }
 export interface MathItem extends ItemBase {
   readonly presentation?:PresentationSources;
   readonly legacySyntax?: true;
+  readonly preStatistics?: true;
   readonly featureBinding?:FeatureBinding;
   readonly parameterBounds?:ParameterBounds;
   readonly binding?: NetworkBinding;
@@ -66,8 +67,10 @@ export function copyItems(input: readonly CalculatorItem[]): readonly Calculator
   const ids=new Set<string>();let rows=0,length=0,cells=0,columns=0;
   const checkBudget=()=>{if(rows>DOCUMENT_LIMITS.maxRows||length>DOCUMENT_LIMITS.maxTotalSourceLength)throw Error('Перевищено чинний ліміт математичних рядків або source документа.');};
   const items=Array.from(input,raw=>{
-    const samples=raw&&Object.getOwnPropertyDescriptor(raw,'randomSamples');
-    if(samples&&!('value' in samples))throw Error('Accessor у збереженій випадковій вибірці.');
+     const samples=raw&&Object.getOwnPropertyDescriptor(raw,'randomSamples');
+     if(samples&&!('value' in samples))throw Error('Accessor у збереженій випадковій вибірці.');
+     const oldStatistics=raw&&Object.getOwnPropertyDescriptor(raw,'preStatistics');
+     if(oldStatistics&&(!('value'in oldStatistics)||oldStatistics.value!==true))throw Error('Некоректний статистичний профіль.');
     const item={...raw};
     if(!item||typeof item.id!=='string'||!item.id.trim()||item.id.length>128||ids.has(item.id))throw Error('ID item має бути унікальним непорожнім рядком до 128 символів.');
     ids.add(item.id);if(item.parentId!==null&&typeof item.parentId!=='string')throw Error('Некоректна папка item.');
@@ -85,7 +88,7 @@ export function copyItems(input: readonly CalculatorItem[]): readonly Calculator
       if(item.binding&&!isNetworkBinding(item.binding))throw Error('Некоректна прив’язка мережі.');
       if(item.connectPoints!==undefined&&item.connectPoints!==true)throw Error('Некоректне з’єднання набору точок.');
       if(item.legacySyntax!==undefined&&item.legacySyntax!==true)throw Error('Некоректний синтаксичний профіль.');
-      return Object.freeze({...base,...(presentation?{presentation}:{}),...(featureBinding?{featureBinding}:{}),...(item.legacySyntax?{legacySyntax:true as const}:{}),...(item.binding?{binding:copyBinding(item.binding)}:{}),kind:'math' as const,...(item.parameterBounds?{parameterBounds:copyParameterBounds(item.parameterBounds)}:{}),source:item.source,visible:item.visible,
+       return Object.freeze({...base,...(presentation?{presentation}:{}),...(featureBinding?{featureBinding}:{}),...(item.legacySyntax?{legacySyntax:true as const}:{}),...(item.preStatistics?{preStatistics:true as const}:{}),...(item.binding?{binding:copyBinding(item.binding)}:{}),kind:'math' as const,...(item.parameterBounds?{parameterBounds:copyParameterBounds(item.parameterBounds)}:{}),source:item.source,visible:item.visible,
         curveStyle:copyCurveStyle({...item.curveStyle}),pointStyle:copyPointStyle({...item.pointStyle}),
         curveLabel:copyCurveLabel({...item.curveLabel}),pointLabel:copyPointLabel({...item.pointLabel}),...(item.slider?{slider:copySlider(item.slider)}:{}),...(sliderBounds?{sliderBounds}:{}),...(shuffleOrders?{shuffleOrders}:{}),...(randomSamples?.length?{randomSamples}:{}),...(item.connectPoints?{connectPoints:true as const}:{})});
     }

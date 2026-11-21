@@ -7,8 +7,11 @@ import type { Limits } from '../../math/contract.ts';
 import { GREEK_GLYPHS } from '../../math/symbols.ts';
 import { isActivationName } from '../../math/activations.ts';
 import {normalizeAnalysisSource} from './analysis-source.ts';
+import {lowerStatisticalMembers,normalizeStatisticalCalls} from './statistical-source.ts';
+import {statisticalSourceNames} from '../../math/analysis/statistical-operators.ts';
 
 const commands = new Set([
+  ...statisticalSourceNames,
   ...Object.keys(COLOR_NAMES),...Object.keys(COLLECTION_NAMES),...Object.keys(GEOMETRY_NAMES),...Object.keys(SCALAR_NAMES).filter(n=>/^[a-z]+$/.test(n)),
   'for','ldots','dots','le','leq','ge','geq','ne','neq','land','lor','neg','begin','end',
   'frac', 'dfrac', 'tfrac', 'sqrt', 'left', 'right', 'cdot', 'times', 'mathbin',
@@ -19,11 +22,15 @@ const commands = new Set([
  * The source remains untouched; only CE's unsupported mathbin wrapper is removed
  * from the derived parser input. This is not the clipboard or row classifier.
  */
-export function prepareRealSource(source: string, limits: Limits, deadline: number,legacy=false): string {
+export function prepareRealSource(source: string, limits: Limits, deadline: number,legacy=false,preStatistics=false): string {
   if (typeof source !== 'string') fail('invalid-input', 'Source має бути LaTeX-рядком.');
   if (source.length > limits.maxSourceLength) fail('source-budget', 'Вираз перевищує ліміт довжини.');
   if (!source.trim()) fail('syntax-error', 'Порожній вираз.');
-  if(!legacy)source=normalizeAnalysisSource(source).replace(/∞/g,'\\infty').replace(/≤/g,'\\le ').replace(/≥/g,'\\ge ');
+  if(!legacy){
+    source=normalizeAnalysisSource(source);
+    if(!preStatistics)source=lowerStatisticalMembers(source);
+    source=source.replace(/∞/g,'\\infty').replace(/≤/g,'\\le ').replace(/≥/g,'\\ge ');
+  }
   if(/\\(?:begin|end)\s*\{(?!cases\})/.test(source))fail('unsupported-command','Підтримується лише середовище cases.');
   let index = 0;
   let tokens = 0;
@@ -42,7 +49,7 @@ export function prepareRealSource(source: string, limits: Limits, deadline: numb
       const command = /^\\([A-Za-z]+|[{}\\,;! ])/.exec(source.slice(index));
       if (!command) fail('syntax-error', 'Некоректна LaTeX-команда.');
       const name = command[1];
-      if (!commands.has(name) && !/^[{}\\,;! ]$/.test(name)) {
+      if ((!commands.has(name)||(legacy||preStatistics)&&statisticalSourceNames.includes(name)) && !/^[{}\\,;! ]$/.test(name)) {
         fail('unsupported-command', 'Ця LaTeX-команда не підтримується E2.3.', { operator: name });
       }
       index += command[0].length;
@@ -73,7 +80,7 @@ export function prepareRealSource(source: string, limits: Limits, deadline: numb
   }
   if (groups.length) fail('syntax-error', 'Незакриті дужки.');
   const input=legacy?source:source.replace(/\\(?:operatorname|mathrm)\{tau\}|\\tau(?![A-Za-z_])|τ(?![A-Za-z_0-9])/gu,'(2\\pi)');
-  return input.replace(/\\operatorname\{\s*\\mathrm\{\s*nPr\s*\}\s*\}/g,'\\operatorname{nnlabPermutation}').replace(/\\(?:operatorname|mathrm)\{\s*nPr\s*\}/g,'\\operatorname{nnlabPermutation}').replace(/\\mathbin\{\\(cdot|times)\}/g, (_match, operator: string) => `\\${operator} `)
+  return (legacy||preStatistics?input:normalizeStatisticalCalls(input)).replace(/\\operatorname\{\s*\\mathrm\{\s*nPr\s*\}\s*\}/g,'\\operatorname{nnlabPermutation}').replace(/\\(?:operatorname|mathrm)\{\s*nPr\s*\}/g,'\\operatorname{nnlabPermutation}').replace(/\\mathbin\{\\(cdot|times)\}/g, (_match, operator: string) => `\\${operator} `)
     // Reserved bare names are tokens too, never a product of letters. Keep
     // explicit operator styles and simple subscripts intact; source is retained.
     .replace(/\\(?:operatorname|mathrm)\s*\{\s*(?:\\mathrm\s*\{\s*)?[A-Za-z]+\s*\}\s*\}?|_\s*\{[A-Za-z0-9\u0370-\u03ff]+\}|_[A-Za-z0-9\u0370-\u03ff]|\\[A-Za-z]+|[A-Za-z]+/gu,

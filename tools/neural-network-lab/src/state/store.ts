@@ -166,6 +166,8 @@ export function createDocumentStore(initialDocument: LabDocumentInput = createEm
 
   return {
     getSnapshot: (): StoreSnapshot => snapshot,
+    // History-only changes do not necessarily advance any Worker revision.
+    getHistoryIdentity: ():object => history,
     // Read-only guard for lifecycle cleanup invoked reentrantly by observers.
     // It grants no permission to write from a subscription.
     isNotifying: () => notifying,

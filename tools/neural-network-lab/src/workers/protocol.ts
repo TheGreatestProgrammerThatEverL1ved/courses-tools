@@ -6,6 +6,7 @@ import {isCurveInspection,isInspectionOutcome} from './inspection-protocol.ts';
 import {isFeatureBinding,featureSource} from '../math/analysis/feature-binding.ts';
 import type {CurveInspection,InspectionOutcome} from '../math/analysis/inspection.ts';
 import {copyShuffleOrders,shuffleOrdersLength} from '../math/shuffle-orders.ts';
+import {copyRandomSamples,randomSamplesLength} from '../math/analysis/random-state.ts';
 import {COLLECTION_LIMITS} from '../math/collections-operators.ts';
 import { copySliderBounds, copyResolvedSliderBounds, sliderBoundsLength } from '../calculator/sliders/bounds.ts';
 import { copyParameterBounds } from '../plot/coordinates/parameter-bounds.ts';
@@ -56,7 +57,7 @@ export interface PlotGeometry {
   // Existing plot input slots can hold a sampled curve or an atomic point.
   readonly curves: readonly (CalculatorRow & { readonly result: CalculatorResult<SampledCurve | NumericPoint> })[];
 }
-export interface ComputeSnapshot {readonly inspection?:CurveInspection; readonly network?:NetworkRequest; readonly rows: readonly CalculatorRow[]; readonly budget?: DocumentBudget; readonly plot?: PlotSnapshot;readonly realizeShuffle?:string;readonly environment?:PlotViewport;readonly complexMode?:true;readonly analysis?:readonly AnalysisEntry[];readonly analysisFailure?:CalculatorDiagnostic }
+export interface ComputeSnapshot {readonly inspection?:CurveInspection; readonly network?:NetworkRequest; readonly rows: readonly CalculatorRow[]; readonly budget?: DocumentBudget; readonly plot?: PlotSnapshot;readonly realizeShuffle?:string;readonly realizeRandom?:string;readonly environment?:PlotViewport;readonly complexMode?:true;readonly analysis?:readonly AnalysisEntry[];readonly analysisFailure?:CalculatorDiagnostic }
 export type ComputeInit = Readonly<{ type: 'init'; protocol: 1; sessionId: string }>;
 export type ComputeRequest = ComputationMetadata & Readonly<{
   type: 'evaluate'; sessionId: string; snapshot: ComputeSnapshot;
@@ -161,28 +162,31 @@ export function sameComputation(left: ComputationMetadata, right: ComputationMet
 const metadataKeys = ['documentEpoch', 'mathRevision', 'inputRevision', 'viewportRevision', 'requestId'];
 
 export function isComputeSnapshot(value: unknown): value is ComputeSnapshot {
-  if (!isWireData(value) || !record(value) || !keys(value, ['rows'], ['budget', 'plot', 'network','realizeShuffle','environment','inspection','complexMode','analysis','analysisFailure'])
+  if (!isWireData(value) || !record(value) || !keys(value, ['rows'], ['budget', 'plot', 'network','realizeShuffle','realizeRandom','environment','inspection','complexMode','analysis','analysisFailure'])
     || !Array.isArray(value.rows) || value.rows.length > DOCUMENT_LIMITS.maxRows+2*TABLE_LIMITS.maxCells) return false;
   if(value.complexMode!==undefined&&value.complexMode!==true||value.analysis!==undefined&&!analysisEntries(value.analysis)||value.analysisFailure!==undefined&&!diagnostic(value.analysisFailure))return false;
-  if(value.inspection!==undefined&&(!isCurveInspection(value.inspection)||value.plot!==undefined||value.realizeShuffle!==undefined))return false;
-  if(value.plot!==undefined&&value.realizeShuffle!==undefined)return false;
-  if(value.environment!==undefined&&(!value.realizeShuffle||value.plot!==undefined||!isViewport(value.environment)))return false;
+  if(value.realizeShuffle!==undefined&&value.realizeRandom!==undefined)return false;
+  const action=value.realizeShuffle??value.realizeRandom;
+  if(value.inspection!==undefined&&(!isCurveInspection(value.inspection)||value.plot!==undefined||action!==undefined))return false;
+  if(value.plot!==undefined&&action!==undefined)return false;
+  if(value.environment!==undefined&&(!action||value.plot!==undefined||!isViewport(value.environment)))return false;
   if(value.network!==undefined&&!isNetworkRequest(value.network,value.rows))return false;
   let length = 0;
   for (const row of value.rows) {
-    if (!record(row) || !keys(row, ['id', 'source'],['legacySyntax','parameterBounds','sliderBounds','shuffleOrders','connectPoints','featureBinding','tableCell','tableColumn','presentation']) || !token(row.id) || !text(row.source)||row.legacySyntax!==undefined&&row.legacySyntax!==true) return false;
+    if (!record(row) || !keys(row, ['id', 'source'],['legacySyntax','preStatistics','parameterBounds','sliderBounds','shuffleOrders','randomSamples','connectPoints','featureBinding','tableCell','tableColumn','presentation']) || !token(row.id) || !text(row.source)||row.legacySyntax!==undefined&&row.legacySyntax!==true||Object.hasOwn(row,'preStatistics')&&row.preStatistics!==true) return false;
     try{if(row.tableCell!==undefined)copyTableCell(row.tableCell);if(row.tableColumn!==undefined)copyTableColumn(row.tableColumn);}catch{return false;}
     if(row.featureBinding!==undefined&&(!isFeatureBinding(row.featureBinding)||row.source!==featureSource(row.featureBinding)||row.legacySyntax!==undefined||row.parameterBounds!==undefined||row.sliderBounds!==undefined))return false;
     if(row.parameterBounds!==undefined){try{copyParameterBounds(row.parameterBounds as never);}catch{return false;}}
     if(row.connectPoints!==undefined&&row.connectPoints!==true)return false;
     if(row.shuffleOrders!==undefined){try{copyShuffleOrders(row.shuffleOrders);}catch{return false;}}
+    if(Object.hasOwn(row,'randomSamples')&&!validRandomSamples(row.randomSamples))return false;
     if(row.sliderBounds!==undefined){try{copySliderBounds(row.sliderBounds as never);}catch{return false;}}
     if(row.presentation!==undefined&&!validPresentationSources(row.presentation))return false;
-    length += presentationSourceLength(row.presentation as never)+shuffleOrdersLength(row.shuffleOrders as never)+sliderBoundsLength(row.sliderBounds as never)+row.source.length+(row.parameterBounds?(row.parameterBounds as {min:string;max:string}).min.length+(row.parameterBounds as {min:string;max:string}).max.length:0);
+    length += presentationSourceLength(row.presentation as never)+shuffleOrdersLength(row.shuffleOrders as never)+randomSamplesLength(row.randomSamples as never)+sliderBoundsLength(row.sliderBounds as never)+row.source.length+(row.parameterBounds?(row.parameterBounds as {min:string;max:string}).min.length+(row.parameterBounds as {min:string;max:string}).max.length:0);
   }
   try{if(tableRowCounts(value.rows as unknown as CalculatorRow[]).ordinary>DOCUMENT_LIMITS.maxRows)return false;}catch{return false;}
   if (length > DOCUMENT_LIMITS.maxTotalSourceLength) return false;
-  if(value.realizeShuffle!==undefined&&(!token(value.realizeShuffle)||!value.rows.some(row=>row.id===value.realizeShuffle)))return false;
+  if(action!==undefined&&(!token(action)||!value.rows.some(row=>row.id===action)))return false;
   if (value.budget !== undefined) {
     if (!record(value.budget)) return false;
     const limits: Record<string, number> = { ...REAL_LIMITS, ...DOCUMENT_LIMITS };
@@ -285,6 +289,7 @@ function validResolvedSlider(value:unknown):boolean{
   try{copyResolvedSliderBounds(value as never);return true;}catch{return false;}
 }
 function validShuffleOrders(value:unknown):boolean{try{copyShuffleOrders(value);return true;}catch{return false;}}
+function validRandomSamples(value:unknown):boolean{try{return copyRandomSamples(value).length>0;}catch{return false;}}
 function validTableRowMetadata(row:Record<string,unknown>):boolean{try{if(row.tableCell!==undefined)copyTableCell(row.tableCell);if(row.tableColumn!==undefined)copyTableColumn(row.tableColumn);return !(row.tableCell&&row.tableColumn);}catch{return false;}}
 function validPresentationSources(value:unknown):boolean{try{copyPresentationSources(value);return true;}catch{return false;}}
 function validPresentationLabels(v:unknown):boolean{
@@ -299,18 +304,20 @@ function validPresentationPublication(row:Record<string,unknown>):boolean{
   (typeof v==='string'||typeof v==='number'||validPresentationLabels(v)||numericColor(v)||record(v)&&v.kind==='list'&&calculatorValue(v))&&isPresentationValue(field as PresentationField,v)));
 }
 function calculatorDocument(value: unknown): boolean {
-  return record(value) && keys(value, ['rows', 'symbols'],['shuffleProposal']) && Array.isArray(value.rows)
-    && (value.shuffleProposal===undefined||Array.isArray(value.shuffleProposal)&&value.shuffleProposal.length<=DOCUMENT_LIMITS.maxRows&&value.shuffleProposal.every(entry=>record(entry)&&keys(entry,['rowId','orders'])&&token(entry.rowId)&&validShuffleOrders(entry.orders))&&new Set(value.shuffleProposal.map(entry=>entry.rowId)).size===value.shuffleProposal.length)
+  return record(value) && keys(value, ['rows', 'symbols'],['shuffleProposal','randomProposal']) && Array.isArray(value.rows)
+     && (value.shuffleProposal===undefined||Array.isArray(value.shuffleProposal)&&value.shuffleProposal.length<=DOCUMENT_LIMITS.maxRows&&value.shuffleProposal.every(entry=>record(entry)&&keys(entry,['rowId','orders'])&&token(entry.rowId)&&validShuffleOrders(entry.orders))&&new Set(value.shuffleProposal.map(entry=>entry.rowId)).size===value.shuffleProposal.length)
+     && (!Object.hasOwn(value,'randomProposal')||Array.isArray(value.randomProposal)&&value.randomProposal.length<=1&&value.randomProposal.every(entry=>record(entry)&&keys(entry,['rowId','samples'])&&token(entry.rowId)&&validRandomSamples(entry.samples)))
     && value.rows.length <= DOCUMENT_LIMITS.maxRows+2*TABLE_LIMITS.maxCells && value.rows.every(row =>
-       record(row) && keys(row, ['id', 'source', 'kind', 'parameters', 'dependencies', 'result'], ['recursive','tableExpression','symbol', 'ast','legacySyntax','parameterBounds','sliderBounds','sliderResult','sliderDependencies','shuffleOrders','connectPoints','featureBinding','tableCell','tableColumn','presentation','presentationResult','presentationDependencies','presentationHasShuffle'])
+        record(row) && keys(row, ['id', 'source', 'kind', 'parameters', 'dependencies', 'result'], ['recursive','tableExpression','symbol', 'ast','legacySyntax','preStatistics','parameterBounds','sliderBounds','sliderResult','sliderDependencies','shuffleOrders','randomSamples','connectPoints','featureBinding','tableCell','tableColumn','presentation','presentationResult','presentationDependencies','presentationHasShuffle'])
       && (row.tableExpression===undefined||typeof row.tableExpression==='string'&&row.tableExpression.length>0&&row.tableExpression.length<=REAL_LIMITS.maxSourceLength)
-       && token(row.id) && text(row.source) && (row.legacySyntax===undefined||row.legacySyntax===true) && ['expression', 'variable', 'function', 'curve', 'point', 'invalid','regression'].includes(row.kind as string)
+        && token(row.id) && text(row.source) && (row.legacySyntax===undefined||row.legacySyntax===true) && (!Object.hasOwn(row,'preStatistics')||row.preStatistics===true) && ['expression', 'variable', 'function', 'curve', 'point', 'invalid','regression'].includes(row.kind as string)
        && (row.recursive===undefined||row.recursive===true&&row.kind==='function')
       && strings(row.parameters) && strings(row.dependencies) && result(row.result, calculatorValue)
       && validTableRowMetadata(row) && validPresentationPublication(row)
       && (row.featureBinding===undefined||isFeatureBinding(row.featureBinding)&&row.source===featureSource(row.featureBinding))
       && (row.connectPoints===undefined||row.connectPoints===true)
-      && (row.shuffleOrders===undefined||validShuffleOrders(row.shuffleOrders))
+       && (row.shuffleOrders===undefined||validShuffleOrders(row.shuffleOrders))
+       && (!Object.hasOwn(row,'randomSamples')||validRandomSamples(row.randomSamples))
       && (row.sliderBounds===undefined?row.sliderResult===undefined&&row.sliderDependencies===undefined:validSliderSources(row.sliderBounds)&&result(row.sliderResult,validResolvedSlider)&&strings(row.sliderDependencies))
       && (row.symbol === undefined || token(row.symbol)) && (row.ast === undefined || ast(row.ast)))
     && Array.isArray(value.symbols) && value.symbols.length <= DOCUMENT_LIMITS.maxRows+2*TABLE_LIMITS.maxCells && value.symbols.every(symbol =>
@@ -338,7 +345,7 @@ export function isPlotGeometry(value: unknown): value is PlotGeometry {
       totalEvaluations++; totalVertices++;
       return totalEvaluations <= limits.maxEvaluations && totalVertices <= limits.maxVertices;
     }
-    if (!record(sample) || !keys(sample, ['status', 'segments', 'gaps', 'diagnostics', 'stats', 'tolerancePx'],['markers','topology','elementPositions','elementIndices','connectionPairs','elementKeys','branchKeys','connectionSegments','boundary','boundarySegments','boundaryKinds'])
+    if (!record(sample) || !keys(sample, ['status', 'segments', 'gaps', 'diagnostics', 'stats', 'tolerancePx'],['statistic','markers','topology','elementPositions','elementIndices','connectionPairs','elementKeys','branchKeys','connectionSegments','boundary','boundarySegments','boundaryKinds'])
       || !['sampled', 'unresolved', 'budget-exhausted'].includes(sample.status as string)
       || sample.tolerancePx !== SAMPLING_POLICY.tolerancePx || !record(sample.stats)
       || !keys(sample.stats, ['evaluations', 'vertices', 'depth', 'yields', 'elapsedMs'])
@@ -348,6 +355,7 @@ export function isPlotGeometry(value: unknown): value is PlotGeometry {
       || !Array.isArray(sample.segments) || !Array.isArray(sample.gaps) || sample.gaps.length > limits.maxIntervals + 1
       || !Array.isArray(sample.diagnostics) || sample.diagnostics.length > 8 || !sample.diagnostics.every(diagnostic)) return false;
     if(sample.topology!==undefined&&!['path','region','points'].includes(sample.topology as string)||sample.boundary!==undefined&&(sample.topology!=='region'||!['strict','inclusive'].includes(sample.boundary as string)))return false;
+    if(Object.hasOwn(sample,'statistic')&&!(sample.statistic==='histogram'&&sample.topology==='region'||sample.statistic==='dotplot'&&sample.topology==='points'||sample.statistic==='boxplot'&&sample.topology==='path'))return false;
     if(sample.topology==='points'?!Array.isArray(sample.elementKeys)||sample.elementKeys.length!==sample.segments.length||new Set(sample.elementKeys).size!==sample.elementKeys.length||sample.elementKeys.some(k=>typeof k!=='string'||!k||k.length>COLLECTION_LIMITS.maxKeyLength):sample.elementKeys!==undefined)return false;
     if(sample.branchKeys!==undefined&&(sample.topology!=='path'||!Array.isArray(sample.branchKeys)||sample.branchKeys.length!==sample.segments.length||sample.branchKeys.some(k=>typeof k!=='string'||!k||k.length>COLLECTION_LIMITS.maxKeyLength)))return false;
     if(sample.elementIndices!==undefined&&(!['points','path'].includes(String(sample.topology))||!Array.isArray(sample.elementIndices)||sample.elementIndices.length!==sample.segments.length||sample.elementIndices.some(n=>!counter(n)||n>=COLLECTION_LIMITS.maxElements)))return false;

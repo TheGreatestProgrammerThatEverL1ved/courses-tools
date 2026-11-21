@@ -14,6 +14,7 @@ import type {RandomSamples} from '../../src/math/analysis/random-state.ts';
 import {exportPortable,portableState,preparePortable,readPortable} from '../../src/persistence/serialize.ts';
 import {validateStructure} from '../../src/persistence/validate.ts';
 import type {PortableWork} from '../../src/persistence/schema.ts';
+import {createSnapshotEvaluator} from '../../src/workers/evaluate.ts';
 
 const statistics='calculator.statistics.v1',random='calculator.random-samples.v1',extended='calculator.extended-real.v1';
 const storeWith=(...items:ReturnType<typeof createEmptyDocument>['items'])=>createDocumentStore({...createEmptyDocument(),items});
@@ -32,15 +33,15 @@ const tableFrom=(store:ReturnType<typeof createDocumentStore>,id:string)=>{
 };
 // Portable metadata fixtures, not claims about a particular runtime AST path.
 const samples:RandomSamples=[
- {site:'0',recipe:'["Random",2]',scalar:false,values:[0.25,0.875]},
- {site:'1',recipe:'["Random","point-list"]',scalar:true,values:[{kind:'point',coordinates:[-3,2]}]},
- {site:'2',recipe:'["Random","color-list"]',scalar:false,values:[{kind:'color',rgb:[0.25,0.5,1]}]},
+  {site:'',recipe:'["random",2]',scalar:false,values:[0.25,0.875]},
+  {site:'/1',recipe:'["samplerandom","point-list"]',scalar:true,values:[{kind:'point',coordinates:[-3,2]}]},
+  {site:'/2',recipe:'["samplerandom","color-list",1]',scalar:false,values:[{kind:'color',rgb:[0.25,0.5,1]}]},
 ];
 
 test('math realization is detached, revisioned, undoable and compatible with live drafts',()=>{
  const store=storeWith(createMathItem('A=random(2)','sample'));
  const revision=()=>store.getSnapshot().versions.mathRevision;
- const before=revision(),caller=[{site:'0',recipe:'["Random",2]',scalar:false,values:[-0,0.875]}];
+  const before=revision(),caller=[{site:'',recipe:'["random",2]',scalar:false,values:[-0,0.875]}];
  assert.ok(store.dispatch({type:'set-random-samples',id:'sample',samples:caller}));
  assert.equal(revision(),before+1);
  assert.notEqual(primary(store).randomSamples,caller);
@@ -127,7 +128,8 @@ test('P6 sample data round-trips exactly through file and replacement, independe
  const store=storeWith(createMathItem('A=random(2)','sample'));
  assert.ok(store.dispatch({type:'set-random-samples',id:'sample',samples}));
  assert.ok(store.dispatch({type:'duplicate-item',id:'sample'}));
- const exported=await exportPortable(capture(store)),text=await exported.text(),data=JSON.parse(text) as PortableWork;
+  const exported=await exportPortable(capture(store)),text=await exported.text(),data=JSON.parse(text) as PortableWork;
+  assert.equal(data.mathSemanticsVersion,2);
  assert.ok(data.requiredCapabilities.includes(statistics));
  assert.ok(data.requiredCapabilities.includes(random));
  assert.ok(data.requiredCapabilities.includes(extended));
@@ -144,6 +146,43 @@ test('P6 sample data round-trips exactly through file and replacement, independe
  assert.ok(saved.requiredCapabilities.includes(random));assert.ok(!saved.requiredCapabilities.includes(statistics));
  assert.throws(()=>validateStructure(without(saved,extended)),/calculator\.extended-real\.v1/);
  assert.deepEqual((await preparePortable(saved)).document,capture(edited).document);
+});
+
+test('P6 distinguishes a P5 implicit product from a statistics file with a removed marker',async()=>{
+  const store=storeWith(createMathItem('m=2','m'),createMathItem('a=5','a'),createMathItem('n=7','n'),createMathItem('q=mean(2)','legacy'));
+  const current=portableState(capture(store),[]);
+  assert.equal(current.mathSemanticsVersion,2);
+  assert.throws(()=>validateStructure(without(current,statistics)),/calculator\.statistics\.v1/);
+  assert.throws(()=>validateStructure({...current,mathSemanticsVersion:1}),/mathSemanticsVersion/);
+  const old={...without(current,statistics),mathSemanticsVersion:1};
+  const opened=await preparePortable(old);
+  assert.equal(requireMathItem(opened.document,'legacy').preStatistics,true);
+  const check=async(work:typeof opened)=>{
+    const out=await createSnapshotEvaluator()({rows:calculatorRows(work.document.items)},()=>false);
+    assert.ok(out?.result.ok);
+    const result=out.result.value.rows.find(r=>r.id==='legacy')!.result;
+    assert.ok(result.ok&&result.value.kind==='scalar',JSON.stringify(result));
+    assert.ok(Math.abs(result.value.value-140*Math.E)<1e-12);
+  };
+  await check(opened);
+  await check(await readPortable(await exportPortable(opened)));
+});
+
+test('P6 cannot omit the capability for a TeX command or relabel a realized scalar/list on import',()=>{
+  const authored=createMathItem('q=\\mean([1,2])','stat');
+  const item={...createMathItem('A=random(2)','sample'),randomSamples:samples};
+  const store=storeWith(authored,item);
+  const file=portableState(capture(store),[]);
+  assert.equal(file.mathSemanticsVersion,2);
+  assert.throws(()=>validateStructure(without(file,statistics)),/calculator\.statistics\.v1/);
+  for(const patch of [{scalar:true,values:[.42]},{values:[.125,42]},{values:[.125]}]){
+    const forged={...item,randomSamples:[{...samples[0],...patch}]};
+    assert.throws(()=>validateStructure(JSON.parse(JSON.stringify({...file,document:{...file.document,items:[authored,forged]}}))),/тип|розмір/);
+  }
+  const distribution={...createMathItem('R=normaldist().random()','R'),randomSamples:[{
+    site:'',recipe:'["samplerandom",["normaldist"]]',scalar:true,values:[{kind:'point',coordinates:[1,2]}],
+  }]};
+  assert.throws(()=>validateStructure(JSON.parse(JSON.stringify({...file,document:{...file.document,items:[distribution]}}))),/тип|розмір/);
 });
 
 test('statistics discovery covers authored locations but excludes literal labels and explicit legacy source',()=>{

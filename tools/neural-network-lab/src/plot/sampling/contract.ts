@@ -22,6 +22,7 @@ export type GapReason = 'domain' | 'offscreen' | 'unresolved' | 'depth' | 'evalu
 export interface SamplingGap { readonly xMin: number; readonly xMax: number; readonly reason: GapReason }
 export interface SampledMarker {readonly elementIndex?:number;readonly elementPosition?:number;readonly key:string;readonly coordinates:Point;readonly closed:boolean}
 export interface SampledCurve {
+  readonly statistic?:'histogram'|'dotplot'|'boxplot';
   readonly markers?:readonly SampledMarker[];
   readonly topology?: 'path' | 'region' | 'points';
   readonly elementPositions?:readonly number[];

@@ -25,11 +25,17 @@ import {integrate} from './analysis/integral.ts';
 import {derivative,symbolicDerivative} from './analysis/derivative.ts';
 import {recurrence} from './analysis/recursion.ts';
 import {affineDegree,regressionPairs,regress} from './analysis/regression.ts';
+import {isStatisticalAnalysis,isStatisticalOperator} from './analysis/statistical-operators.ts';
+import {statisticalOperation} from './analysis/statistical-runtime.ts';
+import {randomElementAst,randomMetadata} from './analysis/random-state.ts';
+import type {RandomValue} from './analysis/random-state.ts';
+import {isDistribution} from './analysis/distributions/index.ts';
 export type { Diagnostic, DiagnosticCode, Limits, RealExpression, Result } from './contract.ts';
 export { REAL_LIMITS } from './contract.ts';
 
 export interface RuntimeTrace {readonly checks:RealAst[];readonly guards:RealAst[];elements?:readonly RealAst[];scalar?:RealAst;point?:RealAst;domainFailure?:boolean}
-export interface RuntimeOptions {readonly analysis?:AnalysisAccess;readonly analysisRow?:string;readonly trace?:RuntimeTrace;readonly continuous?:ContinuousValue;readonly collectIntervals?:ContinuousDomain[];readonly shuffle?:(site:string,input:NumericList,meter:import('./collections.ts').CollectionMeter,extentOnly?:boolean)=>readonly string[]}
+export interface RuntimeOptions {readonly analysis?:AnalysisAccess;readonly analysisRow?:string;readonly trace?:RuntimeTrace;readonly continuous?:ContinuousValue;readonly collectIntervals?:ContinuousDomain[];readonly shuffle?:(site:string,input:NumericList,meter:import('./collections.ts').CollectionMeter,extentOnly?:boolean)=>readonly string[];
+ readonly random?:(metadata:ReturnType<typeof randomMetadata>,method:'random'|'samplerandom',args:()=>readonly GeometryValue[],check:()=>void,extentOnly:boolean)=>RandomValue|undefined}
 export type NumericBindings = Readonly<Record<string, number>>;
 
 export function createRealRuntime() {
@@ -163,6 +169,7 @@ export function createRealRuntime() {
         }
       }
       function apply(operator:string,typed:readonly GeometryValue[],args:readonly RealAst[],path:readonly number[]):GeometryValue{
+        if(isStatisticalOperator(operator)&&!['pdf','pmf','cdf','inversecdf'].includes(operator))return statisticalOperation(operator,typed,charge);
         const lists=typed.filter((value):value is NumericList=>typeof value!=='number'&&value.kind==='list');
         if(operator==='Polygon'&&lists.length){
           if(typed.length!==1)fail('invalid-type','polygon приймає один список вершин або окремі точки.');
@@ -189,6 +196,11 @@ export function createRealRuntime() {
         return atom(operator,typed,args,path);
       }
       function atom(operator:string,typed:readonly GeometryValue[],args:readonly RealAst[],path:readonly number[]):GeometryValue{
+        if(isStatisticalOperator(operator)){
+          const value=statisticalOperation(operator,typed,charge);
+          if(options.trace&&typeof value==='number')options.trace.checks.push([operator,...args.map(exactAst)] as RealAst);
+          return value;
+        }
         if(options.trace&&operator!=='Polygon'){charge();options.trace.checks.push([operator,...args.map(exactAst)] as RealAst);}
         if(operator==='ProgressionTerm'){
           const numbers=typed.map(scalarValue),index=numbers[2];if(!Number.isSafeInteger(index)||index<0||index>4096)fail('domain-error','Некоректний індекс елемента діапазону.');
@@ -318,6 +330,28 @@ export function createRealRuntime() {
         if (!Array.isArray(node)) return Number((node as { num: string }).num);
         const [operator, ...args] = node;
         if(operator==='AnalysisFault')fail('domain-error',args[0] as string,{reason:args[1] as string});
+        if(operator==='distributionliteral'){
+          const d:unknown=JSON.parse(args[0] as string);
+          if(!isDistribution(d))fail('invalid-type','Некоректне числове представлення розподілу.');
+          return d;
+        }
+        if(operator==='randomkeyed'){
+          const meta=randomMetadata(args[0] as string),method=args[1] as 'random'|'samplerandom';
+          const evaluate=()=>args.slice(2).map((a,i)=>walk(a,[...path,i+3]));
+          const a=analysisDepth;
+          let sample:RandomValue|undefined;
+          try{
+            analysisDepth++;
+            sample=options.random?.(meta,method,evaluate,charge,tableProbeDepth>0)??meta.sample;
+          }finally{analysisDepth=a;}
+          if(!sample)fail('invalid-input','Натисніть «Створити вибірку», щоб зберегти випадкові значення.',{reason:'unrealized-random'});
+           collectionsSeen=true;
+           if(sample.scalar){selected.set(node,randomElementAst(sample.values[0]));return sample.values[0];}
+          const output=makeList(sample.values,sample.values.map((_,i)=>JSON.stringify([meta.owner,meta.site,i])),collectionMeter.check);
+          origins.set(output,sample.values.map(randomElementAst));
+          return output;
+        }
+        if(isStatisticalAnalysis(operator))return stage(node as RealAst,()=>statisticalOperation(operator as import('./analysis/statistical-operators.ts').StatisticalOperator,args.map((arg,i)=>walk(arg,[...path,i+1])),charge));
         if(operator==='ScopedWith'){
           const value=walk(args[2],[...path,3]),tree=exactAst(args[2]);
           collectionsSeen=true;

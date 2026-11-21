@@ -12,10 +12,10 @@
 
 | Значення `COURSE_TOOL` | Інструмент | Статус |
 | --- | --- | --- |
-| `neural-network-lab` | [Редактор нейромереж і графічний калькулятор](tools/neural-network-lab/README.md) | Калькулятор, нейромережа й переносний файл P1–P3; координатна площина, криві й дані [P4](tools/neural-network-lab/docs/P4_RESULTS.md); математичний аналіз і регресії [P5](tools/neural-network-lab/docs/P5_RESULTS.md) |
+| `neural-network-lab` | [Редактор нейромереж і графічний калькулятор](tools/neural-network-lab/README.md) | Калькулятор, нейромережа й переносний файл P1–P3; координатна площина, криві й дані [P4](tools/neural-network-lab/docs/P4_RESULTS.md); аналіз і регресії [P5](tools/neural-network-lab/docs/P5_RESULTS.md); статистика й вибірки [P6](tools/neural-network-lab/docs/P6_RESULTS.md) |
 Package/P2 додає [редактор мережі, параметри, схему та linked-графіки](tools/neural-network-lab/README.md#package-p2) від бази P1 `e3ed1fe`. Числові та інтеграційні перевірки й обмеження reviewer-доказів зібрано в [P2_RESULTS.md](tools/neural-network-lab/docs/P2_RESULTS.md). Package/P3 додає [переносний файл v1](tools/neural-network-lab/docs/FILE_FORMAT.md), ізольовану перевірку та атомарне відкриття; [результати P3](tools/neural-network-lab/docs/P3_RESULTS.md). [Комплексний C1](tools/neural-network-lab/docs/C1_ACCEPTANCE.md) виконується в продовженні P3 після перевіреного LAN-fix та runtime checkpoint commit.
 
-**Актуальний пакет P5:** похідні, визначені інтеграли, суми й добутки, регресії, локальна підстановка, рекурсія та комплексні числа. [Результати P5](tools/neural-network-lab/docs/P5_RESULTS.md) відокремлюють автоматизовані докази від зовнішнього review і ручного приймання. P4 використано як дозволену залежність; наступне комплексне ручне приймання — C2 за [планом](tools/neural-network-lab/IMPLEMENTATION_PLAN.md#product-checkpoints).
+**Актуальний пакет P6:** описова статистика, гістограми, точкові діаграми й ящики з вусами, вісім розподілів, статистичні тести та відтворювані випадкові вибірки. [Результати P6](tools/neural-network-lab/docs/P6_RESULTS.md) відокремлюють автоматизовані докази від зовнішнього review і ручного приймання. Наступне комплексне ручне приймання — C2 за [планом](tools/neural-network-lab/IMPLEMENTATION_PLAN.md#product-checkpoints).
 
 ## Структура
 

@@ -159,6 +159,19 @@ test('E7.12 histogram relative/density modes normalize heights and areas respect
   assert.equal(geometry('density').paths.reduce((sum, {points}) => sum + (points[1].x - points[0].x) * points[2].y, 0), 1);
 });
 
+test('E7.12 density uses the two drawn edges, not the nominal width', () => {
+  const a = 2 ** 52;
+  // The nominal left edge is A+0.5, which rounds down to A; the right edge is A+2.
+  const options = {width: 1.5, alignment: 'left', mode: 'density'} as const;
+  const {paths} = statisticPlot('histogram', [a], options);
+  assert.deepEqual(paths, [bar(a, a + 2, .5)]);
+  const {points} = paths[0];
+  assert.equal((points[1].x - points[0].x) * points[2].y, 1);
+  const twoBins = statisticPlot('histogram', [0, a], options).paths;
+  assert.deepEqual(twoBins, [bar(0, 1.5, 1/3), bar(a, a + 2, 1/4)]);
+  assert.deepEqual(twoBins.map(({points}) => (points[1].x - points[0].x) * points[2].y), [.5, .5]);
+});
+
 test('E7.12 exact/binned dot stacks preserve observations, original in-bin order and bin edges', () => {
   assert.deepEqual(statisticPlot('dotplot', [1, 1, 2], {}).points, [p(1, 1), p(1, 2), p(2, 1)]);
   const data = Object.freeze([0.375, 0.25, 0.25, 0.5, -0.5, -1]);
@@ -201,6 +214,21 @@ test('E7.12 boxplot fences include equality and mark each outlying observation',
   assert.deepEqual(statisticPlot('boxplot', [-max, -max, 0, max, max], {excludeOutliers: true}).points, []);
 });
 
+test('E7.12 boxplot classifies against exact half-ULP quartiles before drawing', () => {
+  const a = 2 ** 52;
+  // Q1=A+0.5, Q3=A+3.5, IQR=3 and the exact upper fence is A+8.
+  // Rounding the quartiles to A and A+4 before classification would move it to A+10.
+  const data = (last: number) => [0, 0, 1, 1, 3, 3, 4, last].map(x => a + x);
+  const outlier = statisticPlot('boxplot', data(9), {});
+  assert.deepEqual(outlier.points, [p(a + 9, 1)]);
+  assert.ok(outlier.paths.every(path => path.points.every(({x}) => x <= a + 4)));
+  const onFence = statisticPlot('boxplot', data(8), {});
+  assert.deepEqual(onFence.points, []);
+  assert.ok(onFence.paths.some(path => path.points.some(({x}) => x === a + 8)));
+  const reflected = statisticPlot('boxplot', data(9).map(x => -x), {});
+  assert.deepEqual(reflected.points, [p(-a - 9, 1)]);
+});
+
 test('E7.12 geometry is strict, cloneable, bounded and rejects impossible coordinates', () => {
   const histogram = statisticPlot('histogram', [1, 2], {});
   const dotplot = statisticPlot('dotplot', [1], {});
@@ -231,7 +259,8 @@ test('E7.12 geometry is strict, cloneable, bounded and rejects impossible coordi
   fails(() => statisticPlot('histogram', [0, NaN], {}), 'invalid-type');
   fails(() => statisticPlot('histogram', [2 ** 52], {}), 'nonfinite-result', 'statistics-plot-resolution');
   fails(() => statisticPlot('histogram', [Number.MAX_VALUE], {width: Number.MAX_VALUE}), 'nonfinite-result', 'statistics-plot-resolution');
-  fails(() => statisticPlot('histogram', [0], {width: Number.MIN_VALUE, alignment: 'left', mode: 'density'}), 'nonfinite-result');
+  fails(() => statisticPlot('histogram', [0], {width: Number.MIN_VALUE, alignment: 'left', mode: 'density'}),
+    'nonfinite-result', 'statistics-plot-resolution');
   fails(() => statisticPlot('boxplot', [0, 1], {offset: Number.MAX_VALUE}), 'nonfinite-result', 'statistics-plot-resolution');
 });
 

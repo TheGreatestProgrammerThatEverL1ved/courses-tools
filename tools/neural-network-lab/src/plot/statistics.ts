@@ -1,4 +1,4 @@
-import { boxSummary } from '../math/analysis/statistics.ts';
+import { boxOrderStatistics } from '../math/analysis/statistics.ts';
 import { COLLECTION_LIMITS } from '../math/collections-operators.ts';
 import { fail } from '../math/contract.ts';
 import { SAMPLING_LIMITS } from './sampling/contract.ts';
@@ -109,18 +109,24 @@ function binFor(x: number, width: number, centered: boolean): Omit<Bin, 'values'
 }
 
 function outside(value: number, fence: Rational, approximation: number, side: -1 | 1): boolean {
+  // For Float64 observations the approximation only leaves equality ambiguous.
   return value === approximation ? compare(exact(value), fence) === side
     : side === -1 ? value < approximation : value > approximation;
 }
 
+function exactMidpoint([a, b]: readonly [number, number]): Rational {
+  const x = exact(a);
+  return a === b ? x : mul(add(x, exact(b)), {n: 1n, d: 2n});
+}
+
 function drawBox(data: readonly number[], offset: number, height: number, excludeOutliers: boolean,
   paths: Path[], points: Point[], check: () => void): void {
-  const { min, q1, median, q3, max } = boxSummary(data, check);
+  const order = boxOrderStatistics(data, check);
+  const a = exactMidpoint(order.q1), b = exactMidpoint(order.q3);
   const bottom = offset - height / 2, top = offset + height / 2;
   if (!Number.isFinite(bottom) || !Number.isFinite(top) || !(bottom < offset && offset < top)) impossible();
-  let left = min, right = max;
+  let left = order.min, right = order.max;
   if (excludeOutliers) {
-    const a = exact(q1), b = exact(q3);
     const reach = mul(sub(b, a), {n: 3n, d: 2n});
     const lower = sub(a, reach), upper = add(b, reach);
     const lo = rounded(lower), hi = rounded(upper);
@@ -137,6 +143,7 @@ function drawBox(data: readonly number[], offset: number, height: number, exclud
       }
     }
   }
+  const q1 = rounded(a), median = rounded(exactMidpoint(order.median)), q3 = rounded(b);
   const vertical = (x: number) => path(false, point(x, bottom), point(x, top));
   const cap = (x: number) => {
     const low = offset - height / 10, high = offset + height / 10;
@@ -150,7 +157,7 @@ function drawBox(data: readonly number[], offset: number, height: number, exclud
 }
 
 /** Pure world-space geometry. Histograms emit only nonempty bars (with density
- * per unit of nominal bin width); dotplots retain every observation. The box
+ * normalized to the drawn bin width); dotplots retain every observation. The box
  * defaults to 1.5 IQR fences, placing
  * whiskers at the extreme inliers and drawing outliers separately (as in the
  * Desmos calculator). `excludeOutliers: false` instead uses min/max whiskers.
@@ -200,7 +207,12 @@ export function statisticPlot(name: StatisticPlotName, data: readonly number[], 
     const {lo, hi, values} = bin, count = values.length;
     if (name === 'histogram') {
       const relative = count / data.length;
-      const y = mode === 'count' ? count : mode === 'relative' ? relative : relative / width;
+      let y = mode === 'count' ? count : relative;
+      if (mode === 'density') {
+        const drawnWidth = hi - lo;
+        if (!Number.isFinite(drawnWidth) || drawnWidth <= 0) impossible();
+        y /= drawnWidth;
+      }
       if (!Number.isFinite(y) || y <= 0) impossible();
       paths.push(path(true, point(lo, 0), point(hi, 0), point(hi, y), point(lo, y)));
     } else {

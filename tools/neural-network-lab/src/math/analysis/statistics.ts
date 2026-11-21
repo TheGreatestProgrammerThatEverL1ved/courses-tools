@@ -202,32 +202,34 @@ function quantile(data: readonly number[], p: number): number {
   return interpolate(data[i], data[Math.min(i + 1, data.length - 1)], rank - (floor << shift), shift);
 }
 
-function medianOfRange(values: readonly number[], start: number, end: number): number {
+type MedianPair = readonly [number, number];
+
+function medianPair(values: readonly number[], start: number, end: number): MedianPair {
   const left = start + Math.floor((end - start - 1) / 2);
-  return (end - start) % 2 ? values[left] : interpolate(values[left], values[left + 1], 1n, 1n);
+  return [values[left], values[left + ((end - start) % 2 ? 0 : 1)]];
 }
 
-function mooreMcCabe(values: readonly number[], quartile: number): number {
+function mooreMcCabe(values: readonly number[], quartile: number): MedianPair {
   const middle = Math.floor(values.length / 2);
   switch (quartile) {
-    case 0: return values[0];
-    case 1: return middle ? medianOfRange(values, 0, middle) : values[0];
-    case 2: return medianOfRange(values, 0, values.length);
-    case 3: return middle ? medianOfRange(values, values.length - middle, values.length) : values[0];
-    default: return values[values.length - 1];
+    case 0: return [values[0], values[0]];
+    case 1: return medianPair(values, 0, middle || 1);
+    case 2: return medianPair(values, 0, values.length);
+    case 3: return medianPair(values, values.length - (middle || 1), values.length);
+    default: return [values[values.length - 1], values[values.length - 1]];
   }
 }
 
 /** Desmos Data Visualizations (help article 360022405991) specifies
- * Moore–McCabe for boxplots: omit the
- * middle observation from both halves for odd n. A singleton collapses to one
- * line. This is distinct from the E0 catalog's `stats([1,2,3,4,5])` summary. */
-export function boxSummary(data: readonly number[], check: Check = noop): Statistics {
+ * Moore–McCabe for boxplots: omit the middle observation from both halves
+ * for odd n. Return the two exact operands of each midpoint so downstream
+ * fence classification need not use rounded quartiles. */
+export function boxOrderStatistics(data: readonly number[], check: Check = noop) {
   check();
   const values = sorted([...list(data, check)], lessFirst, check);
   requireSize(values.length);
   return {
-    kind: 'statistics', min: values[0], max: values[values.length - 1],
+    min: values[0], max: values[values.length - 1],
     q1: mooreMcCabe(values, 1), median: mooreMcCabe(values, 2), q3: mooreMcCabe(values, 3),
   };
 }
@@ -282,7 +284,10 @@ export function statistic(name: StatisticName, args: readonly Arg[], check: Chec
       const values = sorted([...a], lessFirst, check);
       // The graphing calculator rounds a fractional quartile index, then
       // uses the median-of-halves definition, unlike `quantile`.
-      if (name === 'quartile') return mooreMcCabe(values, Math.round(index));
+      if (name === 'quartile') {
+        const [a, b] = mooreMcCabe(values, Math.round(index));
+        return interpolate(a, b, 1n, 1n);
+      }
       if (name !== 'stats') return quantile(values, index);
       // E0's mandatory five-number fixture uses quantile at 1/4 and 3/4.
       const x = scaled(a, check), xx = moment(x, n, check);

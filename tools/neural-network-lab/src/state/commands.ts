@@ -4,6 +4,8 @@ import type {TableItem} from '../calculator/tables/model.ts';
 import {copyFeatureBinding,remapFeatureBranches} from '../math/analysis/feature-binding.ts';
 import {remapShuffleOrders} from '../math/shuffle-orders.ts';
 import type {ShuffleOrders} from '../math/shuffle-orders.ts';
+import {copyRandomSamples} from '../math/analysis/random-state.ts';
+import type {RandomSamples} from '../math/analysis/random-state.ts';
 import type { SliderBounds } from '../calculator/sliders/bounds.ts';
 import type { ParameterBounds } from '../plot/coordinates/parameter-bounds.ts';
 import { createUuid } from '../ids.ts';
@@ -54,6 +56,7 @@ export type DocumentCommand =
   | { readonly type:'set-parameter-bounds';readonly id:string;readonly bounds:ParameterBounds }
   | {readonly type:'set-point-connections';readonly id:string;readonly enabled:boolean}
   | {readonly type:'set-shuffle-orders';readonly id:string;readonly orders:ShuffleOrders}
+  | {readonly type:'set-random-samples';readonly id:string;readonly samples:RandomSamples}
   | { readonly type:'set-slider-bounds';readonly id:string;readonly bounds:SliderBounds }
   | { readonly type: 'set-slider'; readonly id: string; readonly settings: SliderSettings }
   | { readonly type: 'set-item-value'; readonly id: string; readonly value: number }
@@ -175,6 +178,19 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
       const owner=items.find(i=>i.kind==='table'&&i.columns.some(c=>c.id===command.id||c.plotId===command.id||c.cells.some(cell=>cell.id===command.id)));
       if(owner?.kind==='table')items=items.map(i=>i===owner?copyTable({...owner,shuffleOrders:[...(owner.shuffleOrders??[]).filter(entry=>entry.rowId!==command.id),{rowId:command.id,orders:command.orders}].sort((a,b)=>a.rowId.localeCompare(b.rowId))}):i);
       else patchMath(command.id,{shuffleOrders:command.orders});break;
+    }
+    case 'set-random-samples': {
+      const key=Object.getOwnPropertyDescriptor(command,'id'),data=Object.getOwnPropertyDescriptor(command,'samples');
+      if(!key||!('value' in key)||typeof key.value!=='string'||!key.value||!data||!('value' in data))throw Error('Некоректна команда збереження випадкової вибірки.');
+      const id=key.value;
+      const samples=copyRandomSamples(data.value);
+      const owner=items.find(i=>i.kind==='table'&&i.columns.some(c=>c.id===id||c.plotId===id||c.cells.some(cell=>cell.id===id)));
+      if(owner?.kind==='table'){
+        const manifest=(owner.randomSamples??[]).filter(entry=>entry.rowId!==id);
+        if(samples.length)manifest.push({rowId:id,samples});
+        items=items.map(i=>i===owner?copyTable({...owner,randomSamples:manifest}):i);
+      }else patchMath(id,{randomSamples:samples});
+      break;
     }
     case 'set-slider-bounds':patchMath(command.id,{sliderBounds:command.bounds,slider:undefined});break;
     case 'set-slider':patchMath(command.id,{slider:command.settings,sliderBounds:undefined});break;

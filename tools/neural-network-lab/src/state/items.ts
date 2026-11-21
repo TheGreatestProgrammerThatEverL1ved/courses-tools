@@ -6,6 +6,8 @@ import {copyFeatureBinding,featureSource} from '../math/analysis/feature-binding
 import type {FeatureBinding} from '../math/analysis/feature-binding.ts';
 import {copyShuffleOrders,shuffleOrdersLength} from '../math/shuffle-orders.ts';
 import type {ShuffleOrders} from '../math/shuffle-orders.ts';
+import {copyRandomSamples,randomSamplesLength} from '../math/analysis/random-state.ts';
+import type {RandomSamples} from '../math/analysis/random-state.ts';
 import { copySliderBounds, sliderBoundsLength, copyResolvedSliderBounds } from '../calculator/sliders/bounds.ts';
 import type { SliderBounds, ResolvedSliderBounds } from '../calculator/sliders/bounds.ts';
 import { copyParameterBounds } from '../plot/coordinates/parameter-bounds.ts';
@@ -37,6 +39,7 @@ export interface MathItem extends ItemBase {
   readonly slider?: SliderSettings;
   readonly sliderBounds?: SliderBounds;
   readonly shuffleOrders?:ShuffleOrders;
+  readonly randomSamples?:RandomSamples;
   readonly connectPoints?:true;
 }
 export interface FolderItem extends ItemBase { readonly kind: 'folder'; readonly text: string; readonly collapsed: boolean }
@@ -61,7 +64,10 @@ export function copyItems(input: readonly CalculatorItem[]): readonly Calculator
   if(ownedItems.has(input))return input;
   if(!Array.isArray(input))throw Error('Потрібний список items.');
   const ids=new Set<string>();let rows=0,length=0,cells=0,columns=0;
+  const checkBudget=()=>{if(rows>DOCUMENT_LIMITS.maxRows||length>DOCUMENT_LIMITS.maxTotalSourceLength)throw Error('Перевищено чинний ліміт математичних рядків або source документа.');};
   const items=Array.from(input,raw=>{
+    const samples=raw&&Object.getOwnPropertyDescriptor(raw,'randomSamples');
+    if(samples&&!('value' in samples))throw Error('Accessor у збереженій випадковій вибірці.');
     const item={...raw};
     if(!item||typeof item.id!=='string'||!item.id.trim()||item.id.length>128||ids.has(item.id))throw Error('ID item має бути унікальним непорожнім рядком до 128 символів.');
     ids.add(item.id);if(item.parentId!==null&&typeof item.parentId!=='string')throw Error('Некоректна папка item.');
@@ -73,20 +79,21 @@ export function copyItems(input: readonly CalculatorItem[]): readonly Calculator
       const presentation=item.presentation===undefined?undefined:copyPresentationSources(item.presentation);
       const sliderBounds=item.sliderBounds?copySliderBounds(item.sliderBounds):undefined;
       const shuffleOrders=item.shuffleOrders===undefined?undefined:copyShuffleOrders(item.shuffleOrders);
-      length+=presentationSourceLength(presentation)+shuffleOrdersLength(shuffleOrders)+sliderBoundsLength(sliderBounds)+item.source.length+(item.parameterBounds?copyParameterBounds(item.parameterBounds).min.length+item.parameterBounds.max.length:0);
+      const randomSamples=samples?.value===undefined?undefined:copyRandomSamples(samples.value);
+      length+=presentationSourceLength(presentation)+shuffleOrdersLength(shuffleOrders)+randomSamplesLength(randomSamples)+sliderBoundsLength(sliderBounds)+item.source.length+(item.parameterBounds?copyParameterBounds(item.parameterBounds).min.length+item.parameterBounds.max.length:0);
+      checkBudget();
       if(item.binding&&!isNetworkBinding(item.binding))throw Error('Некоректна прив’язка мережі.');
       if(item.connectPoints!==undefined&&item.connectPoints!==true)throw Error('Некоректне з’єднання набору точок.');
       if(item.legacySyntax!==undefined&&item.legacySyntax!==true)throw Error('Некоректний синтаксичний профіль.');
       return Object.freeze({...base,...(presentation?{presentation}:{}),...(featureBinding?{featureBinding}:{}),...(item.legacySyntax?{legacySyntax:true as const}:{}),...(item.binding?{binding:copyBinding(item.binding)}:{}),kind:'math' as const,...(item.parameterBounds?{parameterBounds:copyParameterBounds(item.parameterBounds)}:{}),source:item.source,visible:item.visible,
         curveStyle:copyCurveStyle({...item.curveStyle}),pointStyle:copyPointStyle({...item.pointStyle}),
-        curveLabel:copyCurveLabel({...item.curveLabel}),pointLabel:copyPointLabel({...item.pointLabel}),...(item.slider?{slider:copySlider(item.slider)}:{}),...(sliderBounds?{sliderBounds}:{}),...(shuffleOrders?{shuffleOrders}:{}),...(item.connectPoints?{connectPoints:true as const}:{})});
+        curveLabel:copyCurveLabel({...item.curveLabel}),pointLabel:copyPointLabel({...item.pointLabel}),...(item.slider?{slider:copySlider(item.slider)}:{}),...(sliderBounds?{sliderBounds}:{}),...(shuffleOrders?{shuffleOrders}:{}),...(randomSamples?.length?{randomSamples}:{}),...(item.connectPoints?{connectPoints:true as const}:{})});
     }
-    if(item.kind==='table'){rows+=item.columns.length-1;const table=copyTable(raw);length+=tableSourceLength(table);columns+=table.columns.length;cells+=table.columns.reduce((n,c)=>n+c.cells.length,0);return table;}
+    if(item.kind==='table'){const table=copyTable(raw);rows+=table.columns.length-1;length+=tableSourceLength(table);checkBudget();columns+=table.columns.length;cells+=table.columns.reduce((n,c)=>n+c.cells.length,0);return table;}
     if((item.kind!=='folder'&&item.kind!=='note')||typeof item.text!=='string'||item.kind==='folder'&&typeof item.collapsed!=='boolean')throw Error('Некоректна папка або нотатка.');
     return Object.freeze({...base,kind:item.kind,text:item.text,...(item.kind==='folder'?{collapsed:item.collapsed}:{})}) as FolderItem | NoteItem;
   });
   if(cells>4096||columns>4096)throw Error('Перевищено бюджет комірок або стовпців документа.');
-  if(rows>DOCUMENT_LIMITS.maxRows||length>DOCUMENT_LIMITS.maxTotalSourceLength)throw Error('Перевищено чинний ліміт математичних рядків або source документа.');
   for(const table of items.filter((i):i is TableItem=>i.kind==='table'))for(const id of tableEntityIds(table).slice(1)){if(ids.has(id))throw Error('ID таблиць мають бути унікальними в документі.');ids.add(id);}
   const byId=new Map(items.map(i=>[i.id,i]));
   for(const item of items){let parent=item.parentId;const seen=new Set([item.id]);while(parent!==null){

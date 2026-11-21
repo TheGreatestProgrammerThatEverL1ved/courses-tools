@@ -13,9 +13,9 @@ import { bindingExists, bindingSource, isNetworkBinding } from '../network/bindi
 import { parameters } from '../network/model.ts';
 import { copyWork, copySelection } from './work.ts';
 import type { WorkMetadata } from './work.ts';
-import { assertPortableData, exact, FILE_FORMAT, SCHEMA_VERSION, MATH_SEMANTICS_VERSION, CAPABILITIES, FILE_LIMITS } from './schema.ts';
+import { assertPortableData, exact, FILE_FORMAT, SCHEMA_VERSION, MATH_SEMANTICS_VERSION, CAPABILITIES, FILE_LIMITS, STATISTICS_CAPABILITY, RANDOM_SAMPLES_CAPABILITY } from './schema.ts';
 import type { PortableWork } from './schema.ts';
-import {p5Capabilities,requiresExtendedMath} from './math-capability.ts';
+import {mathCapabilities,requiresExtendedMath} from './math-capability.ts';
 
 /** Structural validation deliberately does not require source to parse: invalid
  * mathematical drafts are data and receive isolated runtime diagnostics later. */
@@ -37,8 +37,9 @@ export function validateStructure(input:unknown):PortableWork {
  for(const entity of d.entities)exact(entity,['id','kind','label','value','visible']);
  for(const item of d.items){
   if(!item||typeof item!=='object')throw Error('Некоректний item.');
+  if((item.kind==='math'||item.kind==='table')&&Object.hasOwn(item,'randomSamples'))need(RANDOM_SAMPLES_CAPABILITY);
   if(item.kind==='math'){
-   exact(item,['id','kind','parentId','source','visible','curveStyle','pointStyle','curveLabel','pointLabel'],['binding','slider','legacySyntax','parameterBounds','sliderBounds','shuffleOrders','connectPoints','featureBinding','presentation']);if(item.featureBinding!==undefined){if(!isFeatureBinding(item.featureBinding)||item.source!==featureSource(item.featureBinding))throw Error('Некоректне джерело live feature.');need('plot.live-features.v1');if((item.featureBinding as {secondInterval?:unknown}).secondInterval)need('plot.paired-features.v1');if((item.featureBinding as {spatial?:unknown}).spatial)need('plot.implicit-features.v1');if((item.featureBinding as {branches?:unknown}).branches)need('plot.family-features.v1');if((item.featureBinding as {sources:readonly string[]}).sources.some(id=>(d.items as Record<string,unknown>[]).some(source=>source.id===id&&source.binding!==undefined)))need('plot.network-features.v1');if((item.featureBinding as {parameter?:unknown}).parameter)need('plot.parameter-features.v1');}if(item.parameterBounds!==undefined){exact(item.parameterBounds,['min','max']);need('plot.parameter-bounds.v1');}if(item.legacySyntax!==undefined){if(item.legacySyntax!==true)throw Error('Невідомий синтаксичний профіль.');need('calculator.extended-real.v1');}
+   exact(item,['id','kind','parentId','source','visible','curveStyle','pointStyle','curveLabel','pointLabel'],['binding','slider','legacySyntax','parameterBounds','sliderBounds','shuffleOrders','randomSamples','connectPoints','featureBinding','presentation']);if(item.featureBinding!==undefined){if(!isFeatureBinding(item.featureBinding)||item.source!==featureSource(item.featureBinding))throw Error('Некоректне джерело live feature.');need('plot.live-features.v1');if((item.featureBinding as {secondInterval?:unknown}).secondInterval)need('plot.paired-features.v1');if((item.featureBinding as {spatial?:unknown}).spatial)need('plot.implicit-features.v1');if((item.featureBinding as {branches?:unknown}).branches)need('plot.family-features.v1');if((item.featureBinding as {sources:readonly string[]}).sources.some(id=>(d.items as Record<string,unknown>[]).some(source=>source.id===id&&source.binding!==undefined)))need('plot.network-features.v1');if((item.featureBinding as {parameter?:unknown}).parameter)need('plot.parameter-features.v1');}if(item.parameterBounds!==undefined){exact(item.parameterBounds,['min','max']);need('plot.parameter-bounds.v1');}if(item.legacySyntax!==undefined){if(item.legacySyntax!==true)throw Error('Невідомий синтаксичний профіль.');need('calculator.extended-real.v1');}
    if((input.requiredCapabilities as string[]).includes('calculator.extended-real.v1')&&item.legacySyntax!==true)need('calculator.values.v1');
    if((input.requiredCapabilities as string[]).includes('calculator.extended-real.v1')&&item.legacySyntax!==true&&[item.source,(item.parameterBounds as {min:string;max:string}|undefined)?.min,(item.parameterBounds as {min:string;max:string}|undefined)?.max,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.min,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.max,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.step].some(s=>typeof s==='string'&&hasGeneratorSource(s)))need('calculator.generators.v1');
    if(item.legacySyntax!==true&&[item.source,(item.parameterBounds as {min:string;max:string}|undefined)?.min,(item.parameterBounds as {min:string;max:string}|undefined)?.max,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.min,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.max,(item.sliderBounds as {min:string;max:string;step:string}|undefined)?.step].some(s=>typeof s==='string'&&hasColorSource(s)))need('calculator.colors.v1');
@@ -63,13 +64,17 @@ export function validateStructure(input:unknown):PortableWork {
   for(const layer of d.network.layers){exact(layer,['id','activation','neurons']);if(!Array.isArray(layer.neurons))throw Error('Потрібні нейрони.');for(const n of layer.neurons){exact(n,['id','bias','weights']);parameter(n.bias);if(!Array.isArray(n.weights))throw Error('Потрібні ваги.');n.weights.forEach(w=>parameter(w,true));}}
  }
   const document=copyDocument(d as unknown as LabDocument);
-  const p5=p5Capabilities(document);
+  const math=mathCapabilities(document);
   const declared=input.requiredCapabilities as string[];
   // A missing profile marker would select legacy syntax on open. A mode-only
   // file with no mathematical items has no authored source to downgrade.
-  if(requiresExtendedMath(document)&&(p5.analysis||p5.complex||declared.includes('calculator.analysis.v1')||declared.includes('calculator.complex.v1')))need('calculator.extended-real.v1');
-  if(p5.analysis)need('calculator.analysis.v1');
-  if(p5.complex)need('calculator.complex.v1');
+  // Unmarked bare statistics can coincide byte-for-byte with a P5 product
+  // (mean(2)). Do not guess the author's intent and weaken marker validation.
+  if(math.statistics||declared.includes(STATISTICS_CAPABILITY)||declared.includes(RANDOM_SAMPLES_CAPABILITY)
+    ||requiresExtendedMath(document)&&(math.analysis||math.complex||declared.includes('calculator.analysis.v1')||declared.includes('calculator.complex.v1')))need('calculator.extended-real.v1');
+  if(math.analysis)need('calculator.analysis.v1');
+  if(math.complex)need('calculator.complex.v1');
+  if(math.statistics)need(STATISTICS_CAPABILITY);
  exact(input.workspace,['columns','networkRatio']);copyWorkspaceLayout(input.workspace as unknown as WorkspaceLayout);
  exact(input.selection,['selectedEntityId','selectedItemId','selectedNetworkId','numericDraft']);
  if(input.selection.numericDraft!==null)exact(input.selection.numericDraft,['entityId','text']);

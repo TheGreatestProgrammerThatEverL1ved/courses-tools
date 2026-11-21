@@ -5,7 +5,7 @@ import {copyTable} from '../calculator/tables/model.ts';
 import {calculatorRows} from '../calculator/tables/projection.ts';
 import {hasGeneratorSource} from '../calculator/syntax/generator-keyword.ts';
 import { mathCapabilities, preservePreStatistics, requiresExtendedMath } from './math-capability.ts';
-import { copyAssets } from '../resources/store.ts';
+import { assertPlacedPixelBudget,copyAssets } from '../resources/store.ts';
 import { bindingExists } from '../network/bindings.ts';
 import { copyDocument } from '../state/document.ts';
 import type { LabDocument } from '../state/document.ts';
@@ -14,7 +14,7 @@ import { copySelection, copyWork } from './work.ts';
 import { decodeResource, toBase64 } from '../resources/bytes.ts';
 import type { ImageDecoder } from '../resources/bytes.ts';
 import { createSnapshotEvaluator } from '../workers/evaluate.ts';
-import { FILE_FORMAT, SCHEMA_VERSION, MATH_SEMANTICS_VERSION, STATISTICS_MATH_VERSION, CAPABILITIES as ALL_CAPABILITIES, FILE_LIMITS, STATISTICS_CAPABILITY, RANDOM_SAMPLES_CAPABILITY } from './schema.ts';
+import { FILE_FORMAT, SCHEMA_VERSION, MATH_SEMANTICS_VERSION, STATISTICS_MATH_VERSION, CAPABILITIES as ALL_CAPABILITIES, FILE_LIMITS, STATISTICS_CAPABILITY, RANDOM_SAMPLES_CAPABILITY, IMAGE_CAPABILITY, RASTER_CAPABILITY, INTERACTION_CAPABILITY } from './schema.ts';
 import type { PortableWork, PreparedWork, ResourceRecord } from './schema.ts';
 import { validateStructure } from './validate.ts';
 import { migrateReleased } from './migrate.ts';
@@ -34,14 +34,18 @@ export function portableState(work:PreparedWork,resources:readonly ResourceRecor
    randomSamples:copyTable(item).randomSamples?.map(({rowId,samples})=>({rowId,samples:portableSamples(samples)}))??[]};
   return item;
  });
- const document={entities:d.entities,items,viewport:d.viewport,initialization:d.initialization,...(d.network?{network:d.network}:{}),...(d.complexMode?{complexMode:d.complexMode}:{})};
+  const document={entities:d.entities,items,viewport:d.viewport,initialization:d.initialization,...(d.network?{network:d.network}:{}),...(d.complexMode?{complexMode:d.complexMode}:{}),
+   ...(d.images?.length?{images:d.images}:{}),...(d.interaction?{interaction:d.interaction}:{})};
  const math=mathCapabilities(d),CAPABILITIES=ALL_CAPABILITIES.filter(c=>(c!=='calculator.analysis.v1'||math.analysis)&&(c!=='calculator.complex.v1'||math.complex)
    &&(c!==STATISTICS_CAPABILITY||math.statistics||math.preStatistics)&&(c!==RANDOM_SAMPLES_CAPABILITY||math.randomSamples));
  const sources=(check:(s:string)=>boolean)=>d.items.some(i=>i.kind==='table'
   ?i.columns.some(c=>[c.formula,...c.cells.map(cell=>cell.source),...Object.values(c.presentation??{})].some(s=>s&&check(s)))
   :i.kind==='math'&&[...(!i.legacySyntax?[i.source,i.parameterBounds?.min,i.parameterBounds?.max,i.sliderBounds?.min,i.sliderBounds?.max,i.sliderBounds?.step]:[]),...Object.values(i.presentation??{})].some(s=>s&&check(s)));
  const requiredCapabilities=CAPABILITIES.filter(c=>{
-  switch(c){
+   switch(c){
+    case IMAGE_CAPABILITY:return !!d.images?.length;
+    case RASTER_CAPABILITY:return resources.some(asset=>asset.mediaType!=='image/png');
+    case INTERACTION_CAPABILITY:return !!d.interaction;
    case 'plot.paired-features.v1':return d.items.some(i=>i.kind==='math'&&i.featureBinding?.secondInterval);
    case 'plot.implicit-features.v1':return d.items.some(i=>i.kind==='math'&&i.featureBinding?.spatial);
    case 'plot.family-features.v1':return d.items.some(i=>i.kind==='math'&&i.featureBinding?.branches);
@@ -70,6 +74,7 @@ const check=(cancelled:()=>boolean)=>{if(cancelled())throw new DOMException('О�
 export async function preparePortable(input:unknown,cancelled:()=>boolean=()=>false,decode?:ImageDecoder):Promise<PreparedWork>{
  check(cancelled);const data=validateStructure(migrateReleased(input)),resources=[];
  for(const asset of data.resources){resources.push(await decodeResource(asset,cancelled,decode));check(cancelled);}
+ assertPlacedPixelBudget(data.document.images,resources);
  const oldSyntax=!data.requiredCapabilities.includes('calculator.extended-real.v1');
   const items=oldSyntax?data.document.items.map(i=>i.kind==='math'?{...i,legacySyntax:true as const}:i):data.document.items;
   const document=copyDocument({...data.document,items:data.mathSemanticsVersion===MATH_SEMANTICS_VERSION?preservePreStatistics(items):items}),selection=copySelection(document,data.selection),workspace=copyWorkspaceLayout(data.workspace),work=copyWork(data.metadata);
@@ -87,11 +92,12 @@ export async function readPortable(file:Blob,cancelled:()=>boolean=()=>false,dec
  return preparePortable(input,cancelled,decode);
 }
 export async function exportPortable(work:PreparedWork,cancelled:()=>boolean=()=>false,decode?:ImageDecoder):Promise<Blob>{
- check(cancelled);const resources:ResourceRecord[]=[];
+ check(cancelled);const resources:ResourceRecord[]=[],verified:PreparedWork['resources'][number][]=[];
  for(const asset of copyAssets(work.resources)){const bytes=new Uint8Array(await asset.blob.arrayBuffer());check(cancelled);
   const record:ResourceRecord={id:asset.id,mediaType:asset.mediaType,byteLength:asset.byteLength,sha256:asset.sha256,encoding:'base64',data:toBase64(bytes)};
-  await decodeResource(record,cancelled,decode);resources.push(record);
+   verified.push(await decodeResource(record,cancelled,decode));resources.push(record);
  }
+ assertPlacedPixelBudget(work.document.images,verified);
  const data=portableState(work,resources);validateStructure(data);check(cancelled);
  const file=new Blob([JSON.stringify(data)],{type:'application/json'});if(file.size>FILE_LIMITS.maxFileBytes)throw Error('Експорт перевищує ліміт 32 MiB.');return file;
 }

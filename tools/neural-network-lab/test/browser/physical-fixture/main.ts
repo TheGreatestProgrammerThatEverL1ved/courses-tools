@@ -115,7 +115,10 @@ button('start').onclick = async () => {
   if (window.__plot.store.getSnapshot().history.transactionActive) { status('Спершу завершіть поточний жест.'); return; }
   const durationMs = Number(field('duration').value);
   if (!recordingPolicy.durationsMs.includes(durationMs)) return;
-  if (!window.__plot.store.getSnapshot().document.items.some(i=>i.kind==='math'&&(i.binding||i.source.trim()))&&!window.__plot.store.getSnapshot().document.network) preset('point');
+  if (!window.__plot.store.getSnapshot().document.items.some(i=>i.kind==='math'&&(i.binding||i.source.trim()))&&!window.__plot.store.getSnapshot().document.network) {
+    if(c2){status('Спершу відкрийте переданий з іншого комп’ютера файл C2.');return;}
+    preset('point');
+  }
   preparing = true; syncButtons();
   status('Готуємо графік до запису…');
   (document.getElementById('preparation') as HTMLDetailsElement).open = false;
@@ -233,6 +236,22 @@ window.__plot.store.subscribe(syncButtons);
 window.addEventListener('pagehide', () => detach?.(), { once: true });
 syncButtons();
 
+// On the second computer the reviewer imports the file they transported,
+// explicitly, through the same UI. Do not silently seed this origin's store.
+const c2=document.querySelector('meta[name="physical-c2"]')?.getAttribute('content');
+if(c2){
+ field('scenario').value='C2 — інтерактивна демонстрація';
+ for(const id of ['point','curve'])button(id).hidden=true;
+ const guide=document.getElementById('scenario-guidance')!;
+ guide.textContent='Орієнтири C2: імпорт файла з іншого комп’ютера, анімація/дії/ticker і пауза, тон і вимкнення, залежна крива й збережена вибірка, локальні ревізії та PNG/SVG у двох темах. Порядок довільний. ';
+ const fixture=document.createElement('a');fixture.href=c2;fixture.textContent='Завантажити початковий файл C2 (для першого комп’ютера)';
+ guide.append(fixture);
+ const subjects:Record<string,string>={'c2-portability':'Другий ПК: файл, зображення, paused playback і вибірка','c2-playback':'Анімація, дії, ticker і спільна пауза','c2-audio':'Фізичне слухання й вимкнення тону','c2-analysis':'Графіки, статистика та залежна геометрія','c2-library':'Бібліотека, копія, ревізії й скасування','c2-export':'Обидві теми та відкриття PNG/SVG'};
+ document.getElementById('coverage')!.replaceChildren(...Object.entries(subjects).map(([value,text])=>{
+  const label=document.createElement('label'),input=document.createElement('input');
+  input.type='checkbox';input.name='coverage';input.value=value;label.append(input,` ${text}`);return label;
+ }));
+}
 
 // Optional C1 preparation uses the same file input/Worker/atomic import as users.
 const scene=document.querySelector('meta[name="physical-scene"]')?.getAttribute('content');
@@ -246,7 +265,7 @@ if(scene){
    const timer=window.setTimeout(()=>{observer?.disconnect();off();reject(Error('Не вдалося підготувати C1; перегляньте повідомлення імпорту.'));},10000);
    const finish=()=>{clearTimeout(timer);observer?.disconnect();off();resolve();};
    const off=window.__plot.store.subscribe(()=>{if(window.__plot.store.getSnapshot().work.documentId==='c1-calculator-network-v1')finish();});
-   const open=()=>{const input=document.querySelector<HTMLInputElement>('input[type="file"]');if(!input)return;observer?.disconnect();const transfer=new DataTransfer();transfer.items.add(file);input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));};
+    const open=()=>{const input=document.querySelector<HTMLInputElement>('input[aria-label="Файл .nnlab.json"]');if(!input)return;observer?.disconnect();const transfer=new DataTransfer();transfer.items.add(file);input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));};
    observer=new MutationObserver(open);observer.observe(document.getElementById('root')!,{subtree:true,childList:true});open();
   });
   status('Демонстрацію C1 підготовлено. Вкажіть пристрій і почніть один запис.');

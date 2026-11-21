@@ -1,0 +1,26 @@
+.header-menu-content.local-library-panel {
+  width: min(26rem, calc(100vw - 1.5rem));
+  max-height: min(70vh, 42rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+.app-header:has(.local-library) { position: relative; }
+.app-header .header-menu.local-library { position: static; }
+.app-header .local-library-panel { inset-inline-end: .75rem; }
+.local-library-panel h2, .local-library-panel h3, .local-library-panel p { margin: 0; }
+.local-library-panel h2 { font-size: 1rem; }
+.local-library-panel h3 { font-size: .875rem; }
+.local-library-panel :is(ul, ol) { padding-inline-start: 1.25rem; margin-block: .25rem; }
+.local-library-panel li + li { margin-top: .375rem; }
+.local-library-buttons { display: flex; flex-wrap: wrap; gap: .375rem; }
+.local-library-work { text-align: start; max-width: 100%; }
+.local-library-work-controls, .local-library-work-controls form, .local-library-confirm {
+  display: grid;
+  gap: .5rem;
+  padding-block: .375rem;
+}
+.local-library-work-controls ol button { margin-inline-start: .375rem; }
+.local-library-confirm { border-inline-start: 2px solid var(--color-border); padding-inline-start: .5rem; }
+.local-library-panel [role="status"]:empty, .local-library-buttons:empty { display: none; }

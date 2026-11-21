@@ -1,0 +1,180 @@
+import type { PlotDisplay } from '../plot/session.ts';
+import type { DocumentStore } from '../state/store.ts';
+import { dependencyClosure, planAction, writableSlider } from './actions.ts';
+import type { CurrentRows, ValueCommand } from './actions.ts';
+import { createTonePlayer } from './audio.ts';
+import { onPauseWorkPlayback, workPlaybackHeld } from './boundary.ts';
+import { emptyInteraction } from './model.ts';
+import type { SliderAnimation, TickerSettings } from './model.ts';
+import { animationStep } from './slider-animation.ts';
+
+type Clock={now():number;set(callback:()=>void,delay:number):number;clear(id:number):void};
+const browserClock:Clock={now:()=>performance.now(),set:(callback,delay)=>window.setTimeout(callback,delay),clear:id=>window.clearTimeout(id)};
+type Player=Pick<ReturnType<typeof createTonePlayer>,'play'|'stop'|'dispose'>;
+export type PlaybackView=Readonly<{animations:readonly string[];ticker:boolean;tone:boolean;errors:Readonly<Record<string,string>>}>;
+export const stoppedPlayback:PlaybackView=Object.freeze({animations:Object.freeze([]),ticker:false,tone:false,errors:Object.freeze({})});
+
+export function createPlayback(store:DocumentStore,readDisplay:()=>PlotDisplay|undefined,clock=browserClock,audio:Player=createTonePlayer()){
+  type Lane={due:number;serviced:number};
+  type Animated=Lane&{settings:SliderAnimation;direction:1|-1};
+  type Tick=Lane&{settings:TickerSettings;actionKey:string};
+  const animations=new Map<string,Animated>();
+  let ticker:Tick|undefined;
+  let voice:{key:string}|undefined;
+  let view=stoppedPlayback,errors:Record<string,string>=Object.create(null);
+  const listeners=new Set<()=>void>();
+  let generation=0,handle:number|undefined,disposed=false,group:object={},lastService=0;
+  let epoch=store.getSnapshot().versions.documentEpoch;
+  const settings=()=>store.getSnapshot().document.interaction??emptyInteraction;
+  const actionKey=(id:string|null)=>JSON.stringify(settings().actions.find(a=>a.id===id))??'';
+  const message=(key:string,error:unknown)=>{errors[key]=error instanceof Error?error.message:String(error);};
+  function publish(){
+    if(disposed)return;
+    view=Object.freeze({animations:Object.freeze([...animations.keys()]),ticker:!!ticker,tone:!!voice,errors:Object.freeze({...errors})});
+    for(const listener of listeners)listener();
+  }
+  function readRows():CurrentRows|undefined{
+    const state=readDisplay();
+    const snapshot=store.getSnapshot();
+    if(!state||state.phase==='waiting'||state.analysisPhase==='waiting'||!state.calculation?.ok||
+      state.calculationVersions!==snapshot.versions||snapshot.history.transactionActive||workPlaybackHeld(store))return;
+    return new Map(state.calculation.value.rows.map(row=>[row.id,row]));
+  }
+  function unschedule(){
+    ++generation;
+    if(handle!==undefined){clock.clear(handle);handle=undefined;}
+  }
+  function schedule(){
+    unschedule();
+    if(disposed||(!animations.size&&!ticker))return;
+    const next=Math.min(ticker?.due??Infinity,...[...animations.values()].map(animation=>animation.due));
+    const ticket=generation;
+    handle=clock.set(()=>{
+      // An already-delivered callback from a previous pause/restart cannot
+      // clear the new handle, change state or start a second scheduler.
+      if(disposed||ticket!==generation)return;
+      handle=undefined;advance();
+    },Math.max(0,next-clock.now()));
+  }
+  function pauseAll(){
+    const changed=animations.size>0||!!ticker||!!voice;
+    unschedule();animations.clear();ticker=undefined;voice=undefined;group={};
+    audio.stop();if(changed)publish();
+  }
+  function advance(){
+    const now=clock.now(),rows=readRows(),snapshot=store.getSnapshot();
+    const lanes:({type:'ticker';lane:Tick}|{type:'animation';lane:Animated;id:string})[]=[];
+    if(ticker&&ticker.due<=now)lanes.push({type:'ticker',lane:ticker});
+    for(const [id,lane] of animations)if(lane.due<=now)lanes.push({type:'animation',lane,id});
+    if(!rows){
+      // Backpressure: wait for the current publication, not a growing queue
+      // of timer jobs. Missed deadlines never replay after a slow frame.
+      for(const {lane} of lanes)lane.due=now+50;
+      schedule();return;
+    }
+    const commands:ValueCommand[]=[];
+    const written=new Set<string>(),protectedBounds=new Set<string>();
+    let newStatus=false;
+    const conflicts=(id:string,bounds:Set<string>)=>written.has(id)||protectedBounds.has(id)||[...bounds].some(dependency=>written.has(dependency));
+    function add(command:ValueCommand,bounds:Set<string>){
+      commands.push(command);written.add(command.id);for(const dependency of bounds)protectedBounds.add(dependency);
+    }
+    // Service the least recently served due lane first, including ticker. A
+    // dependent lane deferred twice across a slow Worker frame still gets its
+    // turn, without adding timers or evaluating on a stale publication.
+    for(const job of lanes.sort((a,b)=>a.lane.serviced-b.lane.serviced)){
+      if(job.type==='ticker'){
+        const tick=job.lane;
+        try{
+          const action=settings().actions.find(a=>a.id===tick.settings.actionId);
+          if(!action)throw Error('Дія ticker відсутня.');
+          const writes=planAction(action,snapshot.document,rows).map(command=>({command,
+            bounds:dependencyClosure(rows,writableSlider(snapshot.document,rows,command.id).boundDependencies)}));
+          if(writes.some(({command,bounds})=>conflicts(command.id,bounds))){tick.due=now+50;continue;}
+          for(const {command,bounds} of writes)add(command,bounds);
+          tick.due=now+tick.settings.intervalMs;tick.serviced=++lastService;
+        }catch(error){message('ticker',error);ticker=undefined;newStatus=true;}
+      }else{
+        const {id,lane}=job;
+        try{
+          const target=writableSlider(snapshot.document,rows,id),bounds=dependencyClosure(rows,target.boundDependencies);
+          if(conflicts(id,bounds)){lane.due=now+50;continue;}
+          const next=animationStep(target.value,target.settings,lane.settings.mode,lane.direction);
+          if(next.value!==target.value)add({type:'set-item-value',id,value:next.value},bounds);
+          lane.direction=next.direction;lane.due=now+1000/lane.settings.stepsPerSecond;lane.serviced=++lastService;
+          if(next.finished){animations.delete(id);newStatus=true;}
+        }catch(error){message(`slider:${id}`,error);animations.delete(id);newStatus=true;}
+        }
+    }
+    if(commands.length)try{store.dispatchPlayback(commands,group);}
+    catch(error){message('playback',error);pauseAll();return;}
+    if(!animations.size&&!ticker)group={};
+    if(newStatus)publish();
+    schedule();
+  }
+  const offPause=onPauseWorkPlayback(store,pauseAll);
+  const offStore=store.subscribe(snapshot=>{
+    if(snapshot.versions.documentEpoch!==epoch){
+      epoch=snapshot.versions.documentEpoch;errors=Object.create(null);pauseAll();publish();return;
+    }
+    let changed=false;
+    for(const [id,animation] of animations){
+      if(!snapshot.document.items.some(item=>item.kind==='math'&&item.id===id)||
+        JSON.stringify(settings().animations.find(a=>a.itemId===id))!==JSON.stringify(animation.settings)){
+        animations.delete(id);changed=true;
+      }
+    }
+    if(ticker&&(JSON.stringify(ticker.settings)!==JSON.stringify(settings().ticker)||ticker.actionKey!==actionKey(ticker.settings.actionId))){
+      ticker=undefined;changed=true;
+    }
+    if(voice&&voice.key!==JSON.stringify(settings().tone)){voice=undefined;audio.stop();changed=true;}
+    if(changed){if(!animations.size&&!ticker)group={};schedule();publish();}
+  });
+  function perform(key:string,action:()=>void){
+    if(disposed)return;
+    delete errors[key];
+    try{action();}catch(error){message(key,error);}
+    publish();
+  }
+  const requireRows=()=>{const rows=readRows();if(!rows)throw Error('Дочекайтеся актуального обчислення.');return rows;};
+  return {
+    getSnapshot:()=>view,
+    subscribe(listener:()=>void){listeners.add(listener);return ()=>listeners.delete(listener);},
+    pauseAll,
+    run(id:string){perform(`action:${id}`,()=>{
+      const action=settings().actions.find(a=>a.id===id);if(!action)throw Error('Дія відсутня.');
+      const commands=planAction(action,store.getSnapshot().document,requireRows());
+      store.dispatch({type:'set-item-values',updates:commands});
+    });},
+    toggleSlider(id:string){perform(`slider:${id}`,()=>{
+      if(animations.delete(id)){if(!animations.size&&!ticker)group={};schedule();return;}
+      const config=settings().animations.find(a=>a.itemId===id);
+      if(!config)throw Error('Спочатку збережіть параметри анімації.');
+      const slider=writableSlider(store.getSnapshot().document,requireRows(),id);
+      if(config.mode==='once'&&slider.value===slider.settings.max)throw Error('Для повторного проходу встановіть значення нижче максимуму.');
+      animations.set(id,{settings:config,due:clock.now()+1000/config.stepsPerSecond,direction:1,serviced:0});schedule();
+    });},
+    toggleTicker(){perform('ticker',()=>{
+      if(ticker){ticker=undefined;if(!animations.size)group={};schedule();return;}
+      const config=settings().ticker,action=settings().actions.find(a=>a.id===config?.actionId);
+      if(!config||!action)throw Error('Оберіть збережену дію для ticker.');
+      planAction(action,store.getSnapshot().document,requireRows());
+      ticker={settings:config,actionKey:actionKey(config.actionId),due:clock.now()+config.intervalMs,serviced:0};schedule();
+    });},
+    async toggleTone(){
+      if(disposed)return;
+      delete errors.tone;
+      if(voice){voice=undefined;audio.stop();publish();return;}
+      if(workPlaybackHeld(store)){message('tone','Спочатку завершіть відкриття роботи.');publish();return;}
+      const tone=settings().tone;
+      if(!tone){message('tone','Спочатку збережіть параметри тону.');publish();return;}
+      const ticket={key:JSON.stringify(tone)};voice=ticket;publish();
+      if(disposed||voice!==ticket||workPlaybackHeld(store))return;
+      const finished=()=>{if(!disposed&&voice===ticket){voice=undefined;publish();}};
+      try{if(!await audio.play(tone,finished))finished();}
+      catch(error){if(!disposed&&voice===ticket){message('tone',error);finished();}}
+    },
+    dispose(){if(disposed)return;disposed=true;unschedule();offPause();offStore();audio.dispose();animations.clear();ticker=undefined;voice=undefined;listeners.clear();},
+  };
+}
+export type Playback=ReturnType<typeof createPlayback>;

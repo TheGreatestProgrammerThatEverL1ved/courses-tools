@@ -16,6 +16,7 @@ import { PlotPanel } from '../../plot/PlotPanel.tsx';
 import { PointStyleControls } from '../../calculator/PointStyleControls.tsx';
 import { ExpressionVisibilityControls } from '../../calculator/ExpressionVisibilityControls.tsx';
 import { CurveStyleControls } from '../../calculator/CurveStyleControls.tsx';
+import { InteractionPanel } from '../../interaction/InteractionPanel.tsx';
 
 function Panel({ id, title, children, panelRef }: {
   id: string; title: string; children: ReactNode; panelRef?: RefObject<HTMLElement | null>;
@@ -33,6 +34,9 @@ export function Workspace({ store }: { store: DocumentStore }) {
   const selectedLabel=selectedItem?.kind==='math'?(selectedItem.binding?bindingExists(snapshot.document.network,selectedItem.binding)?bindingLabel(snapshot.document.network!,selectedItem.binding):'missing-source':selectedItem.source):'';
   const { workspace: layout } = snapshot;
   const [calculation,setCalculation]=useState<PlotDisplay>();
+  const calculationRef=useRef<PlotDisplay|undefined>(undefined);
+  const readCalculation=useCallback(()=>calculationRef.current,[]);
+  const receiveCalculation=useCallback((value:PlotDisplay)=>{calculationRef.current=value;setCalculation(value);},[]);
   const shuffleContext=useRef<ReadShuffleContext|undefined>(undefined);
   const readShuffleContext=useCallback(()=>shuffleContext.current?.(),[]);
   const element = useRef<HTMLElement>(null);
@@ -65,9 +69,9 @@ export function Workspace({ store }: { store: DocumentStore }) {
       Перетягніть межу або скористайтеся стрілками. Крок 10 пікселів, із Shift — 40.
       Home та End — граничні розміри. Escape скасовує перетягування.
     </p>
-    <Panel id="functions" title="Функції"><CalculatorList key={snapshot.versions.documentEpoch} store={store} snapshot={snapshot} calculation={calculation} readShuffleContext={readShuffleContext} /><p className="selected-style-target visually-hidden">{selectedNumber?`Вигляд рядка ${selectedNumber}: ${selectedLabel||"порожній"}`:"Оберіть формулу для налаштування вигляду"}</p><ExpressionVisibilityControls store={store} snapshot={snapshot} /><CurveStyleControls store={store} snapshot={snapshot} /><PointStyleControls store={store} snapshot={snapshot} /><ActivationHelp /></Panel>
+    <Panel id="functions" title="Функції"><InteractionPanel key={`interaction-${snapshot.versions.documentEpoch}`} store={store} snapshot={snapshot} readDisplay={readCalculation} /><CalculatorList key={snapshot.versions.documentEpoch} store={store} snapshot={snapshot} calculation={calculation} readShuffleContext={readShuffleContext} /><p className="selected-style-target visually-hidden">{selectedNumber?`Вигляд рядка ${selectedNumber}: ${selectedLabel||"порожній"}`:"Оберіть формулу для налаштування вигляду"}</p><ExpressionVisibilityControls store={store} snapshot={snapshot} /><CurveStyleControls store={store} snapshot={snapshot} /><PointStyleControls store={store} snapshot={snapshot} /><ActivationHelp /></Panel>
     <Splitter {...splitter} split="functions" />
-    <Panel id="graphs" title="Графіки"><PlotPanel store={store} transactionActive={snapshot.history.transactionActive} onCalculation={setCalculation} shuffleContext={shuffleContext} /></Panel>
+    <Panel id="graphs" title="Графіки"><PlotPanel store={store} transactionActive={snapshot.history.transactionActive} onCalculation={receiveCalculation} shuffleContext={shuffleContext} /></Panel>
     <Splitter {...splitter} split="graphs" />
     <div className="right-panels">
       <Panel id="network" title="Нейромережа" panelRef={networkPanel}>

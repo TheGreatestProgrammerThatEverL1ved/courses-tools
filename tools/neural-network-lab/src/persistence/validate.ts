@@ -13,9 +13,10 @@ import { bindingExists, bindingSource, isNetworkBinding } from '../network/bindi
 import { parameters } from '../network/model.ts';
 import { copyWork, copySelection } from './work.ts';
 import type { WorkMetadata } from './work.ts';
-import { assertPortableData, exact, FILE_FORMAT, SCHEMA_VERSION, MATH_SEMANTICS_VERSION, STATISTICS_MATH_VERSION, CAPABILITIES, FILE_LIMITS, STATISTICS_CAPABILITY, RANDOM_SAMPLES_CAPABILITY } from './schema.ts';
+import { assertPortableData, exact, FILE_FORMAT, SCHEMA_VERSION, MATH_SEMANTICS_VERSION, STATISTICS_MATH_VERSION, CAPABILITIES, FILE_LIMITS, STATISTICS_CAPABILITY, RANDOM_SAMPLES_CAPABILITY, IMAGE_CAPABILITY, RASTER_CAPABILITY, INTERACTION_CAPABILITY } from './schema.ts';
 import type { PortableWork } from './schema.ts';
 import {mathCapabilities,requiresExtendedMath} from './math-capability.ts';
+import {isImageMediaType} from '../resources/images.ts';
 
 /** Structural validation deliberately does not require source to parse: invalid
  * mathematical drafts are data and receive isolated runtime diagnostics later. */
@@ -30,8 +31,10 @@ export function validateStructure(input:unknown):PortableWork {
  const need=(c:string)=>{if(!(input.requiredCapabilities as string[]).includes(c))throw Error(`Відсутня обов’язкова capability ${c}.`);};
  need('calculator.items.v1');need('initialization.v1');
  exact(input.metadata,['documentId','title']);copyWork(input.metadata as unknown as WorkMetadata);
-  exact(input.document,['entities','items','viewport','initialization'],['network','complexMode']);
- const d=input.document;
+   exact(input.document,['entities','items','viewport','initialization'],['network','complexMode','images','interaction']);
+  const d=input.document;
+  if(Object.hasOwn(d,'images')){need(IMAGE_CAPABILITY);if(!Array.isArray(d.images)||!d.images.length)throw Error('Потрібен непорожній список зображень.');}
+  if(Object.hasOwn(d,'interaction'))need(INTERACTION_CAPABILITY);
  if(!Array.isArray(d.entities)||!Array.isArray(d.items))throw Error('Потрібні entities та items.');
  exact(d.viewport,['xMin','xMax','yMin','yMax'],['coordinates']);if(d.viewport.coordinates!==undefined)need('plane.coordinates.v1');exact(d.initialization,['weights','biases']);
  for(const s of [d.initialization.weights,d.initialization.biases])exact(s,['distribution','scale','offset']);
@@ -80,7 +83,9 @@ export function validateStructure(input:unknown):PortableWork {
  copySelection(document,input.selection as unknown as EditorSession);
  const ids=new Set<string>();const unique=(id:unknown)=>{if(typeof id!=='string'||!id.trim()||id.length>128||ids.has(id))throw Error('ID мають бути непорожніми й унікальними.');ids.add(id);};
  document.entities.forEach(e=>unique(e.id));document.items.forEach(i=>{unique(i.id);if(i.kind==='table')tableEntityIds(i).slice(1).forEach(unique);});
- if(document.network){const n=document.network;unique(n.id);parameters(n).forEach(p=>unique(p.id));for(const l of n.layers){unique(l.id);l.neurons.forEach(neuron=>unique(neuron.id));}}
+  if(document.network){const n=document.network;unique(n.id);parameters(n).forEach(p=>unique(p.id));for(const l of n.layers){unique(l.id);l.neurons.forEach(neuron=>unique(neuron.id));}}
+  document.images?.forEach(image=>unique(image.id));
+  document.interaction?.actions.forEach(action=>unique(action.id));
  if(!Array.isArray(input.bindingStates))throw Error('Потрібний стан bindings.');
  const states=new Map<string,string>();for(const state of input.bindingStates){exact(state,['itemId','status']);if(typeof state.itemId!=='string'||states.has(state.itemId)||!['live','missing-source'].includes(state.status as string))throw Error('Некоректний стан binding.');states.set(state.itemId,state.status as string);}
  const linked=document.items.filter(i=>i.kind==='math'&&i.binding);
@@ -88,10 +93,12 @@ export function validateStructure(input:unknown):PortableWork {
  if(!Array.isArray(input.resourceIds)||!Array.isArray(input.resources)||input.resources.length>FILE_LIMITS.maxResources||input.resourceIds.length!==input.resources.length)throw Error('Некоректний manifest ресурсів.');
  const resourceIds=new Set<string>();let bytes=0;
  for(const asset of input.resources){exact(asset,['id','mediaType','byteLength','sha256','encoding','data']);unique(asset.id);
-  if(asset.mediaType!=='image/png'||asset.encoding!=='base64'||typeof asset.data!=='string'||!Number.isSafeInteger(asset.byteLength)||!(Number(asset.byteLength)>0&&Number(asset.byteLength)<=FILE_LIMITS.maxResourceBytes)||typeof asset.sha256!=='string'||!/^[a-f0-9]{64}$/.test(asset.sha256))throw Error('Непідтримуваний або пошкоджений PNG ресурс.');
+   if(!isImageMediaType(asset.mediaType)||asset.encoding!=='base64'||typeof asset.data!=='string'||!Number.isSafeInteger(asset.byteLength)||!(Number(asset.byteLength)>0&&Number(asset.byteLength)<=FILE_LIMITS.maxResourceBytes)||typeof asset.sha256!=='string'||!/^[a-f0-9]{64}$/.test(asset.sha256))throw Error('Непідтримуваний або пошкоджений растровий ресурс.');
+   if(asset.mediaType!=='image/png')need(RASTER_CAPABILITY);
   resourceIds.add(asset.id as string);bytes+=asset.byteLength as number;
  }
  if(bytes>FILE_LIMITS.maxTotalResourceBytes||new Set(input.resourceIds).size!==input.resourceIds.length||input.resourceIds.some(id=>typeof id!=='string'||!resourceIds.has(id)))throw Error('Відсутній ресурс або перевищено сумарний бюджет байтів.');
- if(input.resources.length)need('resources.png.v1');
+  if(input.resources.length)need('resources.png.v1');
+  if(document.images?.some(image=>!resourceIds.has(image.resourceId)))throw Error('Ресурс зображення відсутній.');
  return input as unknown as PortableWork;
 }

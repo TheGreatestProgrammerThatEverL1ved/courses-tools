@@ -15,6 +15,10 @@ import type { PointStyle } from '../plot/styles.ts';
 import type { CurveStyle } from '../plot/styles.ts';
 import { defaultPointLabel } from '../plot/point-label.ts';
 import type { PointLabel } from '../plot/point-label.ts';
+import { copyInteraction } from '../interaction/model.ts';
+import type { InteractionSettings } from '../interaction/model.ts';
+import { copyImagePlacements } from '../resources/images.ts';
+import type { ImagePlacement } from '../resources/images.ts';
 
 declare const entityIdBrand: unique symbol;
 export type EntityId = string & { readonly [entityIdBrand]: true };
@@ -37,6 +41,8 @@ export type LabDocument = Readonly<{
   items: readonly CalculatorItem[];
   viewport: Viewport;
   complexMode?: true;
+  interaction?: InteractionSettings;
+  images?: readonly ImagePlacement[];
   expressionSource: string;
   expressionVisible: boolean;
   curveStyle: CurveStyle;
@@ -45,7 +51,7 @@ export type LabDocument = Readonly<{
   curveLabel: CurveLabel;
 }>;
 
-export type LabDocumentInput = LabDocument | Omit<LabDocument,'items'> | (Pick<LabDocument,'items'|'entities'|'viewport'|'network'|'complexMode'> & Partial<Pick<LabDocument,'initialization'>>);
+export type LabDocumentInput = LabDocument | Omit<LabDocument,'items'> | (Pick<LabDocument,'items'|'entities'|'viewport'|'network'|'complexMode'|'interaction'|'images'> & Partial<Pick<LabDocument,'initialization'>>);
 
 export function createNumericEntity(
   data: Pick<NumericEntity, 'kind' | 'label' | 'value'>,
@@ -99,7 +105,9 @@ export function copyDocument(document: LabDocumentInput): LabDocument {
   }
   const mode=Object.getOwnPropertyDescriptor(document,'complexMode');
   if(mode&&(!('value'in mode)||mode.value!==true))throw Error('Некоректний комплексний режим.');
-  const result={initialization:copyRandomSettings('initialization' in document&&document.initialization?document.initialization:defaultRandomSettings),...('network' in document&&document.network?{network:copyNetwork(document.network)}:{}),entities:Object.freeze(entities),viewport:Object.freeze({xMin,xMax,yMin,yMax,...(coordinates?{coordinates}:{})}),items,...(mode?{complexMode:true as const}:{})};
+  const interaction=document.interaction===undefined?undefined:copyInteraction(document.interaction);
+  const images=document.images===undefined?undefined:copyImagePlacements(document.images);
+  const result={initialization:copyRandomSettings('initialization' in document&&document.initialization?document.initialization:defaultRandomSettings),...('network' in document&&document.network?{network:copyNetwork(document.network)}:{}),entities:Object.freeze(entities),viewport:Object.freeze({xMin,xMax,yMin,yMax,...(coordinates?{coordinates}:{})}),items,...(mode?{complexMode:true as const}:{}),...(interaction?{interaction}:{}),...(images?.length?{images}:{})};
   const first=()=>mathItems(result)[0];
   const views={expressionSource:()=>first()?.source??'',expressionVisible:()=>first()?.visible??true,
     curveStyle:()=>first()?.curveStyle??defaultCurveStyle,pointStyle:()=>first()?.pointStyle??defaultPointStyle,
@@ -131,7 +139,7 @@ export function compareDocuments(before: LabDocument, after: LabDocument) {
   const networkChanged=before.network!==after.network&&JSON.stringify(before.network)!==JSON.stringify(after.network);
   const networkMath=(n:Network|undefined)=>n?{...n,inputs:n.inputs.map(i=>({id:i.id,value:i.id===n.sweepInputId?0:i.value})),layers:n.layers.map(l=>({...l,neurons:l.neurons.map(neuron=>({...neuron,bias:{id:neuron.bias.id,value:neuron.bias.value},weights:neuron.weights.map(w=>({id:w.id,from:w.from,value:w.value}))}))}))}:null;
   const complexChanged=before.complexMode!==after.complexMode;
-  const changed = complexChanged || JSON.stringify(before.initialization)!==JSON.stringify(after.initialization) || networkChanged || viewport || JSON.stringify(before.items)!==JSON.stringify(after.items)
+  const changed = complexChanged || JSON.stringify(before.interaction)!==JSON.stringify(after.interaction)||JSON.stringify(before.images)!==JSON.stringify(after.images)||JSON.stringify(before.initialization)!==JSON.stringify(after.initialization) || networkChanged || viewport || JSON.stringify(before.items)!==JSON.stringify(after.items)
     || before.entities.length!==after.entities.length||after.entities.some((entity,index)=>{
       const old=before.entities[index];return old?.id!==entity.id||old.kind!==entity.kind||old.label!==entity.label||!Object.is(old.value,entity.value)||old.visible!==entity.visible;
     });

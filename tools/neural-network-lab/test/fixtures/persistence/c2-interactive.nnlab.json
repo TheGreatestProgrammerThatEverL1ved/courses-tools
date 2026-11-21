@@ -1,0 +1,42 @@
+{
+  "format": "courses-tools/neural-network-lab",
+  "schemaVersion": 1,
+  "mathSemanticsVersion": 2,
+  "requiredCapabilities": [
+    "calculator.items.v1", "network.feedforward.v1", "initialization.v1", "resources.png.v1",
+    "calculator.extended-real.v1", "calculator.slider-bounds.v1", "calculator.values.v1",
+    "calculator.statistics.v1", "calculator.random-samples.v1", "plot.images.v1", "calculator.interaction.v1"
+  ],
+  "metadata": {"documentId":"c2-interactive-v1","title":"C2 — рух, вибірка й тон"},
+  "document": {
+    "entities": [],
+    "items": [
+      {"id":"c2-a","kind":"math","parentId":null,"source":"a=1","visible":true,"curveStyle":{"color":"theme","width":2,"opacity":1,"line":"solid"},"pointStyle":{"color":"theme","size":4,"opacity":1,"marker":"filled"},"curveLabel":{"text":"","visible":false},"pointLabel":{"text":"","visible":false},"sliderBounds":{"min":"0","max":"m","step":"1"}},
+      {"id":"c2-b","kind":"math","parentId":null,"source":"b=0","visible":true,"curveStyle":{"color":"theme","width":2,"opacity":1,"line":"solid"},"pointStyle":{"color":"theme","size":4,"opacity":1,"marker":"filled"},"curveLabel":{"text":"","visible":false},"pointLabel":{"text":"","visible":false},"slider":{"min":-10,"max":10,"step":0.25}},
+      {"id":"c2-m","kind":"math","parentId":null,"source":"m=4","visible":true,"curveStyle":{"color":"theme","width":2,"opacity":1,"line":"solid"},"pointStyle":{"color":"theme","size":4,"opacity":1,"marker":"filled"},"curveLabel":{"text":"","visible":false},"pointLabel":{"text":"","visible":false}},
+      {"id":"c2-random","kind":"math","parentId":null,"source":"R=random(4,42)","visible":true,"curveStyle":{"color":"theme","width":2,"opacity":1,"line":"solid"},"pointStyle":{"color":"theme","size":4,"opacity":1,"marker":"filled"},"curveLabel":{"text":"","visible":false},"pointLabel":{"text":"","visible":false},"randomSamples":[{"site":"","recipe":"[\"random\",4,42]","scalar":false,"values":[0.6011037487409305,0.8524657984803172,0.17481390034103794,0.2732279943283249]}]},
+      {"id":"c2-mean","kind":"math","parentId":null,"source":"q=mean(R)","visible":true,"curveStyle":{"color":"theme","width":2,"opacity":1,"line":"solid"},"pointStyle":{"color":"theme","size":4,"opacity":1,"marker":"filled"},"curveLabel":{"text":"","visible":false},"pointLabel":{"text":"","visible":false}},
+      {"id":"c2-line","kind":"math","parentId":null,"source":"y=a*x+q+b","visible":true,"curveStyle":{"color":"#4295d9","width":3,"opacity":1,"line":"dashed"},"pointStyle":{"color":"theme","size":4,"opacity":1,"marker":"filled"},"curveLabel":{"text":"Рухома пряма","visible":true},"pointLabel":{"text":"","visible":false}},
+      {"id":"c2-point","kind":"math","parentId":null,"source":"(a,a^2)","visible":true,"curveStyle":{"color":"theme","width":2,"opacity":1,"line":"solid"},"pointStyle":{"color":"#d88334","size":6,"opacity":1,"marker":"open"},"curveLabel":{"text":"","visible":false},"pointLabel":{"text":"Точка (a,a²)","visible":true}},
+      {"id":"c2-stats","kind":"math","parentId":null,"source":"H=stats(R)","visible":true,"curveStyle":{"color":"theme","width":2,"opacity":1,"line":"solid"},"pointStyle":{"color":"theme","size":4,"opacity":1,"marker":"filled"},"curveLabel":{"text":"","visible":false},"pointLabel":{"text":"","visible":false}},
+      {"id":"c2-histogram","kind":"math","parentId":null,"source":"histogram(R,0.25,0,1)","visible":true,"curveStyle":{"color":"#45a26d","width":2,"opacity":0.7,"line":"solid"},"pointStyle":{"color":"theme","size":4,"opacity":1,"marker":"filled"},"curveLabel":{"text":"Фактична вибірка","visible":true},"pointLabel":{"text":"","visible":false}}
+    ],
+    "viewport":{"xMin":-6,"xMax":6,"yMin":-4,"yMax":9},
+    "initialization":{"weights":{"distribution":"uniform","scale":1,"offset":0},"biases":{"distribution":"uniform","scale":1,"offset":0}},
+    "images":[{"id":"c2-marker","resourceId":"c2-png","x":-3.5,"y":4.5,"width":2,"height":1.4,"rotation":25,"opacity":0.58}],
+    "interaction":{
+      "animations":[{"itemId":"c2-a","mode":"bounce","stepsPerSecond":4}],
+      "actions":[
+        {"id":"c2-increment","label":"Крок a","assignments":[{"targetId":"c2-a","operation":"add","operand":{"value":1}}]},
+        {"id":"c2-tick","label":"Крок b","assignments":[{"targetId":"c2-b","operation":"add","operand":{"value":0.25}}]}
+      ],
+      "ticker":{"actionId":"c2-tick","intervalMs":500},
+      "tone":{"waveform":"triangle","frequency":523,"volume":0.12,"duration":1.75}
+    }
+  },
+  "selection":{"selectedEntityId":null,"selectedItemId":"c2-line","selectedNetworkId":null,"numericDraft":null},
+  "workspace":{"columns":[0.35,0.4,0.25],"networkRatio":0.5},
+  "bindingStates":[],
+  "resourceIds":["c2-png"],
+  "resources":[{"id":"c2-png","mediaType":"image/png","byteLength":75,"sha256":"e6d66889131220f931fddfb05730d647a0992456c63ae0a8154b4ae32ff219ef","encoding":"base64","data":"iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC"}]
+}

@@ -30,7 +30,7 @@ import { createViewportLock } from './viewport-lock.ts';
 import { createViewportGesture } from './viewport-gesture.ts';
 import {createAnalysisScheduler} from '../workers/analysis-scheduler.ts';
 import {rowUsesAnalysis} from '../calculator/syntax/analysis-source.ts';
-import type {ComputeSnapshot} from '../workers/protocol.ts';
+import type {ComputeSnapshot,DocumentVersions} from '../workers/protocol.ts';
 import type {ShuffleContext} from '../calculator/shuffle-command.ts';
 
 export const EDITOR_CURVE_ID = 'editor-expression';
@@ -45,6 +45,7 @@ export interface PlotDisplay {
   viewport?: PlotViewport; curve?: SampledCurve; preview?: PlotPreview; point?: NumericPoint;
   plots?: readonly PlotItemDisplay[];
   calculation?: CalculatorResult<CalculatorDocument>;
+  calculationVersions?: DocumentVersions;
   plotErrors?: Readonly<Record<string,CalculatorDiagnostic>>;
   analysisPhase?: 'waiting'|'error'|'cancelled';
 }
@@ -100,7 +101,8 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     });
     const selected=plots.find(p=>p.id===current.selected?.id),view=current.selected?presentation(current.selected):defaults;
     const analysisPhase=current.analysis?.phase??(current.rows.some(rowUsesAnalysis)&&isViewport(current.viewport)?'waiting':undefined);
-    lastDisplay={...next,...view,curve:selected?.curve,point:selected?.point,preview:selected?.preview,plots,analysisPhase:analysisPhase==='current'?undefined:analysisPhase};
+    lastDisplay={...next,...view,curve:selected?.curve,point:selected?.point,preview:selected?.preview,plots,analysisPhase:analysisPhase==='current'?undefined:analysisPhase,
+      calculationVersions:next.calculation?current.versions:undefined};
     lastPresentation=presentationKey();display(lastDisplay);
   }
   function revoke(fenceAcceptance=true){if(fenceAcceptance)++acceptanceGeneration;previewBase=undefined;accepted=undefined;acceptedPresentation=undefined;}

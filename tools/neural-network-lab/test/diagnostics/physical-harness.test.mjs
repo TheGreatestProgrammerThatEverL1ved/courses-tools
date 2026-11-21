@@ -191,7 +191,11 @@ test('C1 prepared scene on real insecure LAN: recorder, canonical file/epoch/his
   await page.waitForFunction(()=>document.querySelector('[data-output-id="c1-y1"]')?.textContent==='y1 = 6');
   assert.equal(await page.locator('[data-output-id="c1-y2"]').textContent(),'y2 = 3');const geometry=await page.evaluate(()=>window.__plot.stats());assert.ok(geometry.points.some(p=>p.coordinates[0]===2&&p.coordinates[1]===4));const curve=geometry.curves.find(c=>c.itemId==='c1-curve');assert.ok(curve&&curve.x.length>1);assert.ok(curve.x.every((x,i)=>Math.abs(curve.y[i]-(2*x+1))<1e-9));
   await page.screenshot({path:'/tmp/nnlab-c1-prepared-wide.png',fullPage:false});
-  const scene=await(await fetch(origin+'/c1.nnlab.json')).json();assert.deepEqual(prepared,scene.document);
+   const scene=await(await fetch(origin+'/c1.nnlab.json')).json();
+   // The released C1 fixture predates extended-real syntax. Preserve the file
+   // and check the legacy import marker as well as the rest of the document.
+   assert.ok(!scene.requiredCapabilities.includes('calculator.extended-real.v1'));
+   assert.deepEqual(prepared,{...scene.document,items:scene.document.items.map(item=>item.kind==='math'?{...item,legacySyntax:true}:item)});
   await page.locator('#start').click();await recording(page);assert.deepEqual(await page.evaluate(()=>window.__plot.store.getSnapshot().document),prepared);
   const input=page.getByLabel('Точне значення x1',{exact:true}).first();await reveal(input);await input.fill('4');await input.press('Enter');await page.waitForFunction(()=>document.querySelector('[data-output-id="c1-y1"]')?.textContent==='y1 = 12');
   const diagram=await page.locator('.network-svg-scroll').boundingBox();await page.mouse.move(diagram.x+diagram.width/2,diagram.y+diagram.height/2);await page.mouse.wheel(0,-600);await page.waitForFunction(()=>Number(document.querySelector('.network-svg-scroll')?.getAttribute('data-network-scale'))===2);

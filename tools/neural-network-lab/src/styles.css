@@ -288,8 +288,9 @@ summary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 1
 .header-menu-content { position: absolute; right: 0; top: 100%; z-index: 10; width: min(300px, calc(100vw - 24px)); display: grid; gap: 8px; padding: 12px; border: 1px solid var(--color-control-border); border-radius: 4px; background: var(--color-surface); box-shadow: 0 4px 14px #0003; }
 .header-menu-content label { display: grid; gap: 4px; }
 .header-menu-content input { min-width: 0; width: 100%; }
-.file-controls { margin: 0; padding: 0; border: 0; display: block; }
-.file-status-row { position: absolute; top: 48px; right: 12px; z-index: 9; max-width: min(480px, calc(100vw - 24px)); display: flex; align-items: center; gap: 6px; }
+.file-controls { margin: 0; padding: 0; border: 0; display: flex; align-items: center; gap: 6px; }
+.file-status-row { position: absolute; top: calc(100% + 2px); right: 12px; z-index: 9; max-width: min(480px, calc(100vw - 24px)); display: flex; align-items: center; gap: 6px; }
+.file-status-row p { pointer-events: none; }
 .file-status-row p:empty { display: none; }
 .file-status-row p:not(:empty) { margin: 0; padding: 6px; background: var(--color-surface); border: 1px solid var(--color-border); }
 .file-dirty { font-size: 12px; }
@@ -331,6 +332,20 @@ summary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 1
 .scalar-help code { display: inline-block; margin-inline-end: .5rem; margin-block: .2rem; }
 
 .scalar-slider .slider-bound-summary { margin: 0; color: var(--color-text-muted); font-size: 12px; line-height: 1.4; }
+.interaction-panel { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin-block-end: 10px; min-width: 0; }
+.interaction-panel > details[open], .interaction-panel > [role="alert"] { flex-basis: 100%; }
+.interaction-panel summary { cursor: pointer; overflow-wrap: anywhere; }
+.interaction-panel details > section { border-block-start: 1px solid var(--color-control-border); padding-block: 6px; }
+.interaction-panel h3, .interaction-panel p { margin: 4px 0; }
+.interaction-panel fieldset, .interaction-panel form { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.interaction-panel fieldset { border: 1px solid var(--color-control-border); margin: 4px 0; }
+.interaction-panel label { display: grid; gap: 2px; max-width: 100%; min-width: 0; }
+.interaction-panel input, .interaction-panel select {
+  max-width: 100%; min-width: 0; box-sizing: border-box; color: var(--color-control-text); background: var(--color-control);
+  border: 1px solid var(--color-control-border); padding: 4px; border-radius: 3px;
+}
+.interaction-panel input[type="number"] { width: 7em; }
+.interaction-action { margin-block: 6px; }
 
 .plot-point-handles { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .plot-point-handle { position: absolute; width: 28px; height: 28px; padding: 0; transform: translate(-50%,-50%); background: transparent; border: 0; border-radius: 50%; pointer-events: auto; cursor: grab; }

@@ -26,8 +26,14 @@ import type { EntityId, LabDocument, NumericEntity, Viewport } from './document.
 import type { PointStyle } from '../plot/styles.ts';
 import type { CurveStyle } from '../plot/styles.ts';
 import type { PointLabel } from '../plot/point-label.ts';
+import type { InteractionSettings } from '../interaction/model.ts';
+import type { ImagePlacement } from '../resources/images.ts';
+import type { ResourceAsset } from '../resources/store.ts';
 
 export type DocumentCommand =
+  | { readonly type:'set-interaction'; readonly settings:InteractionSettings }
+  | { readonly type:'put-image'; readonly image:ImagePlacement; readonly asset?:ResourceAsset }
+  | { readonly type:'remove-image'; readonly id:string }
   | { readonly type:'set-complex-mode'; readonly enabled:boolean }
   | { readonly type: 'network-initialization'; readonly settings:RandomSettings }
   | { readonly type: 'set-network'; readonly network?: Network }
@@ -60,6 +66,7 @@ export type DocumentCommand =
   | { readonly type:'set-slider-bounds';readonly id:string;readonly bounds:SliderBounds }
   | { readonly type: 'set-slider'; readonly id: string; readonly settings: SliderSettings }
   | { readonly type: 'set-item-value'; readonly id: string; readonly value: number }
+  | { readonly type: 'set-item-values'; readonly updates:readonly Readonly<{id:string;value:number}>[] }
   | { readonly type: 'set-expression-visible'; readonly id?: string; readonly visible: boolean }
   | { readonly type: 'set-curve-label'; readonly id?: string; readonly label: CurveLabel }
   | { readonly type: 'set-point-label'; readonly id?: string; readonly label: PointLabel }
@@ -73,6 +80,7 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
   let entities = document.entities;
   let viewport = document.viewport;
   let complexMode=document.complexMode;
+  let interaction=document.interaction,images=document.images;
   let items=document.items;
   function patchMath(id:string|undefined,patch:Partial<MathItem>){
     const item=id?requireMathItem(document,id):mathItems(document)[0];
@@ -80,6 +88,11 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
     items=items.map(i=>i.id===item.id?{...item,...patch}:i);
   }
   switch (command.type) {
+    case 'set-interaction': interaction=command.settings;break;
+    case 'put-image':
+      images=[...(images??[]).map(image=>image.id===command.image.id?command.image:image),
+        ...(!images?.some(image=>image.id===command.image.id)?[command.image]:[])];break;
+    case 'remove-image': images=images?.filter(image=>image.id!==command.id);break;
     case 'set-complex-mode':
       if(typeof command.enabled!=='boolean')throw Error('Некоректний комплексний режим.');
       complexMode=command.enabled?true:undefined;break;
@@ -194,16 +207,22 @@ export function applyCommand(document: LabDocument, command: DocumentCommand): L
     }
     case 'set-slider-bounds':patchMath(command.id,{sliderBounds:command.bounds,slider:undefined});break;
     case 'set-slider':patchMath(command.id,{slider:command.settings,sliderBounds:undefined});break;
-    case 'set-item-value': {
-      const item=requireMathItem(document,command.id),literal=scalarLiteral(item.source);
-      if(!literal||!Number.isFinite(command.value))throw Error('Потрібне скінченне значення числового scalar-визначення.');
-      if(item.slider&&(command.value<item.slider.min||command.value>item.slider.max))throw Error('Значення поза межами слайдера.');
-      patchMath(command.id,{source:scalarSource(literal.head,command.value)});break;
+    case 'set-item-value':
+    case 'set-item-values': {
+      const sources=new Map<string,string>();
+      for(const {id,value} of command.type==='set-item-value'?[command]:command.updates){
+        const item=requireMathItem(document,id),literal=scalarLiteral(item.source);
+        if(!literal||item.binding||item.featureBinding||!Number.isFinite(value)||sources.has(id))throw Error('Потрібне скінченне значення унікального числового scalar-визначення.');
+        if(item.slider&&(value<item.slider.min||value>item.slider.max))throw Error('Значення поза межами слайдера.');
+        // Numeric no-op should not rewrite the authored source/precision.
+        sources.set(id,value===literal.value?item.source:scalarSource(literal.head,value));
+      }
+      items=items.map(i=>i.kind==='math'&&sources.has(i.id)?{...i,source:sources.get(i.id)!}:i);break;
     }
     default: {
       const unreachable: never = command;
       throw new Error(`Невідома команда: ${String(unreachable)}`);
     }
   }
-  return copyDocument({ entities, viewport, items, network, initialization,...(complexMode?{complexMode}:{}) });
+  return copyDocument({ entities, viewport, items, network, initialization, interaction, images,...(complexMode?{complexMode}:{}) });
 }

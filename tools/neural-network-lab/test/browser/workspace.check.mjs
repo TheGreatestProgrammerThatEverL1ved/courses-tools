@@ -143,7 +143,9 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
     await page.keyboard.press('Enter');await page.keyboard.press('Tab');
     assert.equal(await page.getByRole('combobox', { name: 'Тема', exact: true }).evaluate(element => element === document.activeElement), true);
     await page.keyboard.press('Tab');await page.keyboard.press('Enter');
-    for(const target of [page.getByLabel('Назва роботи',{exact:true}),page.getByRole('button',{name:'Експортувати демонстрацію',exact:true,includeHidden:true}),page.getByRole('button',{name:'Імпортувати демонстрацію',exact:true,includeHidden:true}),page.getByRole('button',{name:'Додати вираз',exact:true})]){
+    for(const target of [page.getByLabel('Назва роботи',{exact:true}),page.getByRole('button',{name:'Експортувати демонстрацію',exact:true,includeHidden:true}),page.getByRole('button',{name:'Імпортувати демонстрацію',exact:true,includeHidden:true}),
+      page.locator('summary[aria-label="Локальна бібліотека"]'),page.getByRole('button',{name:'Призупинити все',exact:true}),
+      page.locator('.interaction-panel > details > summary'),page.getByRole('button',{name:'Додати вираз',exact:true})]){
       await page.keyboard.press('Tab');assert.equal(await target.evaluate(e=>e===document.activeElement),true);
     }
     const count=await page.locator('button,input,select,math-field,summary').count();
@@ -320,7 +322,8 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
     const mountedMedia = await page.evaluate(() => window.__workspaceMedia);
     const mountedObservers = await page.evaluate(() => window.__observers);
     for (let cycle = 0; cycle < 3; cycle++) {
-      assert.deepEqual(await page.evaluate(() => [window.__fixture.subscriptions(), window.__observers, window.__workspaceMedia]), [8, mountedObservers, mountedMedia]);
+      // P7 adds one store-scoped playback subscriber; unmount still drains all.
+      assert.deepEqual(await page.evaluate(() => [window.__fixture.subscriptions(), window.__observers, window.__workspaceMedia]), [9, mountedObservers, mountedMedia]);
       const start = await beginDrag(page, separator(page, 'Функції'));
       await page.mouse.move(start.x + 30, start.y); await settle(page);
       const worker = page.workers()[0];

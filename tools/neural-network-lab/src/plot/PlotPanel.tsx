@@ -3,7 +3,7 @@ import { PointDragLayer } from './PointDragLayer.tsx';
 import { PlaneGrid } from './coordinates/PlaneGrid.tsx';
 import { CoordinateControls } from './coordinates/CoordinateControls.tsx';
 import { CurveLabelOverlay } from './CurveLabelOverlay.tsx';
-import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type {RefObject} from 'react';
 import type {ReadShuffleContext} from '../calculator/shuffle-command.ts';
 import type { DocumentStore } from '../state/index.ts';
@@ -22,11 +22,16 @@ import { CurveFitControl } from './CurveFitControl.tsx';
 import { CURVE_FIT_OPTIONS } from './curve-fit-ui.ts';
 import type { CurveFitState } from './curve-fit-command.ts';
 import { createViewportLock } from './viewport-lock.ts';
+import { frameImages, ImageLayer } from './ImageLayer.tsx';
+import { ImageControls, useImageControls } from '../resources/ImageControls.tsx';
+import { canCaptureGraph, captureGraph, downloadGraph } from './export.ts';
+import type { GraphFormat } from './export.ts';
 
 
 export function PlotPanel({ store, transactionActive, onCalculation, shuffleContext }: { store: DocumentStore; transactionActive: boolean; onCalculation?:(state:PlotDisplay)=>void; shuffleContext?:RefObject<ReadShuffleContext|undefined> }) {
   const calculationSink=useRef(onCalculation);calculationSink.current=onCalculation;
   const host = useRef<HTMLDivElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
   const boardHost = useRef<HTMLDivElement>(null);
   const instructionsId = useId();
   const session = useRef<ReturnType<typeof createPlotSession> | null>(null);
@@ -43,6 +48,16 @@ export function PlotPanel({ store, transactionActive, onCalculation, shuffleCont
   });
   const state = useSyncExternalStore(visual.subscribe, visual.getSnapshot);
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const epoch=snapshot.versions.documentEpoch;
+  const images=snapshot.document.images;
+  const {frames:framedImages,projectionError}=useMemo(()=>frameImages(images,snapshot.resources,state.viewport),[images,snapshot.resources,state.viewport]);
+  const imageControls=useImageControls(store,epoch,transactionActive,host,()=>visual.getSnapshot().viewport);
+  const [exporting,setExporting]=useState(false),[exportError,setExportError]=useState('');
+  const exportTask=useRef<AbortController|null>(null),committed=useRef<PlotDisplay|null>(null);
+  useLayoutEffect(()=>{
+    setExporting(false);setExportError('');
+    return ()=>{exportTask.current?.abort();exportTask.current=null;};
+  },[store,epoch]);
   useLayoutEffect(()=>setPanError(''),[snapshot.versions.documentEpoch,snapshot.versions.mathRevision,snapshot.versions.inputRevision]);
   const selectedIndex = snapshot.document.items.findIndex(item => item.id === snapshot.session.selectedItemId);
   const selectedItem = snapshot.document.items[selectedIndex];
@@ -89,13 +104,33 @@ export function PlotPanel({ store, transactionActive, onCalculation, shuffleCont
     // commits from a previous target/mount before they can touch the board.
     if (visual.getSnapshot() !== state) return;
     rendererRef.current?.renderScene(state.plots??[],state.viewport);
-  }, [state, visual]);
+    committed.current=state;
+    return ()=>{committed.current=null;};
+  }, [state, visual, store]);
+  const exportEnabled=!transactionActive&&!exporting&&!projectionError&&!!state.viewport&&canCaptureGraph(state,state.viewport);
+  function startExport(format:GraphFormat){
+    if(exportTask.current)return;
+    setExportError('');
+    try{
+      const size=extent(),live=store.getSnapshot();
+      if(live!==snapshot||live.history.transactionActive||visual.getSnapshot()!==state||committed.current!==state||!surface.current
+        ||projectionError||!canCaptureGraph(state,size)||(state.phase!=='empty'&&!session.current?.shuffleContext(size)))
+        throw Error('Дочекайтеся актуальної побудови графіка.');
+      const frame=captureGraph(surface.current,state,framedImages);
+      const token=new AbortController(),cancelled=()=>exportTask.current!==token||store.getSnapshot().versions.documentEpoch!==epoch;
+      exportTask.current=token;setExporting(true);
+      void downloadGraph(frame,format,token.signal,cancelled)
+        .catch(error=>{if(!cancelled())setExportError(error instanceof Error?error.message:'Не вдалося експортувати графік.');})
+        .finally(()=>{if(!cancelled()){exportTask.current=null;setExporting(false);}});
+    }catch(error){setExportError(error instanceof Error?error.message:'Не вдалося експортувати графік.');}
+  }
   return <div className="plot-panel" data-phase={state.phase} data-visible={state.visible}
     data-network-updating={state.phase==='waiting'&&!!state.network}
     data-geometry={state.plots?.some(p=>p.preview)?'preview':state.plots?.some(p=>p.point||p.curve)?'accepted':'empty'}
     data-preview-origin={state.preview?.origin.requestId} aria-busy={state.phase === 'waiting'}>
-    <div className="plot-surface">
-      <div className="plot-board" ref={host} data-locked={locked} tabIndex={0} role="application" aria-label="Координатна площина графіка" aria-describedby={instructionsId}>
+    <div className="plot-surface" ref={surface}>
+      <div className="plot-board" ref={host} onPaste={imageControls.onPaste} data-locked={locked} tabIndex={0} role="application" aria-label="Координатна площина графіка" aria-describedby={instructionsId}>
+        <ImageLayer key={epoch} images={framedImages} viewport={state.viewport}/>
         <div className="plot-renderer" ref={boardHost} aria-hidden="true" />
         <PlaneGrid viewport={state.viewport}/>
         <PointDragLayer state={state} store={store} report={setPanError}/>
@@ -122,11 +157,18 @@ export function PlotPanel({ store, transactionActive, onCalculation, shuffleCont
           zoomAxis={(axis,direction)=>{ session.current?.zoomAxis(axis,direction,extent()); }}
           zoom={direction => { session.current?.zoom(direction, extent()); }} home={() => { session.current?.home(); }}
           canFitPoint={!!session.current?.canFitPoint(extent())} fitPoint={() => { session.current?.fitPoint(extent()); }} />
-        <CurveExplorer store={store} host={host} getTarget={()=>session.current?.inspectionTarget()} display={state}/>
+         <CurveExplorer store={store} host={host} getTarget={()=>session.current?.inspectionTarget()} display={state}/>
+         <ImageControls key={epoch} images={images} {...imageControls.props}/>
+         <div role="group" aria-label="Завантаження графіка" className="coordinate-controls" aria-busy={exporting}>
+           <button type="button" style={{margin:0,minHeight:32}} disabled={!exportEnabled} onClick={()=>startExport('svg')} aria-label="Завантажити графік SVG">SVG</button>{' '}
+           <button type="button" style={{margin:0,minHeight:32}} disabled={!exportEnabled} onClick={()=>startExport('png')} aria-label="Завантажити графік PNG">PNG</button>
+         </div>
        </div>
       <details className="plot-help"><summary className="plot-wheel-hint" aria-label="Керування графіком" title="Керування графіком">?</summary><p>Коліщатко / Ctrl+коліщатко — масштаб. Shift біля осі — масштаб однієї осі; або оберіть X/Y біля +/−. Один палець — рух, два — масштаб. Escape скасовує жест; блокування виду дозволяє прокручувати сторінку над графіком.</p></details>
       <CurveFitControl navigationError={panError} fallbackRetry={state.phase==='error'?()=>session.current?.retry():undefined} fallbackMessage={`${!state.visible?'Графік приховано. ':''}${state.message}`} targetId={`${instructionsId}-fit-target`} state={curveFitState} available={!!session.current?.canFitCurve()} disabled={transactionActive || locked}
-        fit={() => { void session.current?.fitCurve(CURVE_FIT_OPTIONS); }} retry={() => session.current?.retry()} />
+         fit={() => { void session.current?.fitCurve(CURVE_FIT_OPTIONS); }} retry={() => session.current?.retry()} />
+        {exportError&&<p className="plot-pan-error" role="alert">{exportError}</p>}
+        {projectionError&&<p className="plot-pan-error" role="alert">Зображення не вміщується в числові межі цього виду. Змініть масштаб площини або розмір зображення.</p>}
     </div>
   </div>;
 }

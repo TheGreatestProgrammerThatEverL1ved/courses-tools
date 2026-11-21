@@ -178,6 +178,13 @@ test('continuous interval regressions: unrepresentable world midpoint, small t, 
   assert.deepEqual([1,2,3,4,5,6,7].map(n=>cdf(chi,n*m)),[0,m,m,2*m,2*m,3*m,3*m]);
   assert.equal(cdf(chi,2**-1021-m),2**-1022-m);
   assert.equal(interval(chi,0,3*m),m);
+  assert.equal(interval(chi,4*m,7*m),m);
+  assert.equal(interval(chi,4*m,2**-1021+4*m),2**-1022);
+  // In units of 2^-1074, e^-744.25 * (1 - e^-w/2) is about .476
+  // for w=1 and .562 for w=1.25. Rounding the survival first loses the latter.
+  assert.equal(interval(chi,1488.5,1489.5),0);
+  assert.equal(interval(chi,1488.5,1489.75),m);
+  assert.equal(interval(chi,1488.5,Infinity),m);
 });
 
 test('symmetric inference helpers round only after combining tails or inverting the central mass',()=>{
@@ -325,6 +332,39 @@ test('finite discrete: merge duplicates, omit zero mass and retain exact fractio
   const upper=create('discretedist',[[0,1,2,3],[1,1e-20,2e-20,3e-20]]);
   assert.equal(cdf(upper,3),1);
   relative(sf(upper,0),6e-20);relative(interval(upper,1,2),3e-20);
+});
+
+test('finite discrete rounds each exact weight sum only once before inverting the CDF',()=>{
+  const values=Array.from({length:10},(_,i)=>i),original=create('discretedist',[values]);
+  const json:unknown=JSON.parse(JSON.stringify(original));
+  assert.ok(isDistribution(json));
+  for(const d of [original,structuredClone(original),json]){
+    assert.ok(isDistribution(d));
+    for(let i=0;i<9;i++){
+      const jump=(i+1)/10;
+      assert.equal(pdf(d,i),.1);
+      assert.equal(cdf(d,i),jump);
+      assert.equal(sf(d,i),(9-i)/10);
+      assert.deepEqual([adjacent(jump,-1),jump,adjacent(jump,1)].map(p=>inverse(d,p)),[i,i,i+1]);
+    }
+    assert.equal(interval(d,4,6),.3);
+  }
+  const weighted=create('discretedist',[[0,1,1,2,3],[1,.5,.5,1,7]]);
+  assert.deepEqual(weighted.atoms,[[0,.1],[1,.1],[2,.1],[3,.7]]);
+  assert.ok(isDistribution(weighted));
+  assert.equal(cdf(weighted,2),.3);
+  assert.equal(inverse(weighted,adjacent(.3,1)),3);
+  assert.equal(interval(weighted,0,2),.3);
+  assert.ok(!isDistribution({...weighted,rawWeights:[[1],[.5,.5],[1],[8]]}));
+
+  // The exact prefixes are at midpoints. The nearest-even CDF may round
+  // up to .75, or stay at .75 rather than round up to its odd successor.
+  const even=create('discretedist',[[0,0,1,2],[.5,2**-54,.25-2**-53,.25+2**-54]]);
+  assert.equal(cdf(even,1),.75);
+  assert.equal(inverse(even,.75),1);
+  const odd=create('discretedist',[[0,0,1,2],[.5,2**-54,.25,.25-2**-54]]);
+  assert.equal(cdf(odd,1),.75);
+  assert.equal(inverse(odd,adjacent(.75,1)),2);
 });
 
 test('finite discrete inverts its prefix and preserves aggregates of individually underflowed atoms',()=>{

@@ -1,16 +1,17 @@
 import {fail} from '../../contract.ts';
-import {floatUnits,probabilityRatio} from './dyadic.ts';
-import {budget,noop,Sum,unit,type Check} from './special.ts';
+import {floatUnits,isExactProbabilityRatio,ONE_UNITS,probabilityRatio,probabilityThreshold} from './dyadic.ts';
+import {budget,noop,Sum,type Check} from './special.ts';
 
 const MAX_ATOMS=10_000;
 const FIRST_NORMAL=2**-1022;
 export type Atom=readonly [value:number,mass:number];
 export type DiscreteParameters={
   atoms:readonly Atom[];
-  /** Positive raw weights, grouped by atom; present only if Float64 atom
-   * projections cannot preserve a subnormal aggregate. */
+  /** Positive raw weights, grouped by atom, for inexact or tiny Float64 masses. */
   rawWeights?:readonly (readonly number[])[];
 };
+const requiresRaw=(units:bigint,total:bigint,mass:number)=>
+  mass<=FIRST_NORMAL||!isExactProbabilityRatio(units,total,mass);
 
 export function exactRecord(v:unknown,keys:readonly string[]):v is Record<string,unknown>{
   return v!==null&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype&&
@@ -55,7 +56,7 @@ export function createAtoms(values:unknown,weights:unknown,check:Check):Discrete
   for(const [x,{units}] of sorted){
     check();
     const mass=probabilityRatio(units,total);
-    if(mass<=FIRST_NORMAL)needsRaw=true;
+    needsRaw||=requiresRaw(units,total,mass);
     atoms.push(Object.freeze([x===0?0:x,mass]));
   }
   return needsRaw?{atoms:Object.freeze(atoms),rawWeights:Object.freeze(sorted.map(([,group])=>
@@ -77,14 +78,14 @@ export function isAtoms(v:unknown):v is readonly Atom[]{
 
 export function isWeightedAtoms(v:unknown,raw:unknown):boolean{
   if(!denseArray(v)||!v.length||!denseArray(raw,v.length))return false;
-  let last=-Infinity,count=0,total=0n,small=false;
+  let last=-Infinity,count=0,total=0n,needsRaw=false;
   const units:bigint[]=[];
   for(let i=0;i<v.length;i++){
     const atom=v[i], group=raw[i];
     if(!denseArray(atom,2)||!denseArray(group)||!group.length)return false;
     const [x,m]=atom;
     if(!canonical(x)||x<=last||!canonical(m)||m<0||m>1)return false;
-    last=x;small||=m<=FIRST_NORMAL;
+    last=x;
     let sum=0n,prev=0;
     for(const w of group){
       if(!finite(w)||w<=0||w<prev||++count>MAX_ATOMS)return false;
@@ -92,7 +93,12 @@ export function isWeightedAtoms(v:unknown,raw:unknown):boolean{
     }
     total+=sum;units.push(sum);
   }
-  return small&&units.every((u,i)=>probabilityRatio(u,total)===(v[i] as Atom)[1]);
+  return units.every((u,i)=>{
+    const m=(v[i] as Atom)[1];
+    if(probabilityRatio(u,total)!==m)return false;
+    needsRaw||=requiresRaw(u,total,m);
+    return true;
+  })&&needsRaw;
 }
 
 function bound(atoms:readonly Atom[],x:number,inclusive:boolean,check:Check):number{
@@ -122,15 +128,14 @@ function rawSums(weights:readonly (readonly number[])[],check:Check):{sums:bigin
 function mass(d:DiscreteParameters,i:number,j:number,check:Check):number{
   if(i===j)return 0;
   if(i===0&&j===d.atoms.length)return 1;
+  let part=0n;
   if(d.rawWeights){
     const {sums,total}=rawSums(d.rawWeights,check);
-    let part=0n;
     for(;i<j;i++){check();part+=sums[i];}
     return probabilityRatio(part,total);
   }
-  const sum=new Sum();
-  for(;i<j;i++){check();sum.add(d.atoms[i][1]);}
-  return unit(sum.value);
+  for(;i<j;i++){check();part+=floatUnits(d.atoms[i][1]);}
+  return part>=ONE_UNITS?1:probabilityRatio(part,ONE_UNITS);
 }
 export function atomCdf(d:DiscreteParameters,x:number,check:Check):number{
   return mass(d,0,bound(d.atoms,x,true,check),check);
@@ -147,27 +152,13 @@ export function atomQuantile(d:DiscreteParameters,p:number,check:Check):number{
   if(p===1)return atoms[atoms.length-1][0];
   // Invert the same prefix probabilities as CDF, not their separately
   // rounded survival complements. On a rounded plateau choose its start.
-  if(rawWeights){
-    const {sums,total}=rawSums(rawWeights,check);
-    // Compare to the midpoint of p and its predecessor, using integer
-    // units rather than rounding 10,000 candidate ratios.
-    const target=floatUnits(p),b=new DataView(new ArrayBuffer(8));
-    b.setFloat64(0,p);
-    const bits=b.getBigUint64(0);
-    b.setBigUint64(0,bits-1n);
-    const limit=(target+floatUnits(b.getFloat64(0)))*total;
-    let prefix=0n;
-    for(let i=0;i<atoms.length-1;i++){
-      check();prefix+=sums[i];
-      const raw=prefix<<1075n;
-      if(raw>limit||(raw===limit&&(bits&1n)===0n))return atoms[i][0];
-    }
-  }else{
-    const sum=new Sum();
-    for(let i=0;i<atoms.length-1;i++){
-      check();sum.add(atoms[i][1]);
-      if(sum.value>=p)return atoms[i][0];
-    }
+  const raw=rawWeights?rawSums(rawWeights,check):undefined;
+  const limit=probabilityThreshold(p,raw?.total??ONE_UNITS);
+  let prefix=0n;
+  for(let i=0;i<atoms.length-1;i++){
+    check();
+    prefix+=raw?raw.sums[i]:floatUnits(atoms[i][1]);
+    if(prefix>=limit)return atoms[i][0];
   }
   return atoms[atoms.length-1][0];
 }

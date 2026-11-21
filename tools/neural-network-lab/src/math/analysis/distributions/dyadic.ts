@@ -2,7 +2,7 @@
 // those integer units until the last rounding preserves subnormal sums
 // and affine blends with nearly cancelling terms.
 const bits=new DataView(new ArrayBuffer(8));
-const ONE=1n<<1074n;
+export const ONE_UNITS=1n<<1074n;
 export function floatUnits(x:number):bigint{
   bits.setFloat64(0,x);
   const b=bits.getBigUint64(0), e=Number((b>>52n)&0x7ffn), m=b&0xfffffffffffffn;
@@ -11,7 +11,7 @@ export function floatUnits(x:number):bigint{
 }
 export function binaryFraction(x:number):readonly [bigint,bigint]{
   const n=floatUnits(x),factor=n&-n;
-  return [n/factor,ONE/factor];
+  return [n/factor,ONE_UNITS/factor];
 }
 
 function nearest(n:bigint,d:bigint):number{
@@ -28,11 +28,25 @@ export function probabilityRatio(n:bigint,d:bigint):number{
   return nearest(n<<BigInt(shift),d)*2**-shift;
 }
 
+export function isExactProbabilityRatio(n:bigint,d:bigint,p:number):boolean{
+  return (n<<1074n)===floatUnits(p)*d;
+}
+
+/** Least numerator whose ratio to d rounds to at least p, for 0 < p < 1. */
+export function probabilityThreshold(p:number,d:bigint):bigint{
+  const target=floatUnits(p),b=bits.getBigUint64(0);
+  bits.setBigUint64(0,b-1n);
+  // The midpoint with p's predecessor is included iff p is even.
+  const midpoint=(target+floatUnits(bits.getFloat64(0)))*d;
+  const below=midpoint>>1075n;
+  return (b&1n)===0n&&(below<<1075n)===midpoint?below:below+1n;
+}
+
 export function affineBlend(a:number,b:number,p:number):number{
   if(p===0)return a;
   if(p===1)return b;
   const fraction=floatUnits(p);
-  const value=floatUnits(a)*(ONE-fraction)+floatUnits(b)*fraction;
+  const value=floatUnits(a)*(ONE_UNITS-fraction)+floatUnits(b)*fraction;
   if(value===0n)return 0;
   const abs=value<0n?-value:value;
   // Multiplication of two values in units of 2^-1074 gives 2^-2148.

@@ -368,8 +368,14 @@ export function distributionInterval(d:Distribution,lower:number,upper:number,ch
     case 'chisqdist':{
       if(lower===upper||upper<=0)return 0;
       if(d.dof!==2)return smoothInterval(d,lower,upper,check);
-      const l=Math.max(0,lower);
-      return Math.exp(-l/2)*chi2Cdf(upper-l);
+      const l=Math.max(0,lower),logTail=-l/2,span=chi2Cdf(upper-l);
+      if(logTail < -708&&span<1){
+        // Combine the logs before rounding the subnormal mass. Recenter by
+        // 708 (exp(-708) is still normal) to retain precision in the sum.
+        return Math.exp((logTail+708)+Math.log(span))*Math.exp(-708);
+      }
+      // At the origin this preserves chi2Cdf's rounding of subnormal spans.
+      return Math.exp(logTail)*span;
     }
     default:return lower===upper?0:smoothInterval(d,lower,upper,check);
   }

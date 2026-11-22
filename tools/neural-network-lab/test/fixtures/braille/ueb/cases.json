@@ -1,0 +1,142 @@
+{
+  "code": "ueb",
+  "examples": [
+    {
+      "id": "nested-fraction",
+      "source": "ICEB GTM 2014 §6.4, p.32, last example",
+      "printed": "((x/2)+(y/3))/(x+y), all three fraction lines stacked in print",
+      "brf": ";;((X./#B)\"6(Y./#C)./X\"6Y)",
+      "ast": ["Divide", ["Add", ["Divide", "x", 2], ["Divide", "y", 3]], ["Add", "x", "y"]],
+      "values": [[{"x": 2, "y": 3}, 0.4]],
+      "edit": {
+        "replace": ["#B", "#D"],
+        "ast": ["Divide", ["Add", ["Divide", "x", 4], ["Divide", "y", 3]], ["Add", "x", "y"]],
+        "values": [[{"x": 2, "y": 3}, 0.3]]
+      },
+      "damage": {"replace": ["X./#B", "X./#B+"], "status": "invalid"},
+      "truncate": {"cut": 1, "status": "incomplete"}
+    },
+    {
+      "id": "nested-denominator",
+      "source": "Derived composition, ICEB GTM 2014 §6.4: move the nested fraction to the denominator",
+      "printed": "4 over (x over 2)",
+      "brf": ";;(#D./(X./#B))",
+      "ast": ["Divide", 4, ["Divide", "x", 2]],
+      "values": [[{"x": 8}, 1], [{"x": 0}, "divide-by-zero"]],
+      "edit": {
+        "replace": ["#D", "#H"],
+        "ast": ["Divide", 8, ["Divide", "x", 2]],
+        "values": [[{"x": 8}, 2], [{"x": 0}, "divide-by-zero"]]
+      }
+    },
+    {
+      "id": "index-power",
+      "source": "ICEB GTM 2014 §7.7, p.38, lhs x-sub-1 squared (equation was in grade-1 passage; use word indicator for isolated sequence)",
+      "printed": "(x₁)²",
+      "brf": ";;X5#A9#B",
+      "ast": ["Power", ["Subscript", "x", 1], 2],
+      "values": [[{"x": 10, "x_1": 3, "x_2": 5}, 9]],
+      "edit": {
+        "replace": ["#A", "#B"],
+        "ast": ["Power", ["Subscript", "x", 2], 2],
+        "values": [[{"x": 10, "x_1": 3, "x_2": 5}, 25]]
+      },
+      "truncate": {"cut": 1, "status": "incomplete"}
+    },
+    {
+      "id": "power-current-grade-rule",
+      "source": "ICEB GTM §1.7.3(a), July 2025, p.2",
+      "printed": "x²",
+      "brf": "X;9#B",
+      "unicode": "⠭⠰⠔⠼⠃",
+      "ast": ["Power", "x", 2],
+      "values": [[{"x": 4}, 16]],
+      "edit": {
+        "replace": ["#B", "#C"],
+        "ast": ["Power", "x", 3],
+        "values": [[{"x": 4}, 64]]
+      }
+    },
+    {
+      "id": "numeric-grade-power",
+      "source": "ICEB GTM §3 (Approved Oct 2018), p.4, lhs of 4² > 4+4",
+      "printed": "4²",
+      "brf": "#D9#B",
+      "ast": ["Power", 4, 2],
+      "values": [[{}, 16]],
+      "edit": {"replace": ["#D", "#E"], "ast": ["Power", 5, 2], "values": [[{}, 25]]}
+    },
+    {
+      "id": "numeric-grade-outlasts-numeric-mode",
+      "source": "ICEB GTM §3 (Approved Oct 2018), p.4, lhs of difference of squares",
+      "printed": "x²−y²",
+      "brf": "X;9#B\"-Y9#B",
+      "ast": ["Subtract", ["Power", "x", 2], ["Power", "y", 2]],
+      "values": [[{"x": 4, "y": 3}, 7]],
+      "edit": {
+        "replace": ["Y9#B", "Y9#C"],
+        "ast": ["Subtract", ["Power", "x", 2], ["Power", "y", 3]],
+        "values": [[{"x": 4, "y": 3}, -11]]
+      }
+    },
+    {
+      "id": "indexed-root",
+      "source": "ICEB GTM 2014 §8.2, p.41, lhs of first equality",
+      "printed": "∛8",
+      "brf": ";;%9#C#H+",
+      "ast": ["Root", 8, 3],
+      "values": [[{}, 2]],
+      "edit": {
+        "replace": ["#H", "#BG"],
+        "ast": ["Root", 27, 3],
+        "values": [[{}, 3]]
+      },
+      "truncate": {"cut": 1, "status": "incomplete"}
+    },
+    {
+      "id": "square-root",
+      "source": "ICEB GTM 2014 §8.1, p.40, lhs of first equality",
+      "printed": "√9",
+      "brf": ";%#I+",
+      "ast": ["Sqrt", 9],
+      "values": [[{}, 3]],
+      "edit": {
+        "replace": ["#I", "#AF"],
+        "ast": ["Sqrt", 16],
+        "values": [[{}, 4]]
+      }
+    },
+    {
+      "id": "piecewise",
+      "source": "ICEB GTM 2014 §15.7, p.73, f(x) RHS; preserve two spatial rows",
+      "printed": "0 if x<0; x² if x>0 (no branch for x=0)",
+      "brf": ";;;,_<#J IF X @< #J\n,_<X9#B IF X @> #J;'",
+      "ast": ["Which", ["Less", "x", 0], 0, ["Greater", "x", 0], ["Power", "x", 2]],
+      "values": [[{"x": -2}, 0], [{"x": 0}, "piecewise-domain"], [{"x": 2}, 4]],
+      "edit": {
+        "replace": ["9#B", "9#C"],
+        "ast": ["Which", ["Less", "x", 0], 0, ["Greater", "x", 0], ["Power", "x", 3]],
+        "values": [[{"x": -2}, 0], [{"x": 0}, "piecewise-domain"], [{"x": 2}, 8]]
+      },
+      "damage": {"replace": ["\n", " "], "status": "unsupported"},
+      "truncate": {"cut": 1, "status": "incomplete"}
+    },
+    {
+      "id": "numeric-fraction",
+      "source": "ICEB GTM 2014 §6.1, p.31, 5 over 8",
+      "printed": "5 over 8 (stacked in print)",
+      "brf": "#E/H",
+      "ast": ["Divide", 5, 8],
+      "values": [[{}, 0.625]],
+      "edit": {"replace": ["H", "J"], "ast": ["Divide", 5, 0], "values": [[{}, "divide-by-zero"]]}
+    }
+  ],
+  "negative": [
+    {"id": "linear-slash", "brf": "#C_/#H", "status": "unsupported", "source": "ICEB GTM 2014 §6.3, p.32, 3/8 with ordinary slash, not numeric fraction line"},
+    {"id": "missing-grade", "brf": "X9#B", "status": "unsupported", "diagnostic": {"offset": 2, "reason": "ueb-grade-context"}, "source": "Contrast with explicit grade-1 symbol in GTM §1.7.3(a) July 2025; grade-2 context not resolved"},
+    {"id": "standing-alone-wordsign", "brf": "X", "status": "unsupported", "diagnostic": {"offset": 1, "reason": "ueb-standing-alone-letter"}, "source": "RUEB 2024 §§5.7.1, 10.1: standing-alone x can be wordsign 'it' without grade 1"},
+    {"id": "malformed-first-row", "brf": ";;;,_<)", "status": "invalid", "diagnostic": {"offset": 6, "reason": "ueb-expression"}},
+    {"id": "missing-numeric-payload", "brf": "#", "status": "incomplete"},
+    {"id": "wrong-numeric-payload", "brf": "#X", "status": "invalid"}
+  ]
+}

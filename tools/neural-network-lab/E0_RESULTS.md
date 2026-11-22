@@ -203,3 +203,95 @@ Production parser/scopes, повна схема документа й dirty-dial
 Фактично виконано на Node 24.21.0: `npm run e0:lifecycle -w @courses-tools/neural-network-lab` — 12 Worker/Lane + 6 harness checks PASS; `npm run e0:build -w @courses-tools/neural-network-lab` — PASS; `npm run e0:lifecycle:browser -w @courses-tools/neural-network-lab` — 12 сценаріїв PASS після виправлення. Browser-прогони виконано з локальним Chrome поза мережевим sandbox; звіт після зміни — `/tmp/nnlab-e01-refinement-after/lifecycle-browser.json`. Відомі Vite warnings щодо JessieCode `eval` і великого chunk залишилися.
 
 Повний E0, Braille-дослідження та performance benchmarks у цьому уточненні не запускалися; історичні виміри не змінено. Результат E0.1 очікує зовнішнього review. Нові продуктові задачі залишаються на паузі.
+<a id="p8-braille-input"></a>
+## P8 — структурований Braille input, 22.11.2026
+
+База `c96949d0a564ee626045571b1f04f50902f21d58`. P8 перевіряє вузький шлях від клітинок до дерева; це не редактор, валідація Braille-фахівцем або приймання [D-17](REQUIREMENTS.md#графічний-калькулятор-і-відповідність-desmos). Історичні [R4](#r4--доступність-підтверджена-частина-та-блокер-braille-вводу) та інші E0 докази не повторювалися. Не змінено `src/`, lockfile, фізичні C1/C2 або стартові скрипти.
+<a id="p8-e02"></a>
+### E0.2 — кандидати, доступ і процедура
+
+| Кандидат / актуальне джерело | Перевірений контракт і межа |
+| --- | --- |
+| [Abraham](https://www.desmos.com/api/v1.12/docs/abraham.html), [офіційне демо](https://www.desmos.com/braille-demo/index.html) | `uebToLatex`/`nemethToLatex`, `latexToUeb`/`latexToNemeth`. На вході зворотного напряму — шестикрапкові Unicode-клітинки; на виході — LaTeX, `warnings` для вставлених делімітерів або `isError` з `error.location`, а не AST/caret model. `{strict:true}` вимикає автоматичне доповнення; `_diagnostic` не публічний. `operatorNames` задає словник операторів; це не повна сумісність із профілем NN Lab. Документи посилаються на Nemeth 1972 і UEB GTM 2014, прямо обмежують багаторядковий запис; наш просторовий piecewise не підтверджено, це не твердження про всі однорядкові форми. Публічний `abraham.min.js` повертається без акаунта (SHA-256 `141c5c07826a4e87a5fd28c66c3606e1d2ab3ef1025484db3f3a37c2ce7201c3`), але це хеш спостережених байтів, не оголошена версія або дозвіл. Standalone-ліцензію, підтримуваний пакет і право offline/self-host/розповсюдження не встановлено; документація пропонує запитати Desmos. Бандл не запускався і не включений у репозиторій. |
+| [Desmos Calculator API v1.12](https://www.desmos.com/api/v1.12/docs/index.html), [changelog](https://www.desmos.com/api/changelog), [API Terms 1.0, 11.07.2025](https://github.com/desmosinc/policies/blob/68b392f6ec6e3b405c9243f54aec1cce19b6be4f/api-terms.md) | v1.12 — стабільна гілка API, v1.13 ще не стабілізована. `brailleMode` і `sixKeyInput` налаштовують DOM-калькулятор; `getExpressions()` повертає публічні поля, зокрема LaTeX, `getState()` — opaque. Підтримуваного headless cells→AST або керування внутрішнім Worker у публічному контракті не знайдено. Штатний loader вимагає API key і Desmos-hosted JS. Trial — personal noncommercial або 90-денна внутрішня оцінка; загальнодоступний production для end users у Terms віднесено до Commercial Tier. [Опис планів](https://help.desmos.com/hc/en-us/articles/49078363315725-API-Plans-for-Commercial-Use) (доступний у research через Exa; прямий доступ відхилено) описує offline/self-host як enterprise-опцію для Calculator API, не як ліцензію Abraham. Нових keys, акаунтів, витрат чи звернень не було. |
+| [Liblouis v3.39.0](https://github.com/liblouis/liblouis/tree/2e775aca674cd2910e272eed7736acceb4c2e4a2), [`lou_backTranslateString`](https://liblouis.io/documentation/liblouis/Notes-on-Back_002dTranslation.html) | Library LGPL-2.1-or-later, CLI GPL-3.0-or-later. Локальні таблиці не потребують сервера; API повертає текст/позиції, не AST. На наявному системному **3.29.0**, окремо від upstream pin, `unicode.dis,en-ueb-g1.ctb,en-ueb-math.ctb` для офіційного UEB `⠰⠰⠷⠭⠨⠌⠽⠾` повернуло `\uf500x\uf503y\uf501` (Python `ascii()`); лише math table — ще й позначення нерозібраних клітинок. `unicode.dis,nemethdefs.cti` для BANA 13-23 повернуло послідовність позначень крапок, а `nemeth.ctb` не знайдено в цьому встановленні. Це не оцінка всіх комбінацій таблиць або майбутніх версій; для структурних станів/вкладеності потрібен інший шар. |
+| [MathCAT v0.7.7](https://github.com/daisy/MathCAT/tree/764d24d1241b20c0973e9dbcee62d022c1f99a4a), [MIT](https://github.com/daisy/MathCAT/blob/v0.7.7/LICENSE) | `set_mathml` → `get_braille`, speech/navigation. Це напрям **output**; API математичного input не документовано. Локальний WASM підтверджено раніше тільки у версії R4, не повторювали для v0.7.7. |
+| [Власна вузька граматика](experiments/p8-braille/probe.mjs) | **Обрана лише для probe:** дві граматики, нуль нових runtime-залежностей, доступна відразу офлайн. Явний режим коду та діагностика замість автоматично дописаних клітинок. Немає підтвердження достатнього покриття, стабільного редагування на пристрої або умов для остаточного стека. |
+
+[Протокол oracle](test/fixtures/braille/README.md) і очікувані fixtures зафіксовано до написання parser: друковані формули та BRF/Unicode з незалежних видань ICEB і BANA, окремий dot mapping, ручні дерева та значення, правила нормалізації. Дослідницькі редагування позначені окремо від опублікованих форм. Матеріали не генерувалися MathCAT/поточним parser. Кандидат обрано, але E0.2 не закрито: незалежну процедуру не виконано з компетентним перевіряльником для кожного коду і не погоджено замінний валідований метод.
+### E0.3 і E0.4 — окремі структурні результати
+
+| Код | Приклади, edit і повторна оцінка | Спостережувані відмови |
+| --- | --- | --- |
+| [UEB](test/fixtures/braille/ueb/cases.json) | GTM 6.4: три `Divide`, при `x=2,y=3` зміна внутрішнього знаменника `2→4` дає `0.4→0.3`. `Power(Subscript(x,1),2)` із заміною subscript за bindings `9→25`; `√9→√16`: `3→4`, `∛8→∛27`: `2→3`. GTM 15.7: дві впорядковані гілки, при `x=2` редагування `x²→x³` дає `4→8`; при `x=0` лишається `piecewise-domain`, а не вигадана гілка. | Звичайний slash у `#C_/#H` → `unsupported`, а не `Divide`; `X9#B` без grade 1 → `unsupported`; `#` → `incomplete`, `#X` → `invalid`. Незакриті дріб/корінь або grade-passage — без часткового AST, відновлюються вставкою клітинки. Заміна LF у piecewise на пропуск не зберігає структуру, повертає `unsupported`. |
+| [Nemeth](test/fixtures/braille/nemeth/cases.json) | BANA 13-23: `Divide(Divide(3,8),5)=0.075`; заміна внутрішнього знаменника `8→6` дає `0.1`. Rule 14: `X11` — простий subscript, не число поряд із символом; окремо `X;A`, `X^2`. У `√(x²+1)` при `x=3` заміна `1→7` дає `√10→4`; в індексованому корені `∛2→∛8`. BANA 26-62 має три `Which`-гілки; при `x=0` редагування змінює `0→1`, обидві сусідні гілки лишаються `2` для `−2/+2`. | `??3/8#/5#` → `invalid` (неправильний ранг), `N^X^^Y` → `unsupported` (вищі порядки), bare `2` → `unsupported` без числового контексту. При вилученні baseline у `>X^2"+1]` probe відмовляє, не підміняє `x^(2+1)` на `x²+1`. Прибирання LF між гілками → `unsupported`. Додавання потрібних закриттів після обрізання відновлює AST і значення. |
+
+Кожний позитивний fixture порівняно з очікуваним деревом **до** генерації LaTeX. Окрема сумісність: `structuredClone(AST)` → test-only encoder → чинний `createRealRuntime().parse(source)` → зіставлення `rawAst` (simple subscript стає ідентифікатором, несемантичні одноаргументні `Delimiter` не враховано) → `evaluate` за незалежними числами. Парсинг того самого `source` після JSON round-trip дає те саме дерево. Це не перевірка MathLive DOM, реального Worker, `.nnlab.json`, device input або поведінки в продукті.
+
+Контрприклади `nn-review-high` відтворено до правок і додано регресії. UEB `#D9#B` та `X;9#B"-Y9#B` помилково втрачали grade 1 після числа (`unsupported`); тепер дають `Power(4,2)` та різницю двох степенів. Bare `X` раніше тихо ставав `x`, тепер відхиляється без grade-контексту. Nemeth `-#3` раніше відхилявся, а `-3` приймався на початку або після пробілу; тепер є відповідно `Negate(3)` і `unsupported` без числового контексту. У Nemeth `?X^2/3#` раніше хибно збігався з `?X^2"/3#`; тепер відмова `invalid` на клітинці з offset `4`, а правильне повернення на baseline відновлює `Divide(Power(x,2),3)`. Це окрема відмова від вкладеного script `N^X^^Y`, який лишається поза профілем. Пошкоджений перший UEB рядок `;;;,_<)` тепер `invalid` з offset `6`, а не очікування ще одного рядка.
+
+Міст після review явно групує вкладені `Add`/`Subtract` і не переписує `e/i`-ідентифікатор на продуктові константи `ExponentialE`/`ImaginaryUnit`. Композиційні тести перевіряють вкладення в знаменнику (`1→2` в UEB, `12→16` в Nemeth), порядок двох істинних гілок (`1→2` після перестановки) і позиційне редагування після CRLF. Виправлення конкретних випадків не роблять граматики валідованими для ширшого вводу.
+<a id="p8-e05"></a>
+### E0.5 — висновок щодо адаптерів
+
+На цих fixtures можна зберегти чинні MathLive `0.110.0` / Compute Engine `0.131.3` (MIT), ту саму модель числового Worker та текстовий `source` як вхід у наявний валідатор. [MathLive `value`/`setValue`](https://mathlive.io/mathfield/guides/interacting/#changing-the-content-of-a-mathfield) приймає LaTeX; це сумісна межа даних, а не доказ стабільності caret або подій. Немає доказу потреби мігрувати рушій. Якщо input буде підтверджено, P9 має відділити per-code cell draft/caret/діагностики від прийнятого product source; лише повні валідні редакції можуть потрапити в той самий parsing/classification/Worker/history pipeline. Формат `.nnlab.json` не потребує opaque state від Desmos або дублювання математики, якщо канонічний `source` зберігає потрібну структуру; збереження сирих клітинок та code/mode за потреби — окремий форматний контракт, не рішення цього probe.
+
+Просторовий piecewise потребує реального способу створювати, навігувати й редагувати рядки: ні однорядковий дисплей сам по собі, ні lossy flattening цього не доводять. Nemeth без кінцевого маркера не дає відрізнити видалення цілої останньої гілки від чернетки іншої повної формули; `complete` означає лише синтаксично повний фрагмент, не запит на commit. Класифікація відмов не вичерпна: у UEB `;;;,_<` + LF + `,_<#B IF X @> #J;'` повертає `incomplete` на offset 6 без AST (неповний перший рядок уже відділено LF). Повний запис binder/ліва частина, вищі порядки Nemeth (дроби/скрипти/корені), загальний grade/numeric/script контекст, ширший набір конструкцій і поведінка при пасті/редагуванні не встановлені. P9 input E9.6–E9.8 лишається заблокованим; це не блокує за Braille-залежністю keyboard/output/tactile у їхніх власних межах, але й не дозволяє тут починати P9.
+
+| ID | Статус | Що саме зніме блокер |
+| --- | --- | --- |
+| E0.2 | **BLOCKED**: кандидат і протокол є, валідованої процедури немає | Погодити доступного компетентного UEB і Nemeth перевіряльника або валідовану процедуру для кожного коду; за нею звірити джерела/редагування і спірні режими. Для гілки Abraham додатково потрібні підтримуваний pin, письмові права локального використання/розповсюдження та runtime-доказ на тих самих вимогах. |
+| E0.3 | **BLOCKED**: UEB probe є, завершеного доказу немає | Незалежно звірити нові правила grade 1, джерельні/змінені клітинки та відмови; відтворити ввід/редагування, зокрема збереження рядків GTM 15.7, і задокументувати результати. |
+| E0.4 | **BLOCKED**: окремий Nemeth probe є, завершеного доказу немає | Незалежно звірити numeric/script/baseline, правила рангів і BANA 26-62; відтворити редагування та відновлення рядків/контексту, задокументувати результати окремо від UEB. |
+| E0.5 | **BLOCKED**: остаточний стек для D-17 не затверджено | Позитивні незалежні E0.3 та E0.4, перевірений шлях для редагування без втрати структури й узгодження ліцензійних умов, якщо обрано сторонній модуль. |
+
+### Відтворення P8
+
+З кореня репозиторію після штатної підготовки залежностей, Node `24.22.2`; `package-lock.json` SHA-256 `a7be34af956f04debd78037a4387a5bd586243cd98572b25c46a7588b43a108e`. Probe не має сервера/ручного вебстенда, нічого не записує і не завантажує.
+
+```sh
+node --test tools/neural-network-lab/experiments/p8-braille/probe.check.mjs
+node --test --test-name-pattern='(linear-slash|missing-grade|malformed|incomplete|baseline|nested-denominator|numeric-grade|initial-negative|negative-threshold|additive|aliasing|row order|CRLF|mismatched-fraction-order)' tools/neural-network-lab/experiments/p8-braille/probe.check.mjs
+# Linux: окремий network namespace; у PATH має бути Node 24.
+unshare --user --map-root-user --net node --test "$PWD/tools/neural-network-lab/experiments/p8-braille/probe.check.mjs"
+```
+
+82/82 перевірки повного probe (10 позитивних UEB і 11 окремих Nemeth fixtures, включно з похідними прикладами, плюс негативні й edit/recovery), 46/46 вибіркових регресій. Повний probe також пройшов із `/tmp/opencode` за абсолютним шляхом у Linux network namespace з одним `lo`; після наявного встановлення залежностей мережа не потрібна. Не повторювали весь продуктовий test/build/browser набір, оскільки probe не входить у штатний build і не змінює product/shared code.
+
+Точні SHA-256 джерел із [протоколу](test/fixtures/braille/README.md) в порядку завантаження з відповідних офіційних URL (оригінали не включено в Git):
+
+| Джерело | SHA-256 |
+| --- | --- |
+| ICEB GTM 2014 PDF / BRF | `49b6588882e512d9355e5337a43445d4748823a9e91839077fc2f33eadcad322` / `8ebf95a593241ed59cbe67bdcebcc372d3ecb82f30eb03801041d92bda251d6b` |
+| ICEB Rulebook 2024 / GTM 1.7 2025 PDF | `bf742499ee2eb3cbdf4914d97bbf0b2857bd3e91621f04a4990091b64e5a105e` / `d752f8a03adfc61bd9e55349526277b87961d9db8070107951634f97744391e4` |
+| ICEB GTM §3 (2018) PDF / BRF | `7367f7c4d55c8abc9f85ef56b3e01761881b94046b49b345a50c6ac8671b7dfa` / `5c0eacddc27a3bc4016eeabd63391b0c85a928302e5719c84c76103ed0100a7a` |
+| BANA Nemeth 2022 PDF / BRF ZIP / errata 2025 PDF | `eedef2a508f5b9b2ace5a7cb531f391fc14e19d3c7c1d976119fc20a8c12b263` / `9a662c7a23d7b8ab58119e9386c682c9ed2455d89009d5ce8a32e36de9a71a0b` / `f17e994ab8fa4a4511e8b2aa0c853cddeea0504a04b30ed086bc4d7a76245c1e` |
+| Liblouis v3.39.0 `en-us-brf.dis` (звірено лише cell encoding; не runtime) | `47ff9400f4b8a0206b0c1942e13c32b539d17ec099dcd1097873a1b9f5cb8b3c` |
+
+Для перевірки provenance: `curl -fsSL <URL> -o <file>` → `sha256sum <file>`; `pdftotext -layout <file.pdf> <file.txt>` для друкованих формул, `unzip -p nemeth.zip 'Nemeth2022BRF/26 Format.BRF' | sed -n '1566,1568p'` для просторового Nemeth. Parent звірив 64/64 маски Unicode з `en-us-brf.dis` і обидва опубліковані piecewise з відповідними BRF до і після нормалізації; `nn-review-high` не міг незалежно відкрити повний BANA PDF/ZIP і частину ICEB BRF своїми інструментами. Нові локальні посилання й anchors перевірено, `git diff --check` пройшов.
+
+Вибіркова актуальна перевірка Liblouis, не повтор R4 round-trip (Ubuntu `python3-louis`/`liblouis-data` `3.29.0-1build1`):
+
+```sh
+/usr/bin/python3 - <<'PY'
+import louis
+print(louis.version())
+for table, cells in [
+    ("en-ueb-math.ctb", "⠰⠰⠷⠭⠨⠌⠽⠾"),
+    ("en-ueb-g1.ctb,en-ueb-math.ctb", "⠰⠰⠷⠭⠨⠌⠽⠾"),
+    ("nemethdefs.cti", "⠠⠹⠹⠒⠌⠦⠼⠠⠌⠢⠠⠼"),
+]:
+    print(table, ascii(louis.backTranslateString(["unicode.dis", *table.split(",")], cells)))
+PY
+```
+### Виконання та витрати P8
+
+OpenCode `2.3.2`, спільний runtime; `session.get` підтвердив фактичні model/variant і той самий repo Location, `session/active` — виконання parent саме в цьому runtime. Один writer, два read-only children (review повторено в тому самому child), без нових worktree, Strata або API keys. Sol — ChatGPT allowance. Flash research: SearXNG search `403`, Exa fallback працював з одним `429`, відомі офіційні URL читалися напряму. Незалежний `nn-review-high` повторно прочитав виправлення й не знайшов блокера для публікації результату як **BLOCKED**; сам suite не запускав, це не Braille-експертиза.
+
+| Роль / призначення | Model / variant | Elapsed | Input / output / reasoning; cache read/write |
+| --- | --- | --- | --- |
+| `nn-route`: oracle, реалізація, перевірка й інтеграція | `openai/gpt-6.2-sol#high` | ≈21 хв до знімка, не повний час сесії | `330418 / 41840 / 8399; 5798656 / 0` |
+| `nn-review-flash`: офіційні джерела та умови кандидатів | `opencode/deepseek-v4.1-flash-free#default` | 287.8 с busy→idle | `161427 / 13003 / 13047; 1037952 / 0` |
+| `nn-review-high`: незалежні контрприклади й повторна перевірка одного раунду виправлень | `openai/gpt-6.2-sol#high` | 301.4 + 63.5 с busy→idle | `225219 / 6241 / 8124; 2068992 / 0` |
+
+Токени — поля runtime `session.message.list` для assistant/compaction на знімку перед комітом, не витрата квоти чи ціна. Parent відтворив первинні проблеми, закрив їх одним раундом змін і повторив релевантні перевірки; нових спроб із провайдерами чи паралельних writers не було.

@@ -48,12 +48,20 @@ export function NumericControl({store,parameter,label}:{store:DocumentStore;para
     <label>{label}<input aria-label={`Точне значення ${label}`} inputMode="decimal" type="text" value={draft??String(p.value)} disabled={disabled}
       aria-invalid={!!error} onFocus={()=>{base.current={value:p.value,epoch:store.getSnapshot().versions.documentEpoch};setDraft(String(p.value));}}
       onChange={e=>{if(draft===null)base.current={value:p.value,epoch:store.getSnapshot().versions.documentEpoch};setDraft(e.target.value);}}
-      onBlur={commit} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();commit();}if(e.key==='Escape'){e.preventDefault();setDraft(null);setError('');}}} /></label>
+       onBlur={commit} onKeyDown={e=>{
+         if(e.key==='Enter'){e.preventDefault();commit();}
+         if(e.key==='Escape'){
+           // A local edit gets first Escape. Otherwise let the containing
+           // native dialog handle Escape, just like a non-editor control.
+           if(error||draft!==null&&draft!==String(p.value))e.preventDefault();
+           setDraft(null);setError('');
+         }
+       }} /></label>
     <label className="network-range">Зміна {label}<input type="range" aria-label={`Слайдер ${label}`} min={p.slider.min} max={p.slider.max} step={p.slider.step} value={p.value} disabled={disabled}
       onPointerDown={e=>{suppressed.current=false;if(begin()){pointer.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);}}}
       onChange={e=>change(e.target.valueAsNumber)} onPointerUp={e=>{finish(!suppressed.current);pointer.current=null;if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}}
       onPointerCancel={()=>{suppressed.current=true;finish(false);pointer.current=null;}} onLostPointerCapture={()=>{finish(false);pointer.current=null;}}
-      onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();suppressed.current=true;finish(false);}else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key)){if(suppressed.current&&e.repeat){e.preventDefault();return;}if(pointer.current===null&&!e.repeat)suppressed.current=false;if(begin())key.current=e.key;}}}
+       onKeyDown={e=>{if(e.key==='Escape'){if(gesture.current){e.preventDefault();suppressed.current=true;finish(false);}}else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key)){if(suppressed.current&&e.repeat){e.preventDefault();return;}if(pointer.current===null&&!e.repeat)suppressed.current=false;if(begin())key.current=e.key;}}}
       onKeyUp={e=>{if(e.key===key.current){finish(!suppressed.current);key.current=null;suppressed.current=false;}}} onBlur={()=>finish(!suppressed.current)} /></label>
     {(p.value<p.slider.min||p.value>p.slider.max)&&<p>Значення {p.value} поза діапазоном слайдера. Воно використовується без змін.</p>}
     <details><summary>Діапазон {label}</summary>

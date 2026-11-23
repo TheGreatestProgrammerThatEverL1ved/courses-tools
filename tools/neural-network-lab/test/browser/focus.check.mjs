@@ -272,8 +272,9 @@ test('E1.5: modal, переходи між панелями й ізоляція 
       // Відкритий dialog не лишає обробника Escape чи Tab після unmount.
       await page.keyboard.press('Escape'); await page.keyboard.press('Tab');
       await page.evaluate(() => window.__fixture.mount()); await waitForPong(page);
-      // Workspace/session, file UI/controller and feature-command owners: all eight subscriptions must disappear on unmount.
-      assert.equal(await page.evaluate(() => window.__fixture.subscriptions()), 8);
+      // P7 playback added one owner to the eight workspace/file/session/feature
+      // subscriptions; all nine must still disappear on every unmount above.
+      assert.equal(await page.evaluate(() => window.__fixture.subscriptions()), 9);
       await nav(page, 'Нейромережа').press('Enter'); await page.keyboard.press('Tab'); await focused(opener(page));
     }
   });

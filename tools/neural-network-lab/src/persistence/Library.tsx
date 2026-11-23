@@ -20,6 +20,7 @@ const date = new Intl.DateTimeFormat('uk-UA', {dateStyle: 'short', timeStyle: 's
 export function Library({documentId, title, saveCurrent, openFile, validateFile, copyFile}: LibraryProps) {
   const disclosure = useRef<HTMLDetailsElement>(null);
   const trigger = useRef<HTMLElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const currentId = useRef(documentId);
   currentId.current = documentId;
   const active = useRef(false);
@@ -120,7 +121,8 @@ export function Library({documentId, title, saveCurrent, openFile, validateFile,
       <h2>Локальна бібліотека</h2>
       <p>Роботи зберігаються лише в цьому браузері. Для резервної копії експортуйте файл .nnlab.json.</p>
       <div className="local-library-buttons">
-        <button type="button" disabled={busy} onClick={() => {
+        <button type="button" ref={saveButton} aria-disabled={busy} onClick={() => {
+          if (active.current) return;
           resetDetails();
           void run(async () => {
             const expected = await library.readWork(documentId);
@@ -129,16 +131,20 @@ export function Library({documentId, title, saveCurrent, openFile, validateFile,
             else return save(null, documentId);
           });
         }}>Зберегти поточну роботу</button>
-        <button type="button" disabled={busy} onClick={() => { resetDetails(); void run(() => loadWorks(null)); }}>Оновити список</button>
+        <button type="button" aria-disabled={busy} onClick={() => {
+          if (active.current) return;
+          resetDetails(); void run(() => loadWorks(null));
+        }}>Оновити список</button>
       </div>
       {saveTarget?.documentId === documentId && <div className="local-library-confirm">
         <p>Додати поточну «{title}» до «{saveTarget.title}» після збереженої ревізії №{saveTarget.revisionCount}? Попередні ревізії залишаться в історії.</p>
         <div className="local-library-buttons">
           <button type="button" disabled={busy} onClick={() => {
+            saveButton.current?.focus();
             setSaveTarget(null);
             void run(() => save(saveTarget, documentId));
           }}>Додати ревізію</button>
-          <button type="button" disabled={busy} onClick={() => setSaveTarget(null)}>Скасувати</button>
+          <button type="button" disabled={busy} onClick={() => {saveButton.current?.focus();setSaveTarget(null);}}>Скасувати</button>
         </div>
       </div>}
       {busy && <p role="status">Виконуємо дію…</p>}

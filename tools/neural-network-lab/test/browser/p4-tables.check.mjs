@@ -12,8 +12,8 @@ test('P4 native tables: rectangular paste, cell formulas, dependent columns, his
  await paste(p.locator('math-field').first(),'-1\t1\n0\t\n2\t4');await current(p);
  const initial=await state(p),table=initial.document.items[0],id=table.id;assert.equal(table.kind,'table');assert.equal(initial.history.undoDepth,1);assert.deepEqual(points(await publication(p),table.columns[1].plotId),[[-1,1],[2,4]]);
  const grid=p.locator(`[data-table-id="${id}"]`),x=grid.getByLabel('Комірка x_1, рядок 2',{exact:true}),y=grid.getByLabel('Комірка y_1, рядок 2',{exact:true});
- await y.fill('1/0');await y.press('Enter');await current(p);assert.match(await grid.locator('[data-table-cell-id="'+table.columns[1].cells[1].id+'"]').innerText(),/domain-error/);assert.deepEqual(points(await publication(p),table.columns[1].plotId),[[-1,1],[2,4]]);
- await grid.getByLabel('Формула',{exact:true}).nth(1).check();const formula=grid.getByLabel('Формула y_1',{exact:true});await formula.fill('1/x_1');await formula.press('Enter');await current(p);assert.deepEqual(points(await publication(p),table.columns[1].plotId),[[-1,-1],[2,.5]]);assert.match(await grid.locator('tbody tr').nth(1).innerText(),/domain-error/);
+  await y.fill('1/0');await y.press('Enter');await current(p);assert.equal(await grid.locator('[data-table-cell-id="'+table.columns[1].cells[1].id+'"] [data-code]').getAttribute('data-code'),'domain-error');assert.deepEqual(points(await publication(p),table.columns[1].plotId),[[-1,1],[2,4]]);
+  await grid.getByLabel('Формула',{exact:true}).nth(1).check();const formula=grid.getByLabel('Формула y_1',{exact:true});await formula.fill('1/x_1');await formula.press('Enter');await current(p);assert.deepEqual(points(await publication(p),table.columns[1].plotId),[[-1,-1],[2,.5]]);assert.equal(await grid.locator('tbody tr').nth(1).locator('[data-code]').getAttribute('data-code'),'domain-error');
  const before=await state(p);await p.evaluate(()=>{window.__hold=true;});await x.fill('1');await x.press('Enter');await p.waitForFunction(()=>window.__delayed.length>0);await x.fill('2');await x.press('Enter');await p.evaluate(()=>{window.__hold=false;window.__delayed.splice(0).reverse().forEach(deliver=>{deliver();deliver();});});await current(p);assert.deepEqual(points(await publication(p),table.columns[1].plotId),[[-1,-1],[2,.5],[2,.5]]);assert.equal((await state(p)).history.undoDepth,before.history.undoDepth+2);
  await p.getByRole('button',{name:'Скасувати зміну списку',exact:true}).click();await current(p);assert.deepEqual(points(await publication(p),table.columns[1].plotId),[[-1,-1],[1,1],[2,.5]]);await p.getByRole('button',{name:'Повторити зміну списку',exact:true}).click();await current(p);
  await grid.getByLabel('Дії рядка 3 таблиці',{exact:true}).click();await grid.getByRole('button',{name:'Рядок 3 вище',exact:true}).click();await current(p);const reordered=(await state(p)).document.items[0];assert.deepEqual(reordered.rowIds,[table.rowIds[0],table.rowIds[2],table.rowIds[1]]);assert.equal(reordered.columns[0].cells[2].id,table.columns[0].cells[1].id);
@@ -32,4 +32,52 @@ test('P4 native tables: rectangular paste, cell formulas, dependent columns, his
  await p.locator('.header-menu > summary[aria-label="Файл демонстрації"]').click();const download=p.waitForEvent('download');await p.getByRole('button',{name:'Експортувати демонстрацію',exact:true}).click();const file=await download,path=join(h.artifacts,'tables.nnlab.json');await file.saveAs(path);const saved=(await state(p)).document;
  await x.fill('3');await x.press('Enter');await current(p);await p.getByLabel('Файл .nnlab.json',{exact:true}).setInputFiles(path);await p.getByRole('button',{name:'Замінити',exact:true}).click();await p.waitForFunction(()=>window.__plot.store.getSnapshot().versions.documentEpoch===1);await current(p);assert.deepEqual((await state(p)).document,saved);assert.deepEqual(points(await publication(p),generated.columns[1].plotId),Array.from({length:8},(_,i)=>[i+1,2]));
  console.log('P4 table captures:',h.artifacts);
+});
+
+test('P11 table draft: focused Enter, normalized/rejected edits, TSV supersession and IME', {timeout: 90000}, async t=>{
+ const h=await createPlotHarness(t,'p11-table-draft'),p=await h.open(t);
+ await paste(p.locator('math-field').first(),'1\t2\n4\t5');
+ await current(p);
+ const grid=p.locator('.data-table-editor');
+ const model=async()=>{const s=await state(p);return {table:s.document.items[0],depth:s.history.undoDepth};};
+ const initial=await model(), ids=table=>table.columns.flatMap(c=>[c.id,...c.cells.map(v=>v.id)]);
+ const x=grid.getByLabel('Комірка x_1, рядок 1',{exact:true}), y=grid.getByLabel('Комірка y_1, рядок 1',{exact:true});
+ const firstName=grid.getByLabel('Ім’я стовпця 1'), secondName=grid.getByLabel('Ім’я стовпця 2');
+ await firstName.fill('y_1');await firstName.press('Enter');
+ await grid.getByRole('alert').waitFor();
+ assert.equal(await firstName.inputValue(),'x_1');
+ assert.deepEqual(await model(),initial);
+ await x.fill(' 1 ');await x.press('Enter');
+ assert.equal(await x.evaluate(el=>el===document.activeElement),true);
+ assert.equal(await x.inputValue(),'1');
+ await p.keyboard.press('Tab');
+ assert.deepEqual(await model(),initial);
+
+ await x.fill('9');await paste(x,'1\t3');await p.keyboard.press('Tab');await current(p);
+ const pasted=await model();
+ assert.deepEqual(pasted.table.columns.map(c=>c.cells[0].source),['1','3']);
+ assert.deepEqual(ids(pasted.table),ids(initial.table));
+ assert.equal(pasted.depth,initial.depth+1);
+ await p.getByRole('button',{name:'Скасувати зміну списку',exact:true}).click();await current(p);
+ assert.deepEqual(await model(),initial);
+ assert.equal(await y.inputValue(),'2');
+
+ await x.fill('8');
+ for(const key of ['Enter','Escape']) {
+  assert.equal(await x.evaluate((el,key)=>el.dispatchEvent(new KeyboardEvent('keydown',{key,isComposing:true,bubbles:true,cancelable:true})),key),true);
+  assert.deepEqual(await model(),initial);
+  assert.equal(await x.inputValue(),'8');
+ }
+ await x.press('Enter');await p.keyboard.press('Tab');await current(p);
+ const after=await model();
+ assert.equal(after.table.columns[0].cells[0].source,'8');
+ assert.equal(after.depth,initial.depth+1);
+ assert.deepEqual(ids(after.table),ids(initial.table));
+
+ await secondName.fill('z_1');await secondName.press('Enter');await current(p);
+ await firstName.fill('y_1');await firstName.press('Enter');await current(p);
+ const renamed=await model();
+ assert.deepEqual(renamed.table.columns.map(c=>c.symbol),['y_1','z_1']);
+ assert.equal(renamed.depth,after.depth+2);
+ assert.deepEqual(ids(renamed.table),ids(initial.table));
 });

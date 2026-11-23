@@ -18,7 +18,7 @@ export function fromBase64(text:string,expected:number):Uint8Array{
  return bytes;
 }
 export function pngDimensions(bytes:Uint8Array):{width:number;height:number}{
- const signature=[137,80,78,71,13,10,26,10];if(bytes.length<33||signature.some((v,i)=>bytes[i]!==v)||String.fromCharCode(...bytes.subarray(12,16))!=='IHDR')throw Error('MIME/signature ресурсу не відповідає PNG.');
+ const signature=[137,80,78,71,13,10,26,10];if(bytes.length<33||signature.some((v,i)=>bytes[i]!==v)||String.fromCharCode(...bytes.subarray(12,16))!=='IHDR')throw Error('Файл пошкоджено або його вміст не відповідає формату PNG.');
  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);if(view.getUint32(8)!==13)throw Error('Некоректний PNG IHDR.');
  const width=view.getUint32(16),height=view.getUint32(20);if(!width||!height||width*height>FILE_LIMITS.maxPixels)throw Error('Перевищено pixel budget або некоректні розміри PNG.');
  return {width,height};
@@ -64,7 +64,7 @@ function staticPng(bytes:Uint8Array) {
 }
 
 function jpegDimensions(bytes:Uint8Array) {
- const invalid=()=>Error('MIME/signature або заголовок ресурсу не відповідає JPEG.');
+ const invalid=()=>Error('Файл пошкоджено або його вміст не відповідає формату JPEG.');
  if(bytes[0]!==0xff||bytes[1]!==0xd8)throw invalid();
  const view=viewOf(bytes);
  let result:ReturnType<typeof dimensions>|undefined,scan=false,hasScan=false;
@@ -93,7 +93,7 @@ function jpegDimensions(bytes:Uint8Array) {
 // RIFF bounds and both canvas/payload dimensions are checked before decode.
 // An animation flag or animation chunk (even without its flag) is refused.
 function webpDimensions(bytes:Uint8Array) {
- const invalid=()=>Error('MIME/signature або заголовок ресурсу не відповідає WebP.');
+ const invalid=()=>Error('Файл пошкоджено або його вміст не відповідає формату WebP.');
  const view=viewOf(bytes),u24=(p:number)=>bytes[p]+(bytes[p+1]<<8)+(bytes[p+2]<<16);
  if(bytes.length<20||ascii(bytes,0)!=='RIFF'||ascii(bytes,8)!=='WEBP'||view.getUint32(4,true)!==bytes.length-8)throw invalid();
  let canvas:ReturnType<typeof dimensions>|undefined,payload:typeof canvas;

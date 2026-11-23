@@ -5,7 +5,7 @@ import { numericLiteral } from '../../calculator/scalar-literal.ts';
 import { copySlider } from '../../state/items.ts';
 
 export function NumericControl({store,parameter,label}:{store:DocumentStore;parameter:Parameter;label:string}){
-  const [draft,setDraft]=useState<string|null>(null),[error,setError]=useState('');
+  const [draft,setDraft]=useState<string|null>(null),[error,setError]=useState(''),[limitError,setLimitError]=useState('');
   const [limits,setLimits]=useState({min:String(parameter.slider.min),max:String(parameter.slider.max),step:String(parameter.slider.step)});
   const base=useRef({value:parameter.value,epoch:store.getSnapshot().versions.documentEpoch});
   const gesture=useRef<{token:object;epoch:number;frame?:number;value?:number}|null>(null);
@@ -65,12 +65,13 @@ export function NumericControl({store,parameter,label}:{store:DocumentStore;para
       onKeyUp={e=>{if(e.key===key.current){finish(!suppressed.current);key.current=null;suppressed.current=false;}}} onBlur={()=>finish(!suppressed.current)} /></label>
     {(p.value<p.slider.min||p.value>p.slider.max)&&<p>Значення {p.value} поза діапазоном слайдера. Воно використовується без змін.</p>}
     <details><summary>Діапазон {label}</summary>
-      {(['min','max','step'] as const).map(k=><label key={k}>{k}<input aria-label={`${k} ${label}`} value={limits[k]} onChange={e=>setLimits({...limits,[k]:e.target.value})} disabled={disabled} /></label>)}
+      {(['min','max','step'] as const).map(k=><label key={k}>{k}<input aria-label={`${k} ${label}`} value={limits[k]} onChange={e=>{setLimits({...limits,[k]:e.target.value});setLimitError('');}} disabled={disabled} /></label>)}
       <button type="button" disabled={disabled} onClick={()=>{try{
         const min=numericLiteral(limits.min),max=numericLiteral(limits.max),step=numericLiteral(limits.step);
         if(min===undefined||max===undefined||step===undefined)throw Error('Межі мають бути скінченними числами.');
-        store.dispatch({type:'network-slider',id:p.id,settings:copySlider({min,max,step})});setError('');
-      }catch(e){setError((e as Error).message);}}}>Застосувати діапазон</button>
+        store.dispatch({type:'network-slider',id:p.id,settings:copySlider({min,max,step})});setLimitError('');
+      }catch(e){setLimitError((e as Error).message);}}}>Застосувати діапазон</button>
+      {limitError&&<p role="alert">{limitError}</p>}
     </details>
     {error&&<p role="alert">{error}</p>}
   </div>;

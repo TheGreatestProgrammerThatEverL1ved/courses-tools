@@ -317,6 +317,21 @@ test('P11 production keyboard routes at native Chrome 200%', { timeout: 90000 },
   await networkDialog.waitFor({state: 'hidden'});
   await assertFocus(inspector, 'network modal return');
 
+  await press(page, 'Enter');
+  const bounds = networkDialog.getByText('Діапазон w x1 → h1,1', {exact:true});
+  await enter(page, bounds, 12);
+  const min = networkDialog.getByLabel('min w x1 → h1,1', {exact:true});
+  await tab(page, min, 3);
+  await press(page, 'Control+a');
+  await page.keyboard.type('6'); // C1 max = 5
+  await enter(page, networkDialog.getByRole('button',{name:'Застосувати діапазон',exact:true}).first(), 5);
+  await networkDialog.getByRole('alert').waitFor();
+  await tabToControl(page, weight, 6, 'Shift+Tab');
+  assert.equal(await weight.getAttribute('aria-invalid'), 'false', 'range error belongs to the range, not the exact field');
+  await press(page, 'Escape');
+  await networkDialog.waitFor({state: 'hidden'});
+  await assertFocus(inspector, 'range error does not trap the exact input');
+
   await jump('Функції');
   const add = target(page, 'Додати вираз');
   await enter(page, add, 12);

@@ -18,6 +18,8 @@ import { FILE_FORMAT, SCHEMA_VERSION, MATH_SEMANTICS_VERSION, STATISTICS_MATH_VE
 import type { PortableWork, PreparedWork, ResourceRecord } from './schema.ts';
 import { validateStructure } from './validate.ts';
 import { migrateReleased } from './migrate.ts';
+import { hasToneBinding } from '../interaction/model.ts';
+import { TONE_BINDING_CAPABILITY } from './schema.ts';
 
 // Duplicates may share verified immutable samples in memory. The portable
 // tree has a distinct data occurrence for each owner and each sampled value.
@@ -46,6 +48,7 @@ export function portableState(work:PreparedWork,resources:readonly ResourceRecor
     case IMAGE_CAPABILITY:return !!d.images?.length;
     case RASTER_CAPABILITY:return resources.some(asset=>asset.mediaType!=='image/png');
     case INTERACTION_CAPABILITY:return !!d.interaction;
+    case TONE_BINDING_CAPABILITY:return hasToneBinding(d.interaction?.tone);
    case 'plot.paired-features.v1':return d.items.some(i=>i.kind==='math'&&i.featureBinding?.secondInterval);
    case 'plot.implicit-features.v1':return d.items.some(i=>i.kind==='math'&&i.featureBinding?.spatial);
    case 'plot.family-features.v1':return d.items.some(i=>i.kind==='math'&&i.featureBinding?.branches);

@@ -86,7 +86,7 @@ test('P7 settings guard is inert and animation traversal has explicit end, resta
 
 test('P7 single timer applies no backlog against stale publications; pause, undo and import invalidate delivered closures',async()=>{
   const store=storeFixture(),clock=manualClock();let accepted=frame(store),traces=0;
-  const player=createPlayback(store,()=>accepted,clock.clock,{play:async()=>true,stop(){traces++;},dispose(){}});
+  const player=createPlayback(store,()=>accepted,clock.clock,{play:async()=>true,update(){},stop(){traces++;},dispose(){}});
   player.toggleTicker();player.toggleSlider('a');assert.equal(clock.pending.size,1);
   clock.advance(10000);
   assert.deepEqual([value(store,'a'),value(store,'b')],[1,1]);
@@ -148,7 +148,7 @@ test('P7 ticker and animation both advance across interleaved 75ms accepted fram
   const store=storeFixture(),clock=manualClock();
   store.dispatch({type:'set-interaction',settings:{...interaction,actions:[{...action,assignments:[{targetId:'m',operation:'multiply',operand:{value:-1}}]}]}});
   let accepted=frame(store);
-  const player=createPlayback(store,()=>accepted,clock.clock,{play:async()=>true,stop(){},dispose(){}});
+  const player=createPlayback(store,()=>accepted,clock.clock,{play:async()=>true,update(){},stop(){},dispose(){}});
   player.toggleTicker();player.toggleSlider('a');
   clock.advance(100);assert.deepEqual([value(store,'a'),value(store,'m')],[0,-3]);
   clock.advance(50);assert.deepEqual([value(store,'a'),value(store,'m')],[0,-3]);
@@ -164,7 +164,7 @@ test('P7 ticker and animation both advance across interleaved 75ms accepted fram
 
 test('P7 reentrant pause at the Tone status notification cannot create an audio voice',async()=>{
   const store=storeFixture();let starts=0;
-  const player=createPlayback(store,()=>frame(store),manualClock().clock,{play:async()=>{starts++;return true;},stop(){},dispose(){}});
+  const player=createPlayback(store,()=>frame(store),manualClock().clock,{play:async()=>{starts++;return true;},update(){},stop(){},dispose(){}});
   player.subscribe(()=>{if(player.getSnapshot().tone)player.pauseAll();});
   await player.toggleTone();assert.equal(starts,0);assert.equal(player.getSnapshot().tone,false);
   player.dispose();

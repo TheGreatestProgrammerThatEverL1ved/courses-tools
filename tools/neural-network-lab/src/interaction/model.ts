@@ -4,7 +4,8 @@ export type SliderAnimation = Readonly<{itemId:string; mode:'loop'|'once'|'bounc
 export type Assignment = Readonly<{targetId:string|null; operation:'set'|'add'|'multiply'; operand:Readonly<{value:number}|{itemId:string}>}>;
 export type Action = Readonly<{id:string; label:string; assignments:readonly Assignment[]}>;
 export type TickerSettings = Readonly<{actionId:string|null; intervalMs:number}>;
-export type ToneSettings = Readonly<{waveform:'sine'|'triangle'|'square'|'sawtooth'; frequency:number; volume:number; duration:number}>;
+export type ToneParameters = Readonly<{waveform:'sine'|'triangle'|'square'|'sawtooth'; frequency:number; volume:number; duration:number}>;
+export type ToneSettings = ToneParameters & Readonly<{frequencyItemId?:string; volumeItemId?:string}>;
 export type InteractionSettings = Readonly<{
   animations:readonly SliderAnimation[];
   actions:readonly Action[];
@@ -48,11 +49,16 @@ function unique<T>(values:readonly T[], key:(value:T)=>string):readonly T[]{
   if(new Set(values.map(key)).size!==values.length)throw Error('Повторений ідентифікатор інтерактивності.');
   return values;
 }
+export const hasToneBinding=(tone:ToneSettings|null|undefined)=>tone?.frequencyItemId!==undefined||tone?.volumeItemId!==undefined;
+export function toneSignal(frequency:unknown,volume:unknown){
+  return {frequency:number(frequency,20,12000,'частота (Гц)'),volume:number(volume,0,1,'гучність')};
+}
 export function copyTone(value:unknown):ToneSettings{
-  plain(value,['waveform','frequency','volume','duration']);
+  plain(value,['waveform','frequency','volume','duration'],['frequencyItemId','volumeItemId']);
   return Object.freeze({waveform:oneOf(value.waveform,['sine','square','sawtooth','triangle']),
-    frequency:number(value.frequency,20,12000,'частота (Гц)'),volume:number(value.volume,0,1,'гучність'),
-    duration:number(value.duration,0.02,10,'тривалість (с)')});
+    ...toneSignal(value.frequency,value.volume),duration:number(value.duration,0.02,10,'тривалість (с)'),
+    ...(Object.hasOwn(value,'frequencyItemId')?{frequencyItemId:id(value.frequencyItemId)}:{}),
+    ...(Object.hasOwn(value,'volumeItemId')?{volumeItemId:id(value.volumeItemId)}:{})});
 }
 function copyAssignment(value:unknown):Assignment{
   plain(value,['targetId','operation','operand']);const operand=value.operand;

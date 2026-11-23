@@ -155,6 +155,9 @@ export function copyPreparedWork(work: PreparedWork, title: string): PreparedWor
     }
   });
   if (document.interaction?.ticker?.actionId != null) reserve(document.interaction.ticker.actionId);
+  const tone = document.interaction?.tone;
+  if (tone?.frequencyItemId !== undefined) reserve(tone.frequencyItemId);
+  if (tone?.volumeItemId !== undefined) reserve(tone.volumeItemId);
   work.resources.forEach(asset => reserve(asset.id));
 
   const fresh = () => {
@@ -185,6 +188,10 @@ export function copyPreparedWork(work: PreparedWork, title: string): PreparedWor
         })),
       })),
       ticker: interaction.ticker && {...interaction.ticker, actionId: optional(interaction.ticker.actionId)},
+      ...(tone ? {tone: {...tone,
+        ...(tone.frequencyItemId !== undefined ? {frequencyItemId: id(tone.frequencyItemId)} : {}),
+        ...(tone.volumeItemId !== undefined ? {volumeItemId: id(tone.volumeItemId)} : {}),
+      }} : {}),
     }} : {}),
   };
   const selection = work.selection;

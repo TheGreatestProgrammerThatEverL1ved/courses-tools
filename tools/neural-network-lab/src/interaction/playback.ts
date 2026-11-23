@@ -1,18 +1,67 @@
+import type { EvaluatedRow } from '../calculator/dependencies.ts';
 import type { PlotDisplay } from '../plot/session.ts';
-import type { DocumentStore } from '../state/store.ts';
+import type { DocumentStore, StoreSnapshot } from '../state/store.ts';
 import { dependencyClosure, planAction, writableSlider } from './actions.ts';
 import type { CurrentRows, ValueCommand } from './actions.ts';
 import { createTonePlayer } from './audio.ts';
 import { onPauseWorkPlayback, workPlaybackHeld } from './boundary.ts';
-import { emptyInteraction } from './model.ts';
-import type { SliderAnimation, TickerSettings } from './model.ts';
+import { emptyInteraction, hasToneBinding, toneSignal } from './model.ts';
+import type { SliderAnimation, TickerSettings, ToneParameters, ToneSettings } from './model.ts';
 import { animationStep } from './slider-animation.ts';
 
 type Clock={now():number;set(callback:()=>void,delay:number):number;clear(id:number):void};
 const browserClock:Clock={now:()=>performance.now(),set:(callback,delay)=>window.setTimeout(callback,delay),clear:id=>window.clearTimeout(id)};
-type Player=Pick<ReturnType<typeof createTonePlayer>,'play'|'stop'|'dispose'>;
+type Player=Pick<ReturnType<typeof createTonePlayer>,'play'|'update'|'stop'|'dispose'>;
 export type PlaybackView=Readonly<{animations:readonly string[];ticker:boolean;tone:boolean;errors:Readonly<Record<string,string>>}>;
 export const stoppedPlayback:PlaybackView=Object.freeze({animations:Object.freeze([]),ticker:false,tone:false,errors:Object.freeze({})});
+
+function tonePublication(snapshot:StoreSnapshot,state:PlotDisplay|undefined){
+  if(snapshot.history.transactionActive||!state||state.phase==='waiting'||state.analysisPhase==='waiting'||
+    state.calculationVersions!==snapshot.versions)return;
+  return state.calculation;
+}
+
+export function toneSourceOptions(snapshot:StoreSnapshot,state:PlotDisplay|undefined){
+  const frame=tonePublication(snapshot,state);
+  if(!frame?.ok)return [];
+  const rows=new Map(frame.value.rows.map(row=>[row.id,row]));
+  let index=0;
+  return snapshot.document.items.flatMap(item=>{
+    if(item.kind!=='math')return [];
+    const row=rows.get(item.id),title=`${++index}. ${item.source.slice(0,70)}`;
+    return toneSourceValue(item.source,row)!==undefined?[{id:item.id,title}]:[];
+  });
+}
+
+function toneSourceValue(source:string,row:EvaluatedRow|undefined){
+  if(row?.source===source&&row.result.ok&&row.result.value.kind==='scalar'&&Number.isFinite(row.result.value.value))
+    return row.result.value.value;
+}
+
+// Only scalar results from the accepted calculator document can provide a
+// value. The authored item is used solely to check identity, never to compute.
+function resolveTone(tone:ToneSettings,snapshot:StoreSnapshot,state:PlotDisplay|undefined):ToneParameters|undefined{
+  const {waveform,duration,frequency,volume,frequencyItemId,volumeItemId}=tone;
+  if(!hasToneBinding(tone))return {waveform,duration,frequency,volume};
+  if(snapshot.history.transactionActive)return;
+  const source=(id:string|undefined,name:string)=>{
+    if(id===undefined)return;
+    const item=snapshot.document.items.find(candidate=>candidate.id===id);
+    if(item?.kind!=='math')throw Error(`Рядок для параметра «${name}» відсутній.`);
+    if(!item.source.trim())throw Error(`Рядок для параметра «${name}» порожній.`);
+    return item;
+  };
+  const hz=source(frequencyItemId,'частота'),gain=source(volumeItemId,'гучність');
+  const frame=tonePublication(snapshot,state);
+  if(!frame)return;
+  if(!frame.ok)throw Error('Не вдалося обчислити джерела тону.');
+  const read=(item:NonNullable<typeof hz>,name:string)=>{
+    const value=toneSourceValue(item.source,frame.value.rows.find(row=>row.id===item.id));
+    if(value===undefined)throw Error(`Джерело для параметра «${name}» не є скінченним числом.`);
+    return value;
+  };
+  return {waveform,duration,...toneSignal(hz?read(hz,'частота'):frequency,gain?read(gain,'гучність'):volume)};
+}
 
 export function createPlayback(store:DocumentStore,readDisplay:()=>PlotDisplay|undefined,clock=browserClock,audio:Player=createTonePlayer()){
   type Lane={due:number;serviced:number};
@@ -20,7 +69,7 @@ export function createPlayback(store:DocumentStore,readDisplay:()=>PlotDisplay|u
   type Tick=Lane&{settings:TickerSettings;actionKey:string};
   const animations=new Map<string,Animated>();
   let ticker:Tick|undefined;
-  let voice:{key:string}|undefined;
+  let voice:{key:string;tone:ToneSettings;signal:ToneParameters}|undefined;
   let view=stoppedPlayback,errors:Record<string,string>=Object.create(null);
   const listeners=new Set<()=>void>();
   let generation=0,handle:number|undefined,disposed=false,group:object={},lastService=0;
@@ -60,6 +109,16 @@ export function createPlayback(store:DocumentStore,readDisplay:()=>PlotDisplay|u
     const changed=animations.size>0||!!ticker||!!voice;
     unschedule();animations.clear();ticker=undefined;voice=undefined;group={};
     audio.stop();if(changed)publish();
+  }
+  function refreshTone(){
+    const ticket=voice,snapshot=store.getSnapshot();
+    if(disposed||!ticket||!hasToneBinding(ticket.tone)||snapshot.versions.documentEpoch!==epoch||workPlaybackHeld(store)||
+      ticket.key!==JSON.stringify(settings().tone))return;
+    try{
+      const next=resolveTone(ticket.tone,snapshot,readDisplay());
+      if(!next||next.frequency===ticket.signal.frequency&&next.volume===ticket.signal.volume)return;
+      audio.update(next.frequency,next.volume);ticket.signal=next;
+    }catch(error){voice=undefined;audio.stop();message('tone',error);publish();}
   }
   function advance(){
     const now=clock.now(),rows=readRows(),snapshot=store.getSnapshot();
@@ -129,6 +188,7 @@ export function createPlayback(store:DocumentStore,readDisplay:()=>PlotDisplay|u
     }
     if(voice&&voice.key!==JSON.stringify(settings().tone)){voice=undefined;audio.stop();changed=true;}
     if(changed){if(!animations.size&&!ticker)group={};schedule();publish();}
+    refreshTone();
   });
   function perform(key:string,action:()=>void){
     if(disposed)return;
@@ -141,6 +201,7 @@ export function createPlayback(store:DocumentStore,readDisplay:()=>PlotDisplay|u
     getSnapshot:()=>view,
     subscribe(listener:()=>void){listeners.add(listener);return ()=>listeners.delete(listener);},
     pauseAll,
+    refreshTone,
     run(id:string){perform(`action:${id}`,()=>{
       const action=settings().actions.find(a=>a.id===id);if(!action)throw Error('Дія відсутня.');
       const commands=planAction(action,store.getSnapshot().document,requireRows());
@@ -168,11 +229,20 @@ export function createPlayback(store:DocumentStore,readDisplay:()=>PlotDisplay|u
       if(workPlaybackHeld(store)){message('tone','Спочатку завершіть відкриття роботи.');publish();return;}
       const tone=settings().tone;
       if(!tone){message('tone','Спочатку збережіть параметри тону.');publish();return;}
-      const ticket={key:JSON.stringify(tone)};voice=ticket;publish();
-      if(disposed||voice!==ticket||workPlaybackHeld(store))return;
-      const finished=()=>{if(!disposed&&voice===ticket){voice=undefined;publish();}};
-      try{if(!await audio.play(tone,finished))finished();}
-      catch(error){if(!disposed&&voice===ticket){message('tone',error);finished();}}
+      const read=()=>{
+        const signal=resolveTone(tone,store.getSnapshot(),readDisplay());
+        if(!signal)throw Error('Дочекайтеся актуального обчислення джерел тону.');
+        return signal;
+      };
+      try{
+        const ticket={key:JSON.stringify(tone),tone,signal:read()};voice=ticket;publish();
+        if(disposed||voice!==ticket||workPlaybackHeld(store))return;
+        const finished=()=>{if(!disposed&&voice===ticket){voice=undefined;publish();}};
+        try{
+          const live=hasToneBinding(tone)?{read:()=>ticket.signal=read(),gain:tone.volumeItemId!==undefined}:undefined;
+          if(!await audio.play(ticket.signal,finished,live))finished();
+        }catch(error){if(!disposed&&voice===ticket){message('tone',error);finished();}}
+      }catch(error){message('tone',error);publish();}
     },
     dispose(){if(disposed)return;disposed=true;unschedule();offPause();offStore();audio.dispose();animations.clear();ticker=undefined;voice=undefined;listeners.clear();},
   };

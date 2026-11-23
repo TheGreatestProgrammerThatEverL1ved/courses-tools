@@ -17,6 +17,8 @@ import { assertPortableData, exact, FILE_FORMAT, SCHEMA_VERSION, MATH_SEMANTICS_
 import type { PortableWork } from './schema.ts';
 import {mathCapabilities,requiresExtendedMath} from './math-capability.ts';
 import {isImageMediaType} from '../resources/images.ts';
+import { hasToneBinding } from '../interaction/model.ts';
+import { TONE_BINDING_CAPABILITY } from './schema.ts';
 
 /** Structural validation deliberately does not require source to parse: invalid
  * mathematical drafts are data and receive isolated runtime diagnostics later. */
@@ -68,6 +70,7 @@ export function validateStructure(input:unknown):PortableWork {
   for(const layer of d.network.layers){exact(layer,['id','activation','neurons']);if(!Array.isArray(layer.neurons))throw Error('Потрібні нейрони.');for(const n of layer.neurons){exact(n,['id','bias','weights']);parameter(n.bias);if(!Array.isArray(n.weights))throw Error('Потрібні ваги.');n.weights.forEach(w=>parameter(w,true));}}
  }
   const document=copyDocument(d as unknown as LabDocument);
+  if(hasToneBinding(document.interaction?.tone))need(TONE_BINDING_CAPABILITY);
   const math=mathCapabilities(document);
   const declared=input.requiredCapabilities as string[];
   if(!statisticsVersion&&(math.randomSamples||math.preStatistics||declared.includes(STATISTICS_CAPABILITY)||declared.includes(RANDOM_SAMPLES_CAPABILITY)))

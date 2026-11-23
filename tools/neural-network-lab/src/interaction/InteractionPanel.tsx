@@ -6,13 +6,13 @@ import type { PlotDisplay } from '../plot/session.ts';
 import type { DocumentStore, StoreSnapshot } from '../state/store.ts';
 import { defaultTone, emptyInteraction, MAX_ACTIONS, MAX_ANIMATIONS, MAX_ASSIGNMENTS } from './model.ts';
 import type { Action, Assignment, InteractionSettings, SliderAnimation, ToneSettings } from './model.ts';
-import { createPlayback, stoppedPlayback } from './playback.ts';
+import { createPlayback, stoppedPlayback, toneSourceOptions } from './playback.ts';
 import type { Playback } from './playback.ts';
 
 function field(data:FormData,key:string){return String(data.get(key)??'');}
 function decimal(data:FormData,key:string){const value=field(data,key).trim();if(!value)throw Error('Заповніть числове поле.');return Number(value);}
 
-export function InteractionPanel({store,snapshot,readDisplay}:{store:DocumentStore;snapshot:StoreSnapshot;readDisplay:()=>PlotDisplay|undefined}){
+export function InteractionPanel({store,snapshot,readDisplay,calculation}:{store:DocumentStore;snapshot:StoreSnapshot;readDisplay:()=>PlotDisplay|undefined;calculation?:PlotDisplay}){
   const controller=useRef<Playback|null>(null),[view,setView]=useState(stoppedPlayback);
   const [error,setError]=useState(''),[animationTarget,setAnimationTarget]=useState(''),[expanded,setExpanded]=useState(false);
   const actionGroup=useId();
@@ -28,6 +28,7 @@ export function InteractionPanel({store,snapshot,readDisplay}:{store:DocumentSto
     const off=player.subscribe(()=>setView(player.getSnapshot()));
     return ()=>{off();controller.current=null;player.dispose();};
   },[store,readDisplay]);
+  useLayoutEffect(()=>{controller.current?.refreshTone();},[calculation]);
   function edit(patch:Partial<InteractionSettings>){
     store.dispatch({type:'set-interaction',settings:{...(store.getSnapshot().document.interaction??emptyInteraction),...patch}});
   }
@@ -37,6 +38,7 @@ export function InteractionPanel({store,snapshot,readDisplay}:{store:DocumentSto
   }
   function animation(setting:SliderAnimation){edit({animations:[...config.animations.filter(a=>a.itemId!==setting.itemId),setting]});}
   const targetOptions=rows.filter(row=>row.target);
+  const toneOptions=expanded?toneSourceOptions(snapshot,calculation):[];
   const errors=Object.entries(view.errors);
   return <section className="interaction-panel" aria-label="Інтерактивність демонстрації">
     <button type="button" onClick={()=>controller.current?.pauseAll()}>Призупинити все</button>
@@ -87,15 +89,21 @@ export function InteractionPanel({store,snapshot,readDisplay}:{store:DocumentSto
       </section>
       <section aria-label="Тон">
         <h3>Тон</h3>
-        <form key={JSON.stringify(config.tone)} onSubmit={e=>submit(e,data=>edit({tone:{
-          waveform:field(data,'waveform') as ToneSettings['waveform'],frequency:decimal(data,'frequency'),volume:decimal(data,'volume'),duration:decimal(data,'duration'),
-        }}))}>
+        <form key={JSON.stringify(config.tone)} onSubmit={e=>submit(e,data=>{
+          const frequencyItemId=field(data,'frequencyItemId'),volumeItemId=field(data,'volumeItemId');
+          edit({tone:{waveform:field(data,'waveform') as ToneSettings['waveform'],frequency:decimal(data,'frequency'),
+            volume:decimal(data,'volume'),duration:decimal(data,'duration'),
+            ...(frequencyItemId?{frequencyItemId}:{}),...(volumeItemId?{volumeItemId}:{})}});
+        })}>
           <label>Форма хвилі <select name="waveform" defaultValue={(config.tone??defaultTone).waveform}>
             <option value="sine">Синус</option><option value="triangle">Трикутна</option><option value="square">Прямокутна</option><option value="sawtooth">Пилкоподібна</option>
           </select></label>
+          <ToneSource name="frequencyItemId" label="Джерело частоти" saved={config.tone?.frequencyItemId} options={toneOptions}/>
           <label>Частота (Гц) <input name="frequency" type="number" min={20} max={12000} step="any" required defaultValue={(config.tone??defaultTone).frequency}/></label>
+          <ToneSource name="volumeItemId" label="Джерело гучності" saved={config.tone?.volumeItemId} options={toneOptions}/>
           <label>Гучність (0–1) <input name="volume" type="number" min={0} max={1} step="any" required defaultValue={(config.tone??defaultTone).volume}/></label>
           <label>Тривалість (с) <input name="duration" type="number" min={0.02} max={10} step="any" required defaultValue={(config.tone??defaultTone).duration}/></label>
+          <p>Числові поля частоти й гучності діють, коли відповідне джерело — «Число».</p>
           <button disabled={busy}>Застосувати тон</button>
         </form>
         <button type="button" disabled={busy&&!view.tone} onClick={()=>{void controller.current?.toggleTone();}}>{view.tone?'Вимкнути звук':'Відтворити тон'}</button>
@@ -103,6 +111,18 @@ export function InteractionPanel({store,snapshot,readDisplay}:{store:DocumentSto
     </details>
     {(error||errors.length>0)&&<div role="alert">{error&&<p>{error}</p>}{errors.map(([key,message])=><p key={key}>{key==='ticker'?'Ticker: ':key==='tone'?'Тон: ':key.startsWith('action:')?`${config.actions.find(a=>`action:${a.id}`===key)?.label??'Дія'}: `:'Анімація: '}{message}</p>)}</div>}
   </section>;
+}
+
+function ToneSource({name,label,saved,options}:{
+  name:string;label:string;saved?:string;options:readonly {id:string;title:string}[];
+}){
+  const [selected,setSelected]=useState(saved??'');
+  const labelId=useId();
+  return <label><span id={labelId}>{label}</span><select aria-labelledby={labelId} name={name} value={selected} onChange={e=>setSelected(e.currentTarget.value)}>
+    <option value="">Число</option>
+    {selected&&!options.some(row=>row.id===selected)&&<option value={selected}>Рядок недоступний</option>}
+    {options.map(row=><option key={row.id} value={row.id}>{row.title}</option>)}
+  </select></label>;
 }
 
 function ActionEditor({action,rows,busy,group,save,remove,run}:{

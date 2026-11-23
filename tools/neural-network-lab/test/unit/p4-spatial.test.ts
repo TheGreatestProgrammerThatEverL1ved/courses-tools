@@ -70,6 +70,19 @@ test('P4 negated nonlinear regions preserve complements and inclusive boundary s
  const outside=await run('not (x^2+y^2<1)');assert.equal(outside.status,'sampled');assert.equal(belongs(outside,[.17,.24]),false);assert.equal(belongs(outside,[1.7,.2]),true);assert.ok(outside.boundaryKinds?.every(kind=>kind==='inclusive'));
  const quadrant=await run('not (x>0 or y>=0)');assert.equal(quadrant.status,'sampled');assert.equal(belongs(quadrant,[-1,-1]),true);assert.equal(belongs(quadrant,[1,-1]),false);assert.equal(belongs(quadrant,[-1,1]),false);assert.ok(quadrant.boundaryKinds?.includes('strict')&&quadrant.boundaryKinds?.includes('inclusive'));
 });
+test('P11 nonlinear region clipping via supported Boolean composition preserves interior membership',async()=>{
+  const points:Point[]=[[.2,.3],[-.2,.3],[.2,-.3],[-.2,-.3],[1.3,.3]];
+  const quarter=await run('x^2+y^2<=1 and x>0 and y>0');
+  const remainder=await run('x^2+y^2<=1 and (x<0 or y<0)');
+  for(const [geometry,side] of [[quarter,(x:number,y:number)=>x>0&&y>0],
+    [remainder,(x:number,y:number)=>x<0||y<0]] as const){
+    assert.equal(geometry.topology,'region');
+    assert.ok(geometry.boundaryKinds?.includes('strict')&&geometry.boundaryKinds?.includes('inclusive'));
+    for(const [x,y] of points)assert.equal(belongs(geometry,[x,y]),x*x+y*y<=1&&side(x,y),`(${x},${y})`);
+  }
+  // Membership away from the boundary is the oracle here. The approximation
+  // may still publish an explicit partial result near compound boundaries.
+});
 test('P4 a redundant nonlinear boolean branch cannot bypass the original contour certificate',async()=>{
  const out=await createSnapshotEvaluator()({rows:[{id:'c',source:'x>0.05*sin(2*pi*1024*y/6) and y> -100'}],plot:{curves:[],automatic:true,viewport:{xMin:-3,xMax:3,yMin:-3,yMax:3,width:384,height:384},budget:{maxEvaluations:400}}},()=>false);assert.ok(out?.geometry&&isPlotGeometry(out.geometry));const result=out.geometry.curves[0].result;assert.ok(result.ok&&!('kind'in result.value));assert.notEqual(result.value.status,'sampled');
  for(const segment of result.value.boundarySegments??[])for(let j=1;j<segment.length;j++)for(let i=1;i<17;i++){const a=segment[j-1],b=segment[j],t=i/17,x=a[0]*(1-t)+b[0]*t,y=a[1]*(1-t)+b[1]*t;assert.ok(Math.abs(x-.05*Math.sin(2*Math.PI*1024*y/6))*64<=.5);}

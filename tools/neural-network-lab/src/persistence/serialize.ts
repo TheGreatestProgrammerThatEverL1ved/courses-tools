@@ -20,6 +20,7 @@ import { validateStructure } from './validate.ts';
 import { migrateReleased } from './migrate.ts';
 import { hasToneBinding } from '../interaction/model.ts';
 import { TONE_BINDING_CAPABILITY } from './schema.ts';
+import { CLICK_ACTION_CAPABILITY } from './schema.ts';
 
 // Duplicates may share verified immutable samples in memory. The portable
 // tree has a distinct data occurrence for each owner and each sampled value.
@@ -49,6 +50,7 @@ export function portableState(work:PreparedWork,resources:readonly ResourceRecor
     case RASTER_CAPABILITY:return resources.some(asset=>asset.mediaType!=='image/png');
     case INTERACTION_CAPABILITY:return !!d.interaction;
     case TONE_BINDING_CAPABILITY:return hasToneBinding(d.interaction?.tone);
+    case CLICK_ACTION_CAPABILITY:return !!d.interaction?.actions.some(action=>action.clickSource);
    case 'plot.paired-features.v1':return d.items.some(i=>i.kind==='math'&&i.featureBinding?.secondInterval);
    case 'plot.implicit-features.v1':return d.items.some(i=>i.kind==='math'&&i.featureBinding?.spatial);
    case 'plot.family-features.v1':return d.items.some(i=>i.kind==='math'&&i.featureBinding?.branches);

@@ -19,6 +19,8 @@ import {mathCapabilities,requiresExtendedMath} from './math-capability.ts';
 import {isImageMediaType} from '../resources/images.ts';
 import { hasToneBinding } from '../interaction/model.ts';
 import { TONE_BINDING_CAPABILITY } from './schema.ts';
+import { CLICK_ACTION_CAPABILITY } from './schema.ts';
+import { plotItems } from '../calculator/tables/projection.ts';
 
 /** Structural validation deliberately does not require source to parse: invalid
  * mathematical drafts are data and receive isolated runtime diagnostics later. */
@@ -103,5 +105,15 @@ export function validateStructure(input:unknown):PortableWork {
  if(bytes>FILE_LIMITS.maxTotalResourceBytes||new Set(input.resourceIds).size!==input.resourceIds.length||input.resourceIds.some(id=>typeof id!=='string'||!resourceIds.has(id)))throw Error('Відсутній ресурс або перевищено сумарний бюджет байтів.');
   if(input.resources.length)need('resources.png.v1');
   if(document.images?.some(image=>!resourceIds.has(image.resourceId)))throw Error('Ресурс зображення відсутній.');
+  const clickSources=document.interaction?.actions.flatMap(action=>action.clickSource?[action.clickSource]:[])??[];
+  if(clickSources.length){
+    need(CLICK_ACTION_CAPABILITY);
+    const plots=new Set(plotItems(document.items).map(item=>item.id));
+    const images=new Set(document.images?.map(image=>image.id));
+    // Missing IDs remain inert after deletion; existing IDs must be of the
+    // declared kind. Mathematical drafts are not parsed at this boundary.
+    if(clickSources.some(({kind,id})=>ids.has(id)&&!(kind==='plot'?plots:images).has(id)))
+      throw Error('ID джерела натискання не відповідає типу об’єкта графіка.');
+  }
  return input as unknown as PortableWork;
 }

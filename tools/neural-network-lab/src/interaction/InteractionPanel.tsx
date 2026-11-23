@@ -8,11 +8,17 @@ import { defaultTone, emptyInteraction, MAX_ACTIONS, MAX_ANIMATIONS, MAX_ASSIGNM
 import type { Action, Assignment, InteractionSettings, SliderAnimation, ToneSettings } from './model.ts';
 import { createPlayback, stoppedPlayback, toneSourceOptions } from './playback.ts';
 import type { Playback } from './playback.ts';
+import type { RefObject } from 'react';
+import type { ClickSource } from './model.ts';
+import type { RunPlotAction } from '../plot/click-actions.ts';
+import { plotItems } from '../calculator/tables/projection.ts';
+
+type ClickOption={source:ClickSource;title:string};
 
 function field(data:FormData,key:string){return String(data.get(key)??'');}
 function decimal(data:FormData,key:string){const value=field(data,key).trim();if(!value)throw Error('Заповніть числове поле.');return Number(value);}
 
-export function InteractionPanel({store,snapshot,readDisplay,calculation}:{store:DocumentStore;snapshot:StoreSnapshot;readDisplay:()=>PlotDisplay|undefined;calculation?:PlotDisplay}){
+export function InteractionPanel({store,snapshot,readDisplay,calculation,plotActionRef}:{store:DocumentStore;snapshot:StoreSnapshot;readDisplay:()=>PlotDisplay|undefined;calculation?:PlotDisplay;plotActionRef:RefObject<RunPlotAction|undefined>}){
   const controller=useRef<Playback|null>(null),[view,setView]=useState(stoppedPlayback);
   const [error,setError]=useState(''),[animationTarget,setAnimationTarget]=useState(''),[expanded,setExpanded]=useState(false);
   const actionGroup=useId();
@@ -23,11 +29,21 @@ export function InteractionPanel({store,snapshot,readDisplay,calculation}:{store
     const literal=scalarLiteral(item.source);
     return [{id:item.id,title:item.source.slice(0,70)||'порожній рядок',target:!!literal}];
   }):[];
+  const clickOptions:ClickOption[]=expanded&&config.actions.length?[
+    ...(calculation?.phase!=='waiting'&&calculation?.calculationVersions===snapshot.versions
+      ?plotItems(snapshot.document.items).flatMap((item,index)=>{
+        const plot=calculation.plots?.find(p=>p.id===item.id&&p.source===item.source);
+        return plot&&(plot.point||plot.curve)?[{source:{kind:'plot' as const,id:item.id},
+          title:`${plot.point?'Точка':'Графік'} ${index+1}: ${item.source.slice(0,70)}`}]:[];
+      }):[]),
+    ...(snapshot.document.images??[]).map((image,index)=>({source:{kind:'image' as const,id:image.id},title:`Зображення ${index+1}`})),
+  ]:[];
   useLayoutEffect(()=>{
     const player=createPlayback(store,readDisplay);controller.current=player;setView(player.getSnapshot());
+    plotActionRef.current=player.runFromPlot;
     const off=player.subscribe(()=>setView(player.getSnapshot()));
-    return ()=>{off();controller.current=null;player.dispose();};
-  },[store,readDisplay]);
+    return ()=>{off();plotActionRef.current=undefined;controller.current=null;player.dispose();};
+  },[store,readDisplay,plotActionRef]);
   useLayoutEffect(()=>{controller.current?.refreshTone();},[calculation]);
   function edit(patch:Partial<InteractionSettings>){
     store.dispatch({type:'set-interaction',settings:{...(store.getSnapshot().document.interaction??emptyInteraction),...patch}});
@@ -70,6 +86,7 @@ export function InteractionPanel({store,snapshot,readDisplay,calculation}:{store
         <h3>Дії</h3>
         <button type="button" disabled={busy||config.actions.length>=MAX_ACTIONS} onClick={()=>safely(()=>edit({actions:[...config.actions,{id:createUuid(),label:'Нова дія',assignments:[{targetId:targetOptions[0]?.id??null,operation:'add',operand:{value:1}}]}]}))}>Додати дію</button>
         {config.actions.map(action=><ActionEditor key={action.id} action={action} rows={rows} busy={busy} group={actionGroup}
+          clickOptions={clickOptions.filter(option=>!config.actions.some(other=>other.id!==action.id&&other.clickSource?.id===option.source.id))}
           save={next=>safely(()=>edit({actions:config.actions.map(old=>old.id===action.id?next:old)}))}
           remove={()=>safely(()=>edit({actions:config.actions.filter(old=>old.id!==action.id)}))}
           run={()=>controller.current?.run(action.id)}/>)}
@@ -125,16 +142,18 @@ function ToneSource({name,label,saved,options}:{
   </select></label>;
 }
 
-function ActionEditor({action,rows,busy,group,save,remove,run}:{
+function ActionEditor({action,rows,busy,group,save,remove,run,clickOptions}:{
   action:Action;rows:readonly {id:string;title:string;target:boolean}[];busy:boolean;group:string;save:(next:Action)=>void;remove:()=>void;run:()=>void;
+  clickOptions:readonly ClickOption[];
 }){
   const [label,setLabel]=useState(action.label),[assignments,setAssignments]=useState<readonly Assignment[]>(action.assignments);
+  const [clickSource,setClickSource]=useState(action.clickSource);
   const [localError,setLocalError]=useState(''),[expanded,setExpanded]=useState(false);
   const revision=JSON.stringify(action);
   const applied=useRef(revision);
   useEffect(()=>{
     if(applied.current===revision)return;
-    applied.current=revision;setLabel(action.label);setAssignments(action.assignments);setLocalError('');
+    applied.current=revision;setLabel(action.label);setAssignments(action.assignments);setClickSource(action.clickSource);setLocalError('');
   },[action,revision]);
   const targets=expanded?rows.filter(row=>row.target):[];
   function update(index:number,patch:Partial<Assignment>){setAssignments(old=>old.map((a,i)=>i===index?{...a,...patch}:a));}
@@ -142,6 +161,12 @@ function ActionEditor({action,rows,busy,group,save,remove,run}:{
     <details name={group} onToggle={event=>setExpanded(event.currentTarget.open)}>
       <summary>Редагувати: {action.label}</summary>
       {expanded&&<><label>Назва дії <input maxLength={100} value={label} onChange={e=>setLabel(e.currentTarget.value)}/></label>
+      <label>Натискання на графіку <select value={clickSource?.id??''} onChange={e=>setClickSource(clickOptions.find(option=>option.source.id===e.currentTarget.value)?.source)}>
+        <option value="">Без прив’язки</option>
+        {clickSource&&!clickOptions.some(option=>option.source.id===clickSource.id)&&<option value={clickSource.id}>Джерело зараз недоступне</option>}
+        {clickOptions.map(({source,title})=><option value={source.id} key={source.id}>{title}</option>)}
+      </select></label>
+      <p>Одна дія на об’єкт. Якщо прив’язані об’єкти перекриваються, спрацьовує верхній.</p>
       {assignments.map((a,i)=><fieldset key={i}>
         <legend>Присвоєння {i+1}</legend>
         <label>Ціль <select aria-label="Ціль" value={a.targetId??''} onChange={e=>update(i,{targetId:e.currentTarget.value||null})}>
@@ -163,7 +188,7 @@ function ActionEditor({action,rows,busy,group,save,remove,run}:{
       <button type="button" disabled={assignments.length>=MAX_ASSIGNMENTS} onClick={()=>setAssignments(old=>[...old,{targetId:null,operation:'add',operand:{value:1}}])}>Додати присвоєння</button>
       <button type="button" disabled={busy} onClick={()=>{
         if(assignments.some(a=>'value' in a.operand&&!Number.isFinite(a.operand.value))){setLocalError('Введіть скінченний числовий операнд.');return;}
-        setLocalError('');save({...action,label,assignments});
+        setLocalError('');save({id:action.id,label,assignments,...(clickSource?{clickSource}:{})});
       }}>Застосувати дію</button>
       <button type="button" disabled={busy} onClick={remove}>Видалити дію</button>
       {localError&&<p role="alert">{localError}</p>}</>}

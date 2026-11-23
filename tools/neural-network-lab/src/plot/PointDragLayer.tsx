@@ -20,7 +20,13 @@ function PointHandle({plan,viewport,store,disabled,onActive,report}:{plan:PointD
   const pointer=kind==='mouse'?event as React.PointerEvent<HTMLButtonElement>:undefined;
   const keyboard=kind==='keyboard'?event as React.KeyboardEvent<HTMLButtonElement>:undefined;
   const id=pointer?.pointerId,held=keyboard?.key;
-  const offset=pointer?[pointer.clientX-rect.left-screen[0],pointer.clientY-rect.top-screen[1]]:[0,0];
+  const origin=pointer?[pointer.clientX,pointer.clientY]:undefined;
+  // A stationary pointer must keep the exact authored coordinate, not
+  // round-trip through subtracting its hit offset from fractional pixels.
+  const fromPointer=(e:PointerEvent):Point=>[
+   screen[0]+(e.clientX-origin![0]),
+   screen[1]+(e.clientY-origin![1]),
+  ];
   let latest:Point=screen,frame:number|undefined,closed=false,controller:ReturnType<typeof createPointDrag>;
   function cleanup(){
    if(closed)return;closed=true;if(frame!==undefined)cancelAnimationFrame(frame);
@@ -39,8 +45,8 @@ function PointHandle({plan,viewport,store,disabled,onActive,report}:{plan:PointD
    try{const target=pointFromScreen(viewport,plan.axes.includes(0)?latest[0]:screen[0],plan.axes.includes(1)?latest[1]:screen[1]);controller.update(target.map((n,axis)=>latest[axis]===screen[axis]||!plan.axes.includes(axis as 0|1)?plan.coordinates[axis]:n) as unknown as Point);report('');}catch(error){report((error as Error).message);}
   }
   function schedule(){if(frame===undefined)frame=requestAnimationFrame(()=>{frame=undefined;if(!closed)apply();});}
-  function move(e:PointerEvent){if(e.pointerId!==id||closed)return;if(!(e.buttons&1)){cancel();return;}latest=[e.clientX-rect.left-offset[0],e.clientY-rect.top-offset[1]];schedule();}
-  function up(e:PointerEvent){if(e.pointerId!==id||e.button!==0||closed)return;latest=[e.clientX-rect.left-offset[0],e.clientY-rect.top-offset[1]];apply();controller.finish();}
+  function move(e:PointerEvent){if(e.pointerId!==id||closed)return;if(!(e.buttons&1)){cancel();return;}latest=fromPointer(e);schedule();}
+  function up(e:PointerEvent){if(e.pointerId!==id||e.button!==0||closed)return;latest=fromPointer(e);apply();controller.finish();}
   function cancelPointer(e:PointerEvent){if(e.pointerId===id)cancel();}
   function key(e:KeyboardEvent){
    if(closed)return;

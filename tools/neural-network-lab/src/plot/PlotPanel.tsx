@@ -26,9 +26,12 @@ import { frameImages, ImageLayer } from './ImageLayer.tsx';
 import { ImageControls, useImageControls } from '../resources/ImageControls.tsx';
 import { canCaptureGraph, captureGraph, downloadGraph } from './export.ts';
 import type { GraphFormat } from './export.ts';
+import { hitClickAction, mountPlotClicks } from './click-actions.ts';
+import type { RunPlotAction } from './click-actions.ts';
+import { onPauseWorkPlayback, workPlaybackHeld } from '../interaction/boundary.ts';
 
 
-export function PlotPanel({ store, transactionActive, onCalculation, shuffleContext }: { store: DocumentStore; transactionActive: boolean; onCalculation?:(state:PlotDisplay)=>void; shuffleContext?:RefObject<ReadShuffleContext|undefined> }) {
+export function PlotPanel({ store, transactionActive, onCalculation, shuffleContext, runPlotAction }: { store: DocumentStore; transactionActive: boolean; onCalculation?:(state:PlotDisplay)=>void; shuffleContext?:RefObject<ReadShuffleContext|undefined>; runPlotAction:RunPlotAction }) {
   const calculationSink=useRef(onCalculation);calculationSink.current=onCalculation;
   const host = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -50,10 +53,14 @@ export function PlotPanel({ store, transactionActive, onCalculation, shuffleCont
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const epoch=snapshot.versions.documentEpoch;
   const images=snapshot.document.images;
+  const actions=snapshot.document.interaction?.actions;
+  const clickImageIds=useMemo(()=>new Set(actions?.flatMap(action=>action.clickSource?.kind==='image'?[action.clickSource.id]:[])),[actions]);
   const {frames:framedImages,projectionError}=useMemo(()=>frameImages(images,snapshot.resources,state.viewport),[images,snapshot.resources,state.viewport]);
   const imageControls=useImageControls(store,epoch,transactionActive,host,()=>visual.getSnapshot().viewport);
   const [exporting,setExporting]=useState(false),[exportError,setExportError]=useState('');
   const exportTask=useRef<AbortController|null>(null),committed=useRef<PlotDisplay|null>(null);
+  const clickDocument=useRef(snapshot.document);
+  useLayoutEffect(()=>{clickDocument.current=snapshot.document;},[snapshot.document]);
   useLayoutEffect(()=>{
     setExporting(false);setExportError('');
     return ()=>{exportTask.current?.abort();exportTask.current=null;};
@@ -89,7 +96,19 @@ export function PlotPanel({ store, transactionActive, onCalculation, shuffleCont
     const keyboardPan = mountKeyboardPan(host.current!, store, setPanError, viewportLock);
     const wheel = mountWheelZoom(host.current!, store, setPanError, viewportLock, current.viewportGestures);
     const touch = mountTouchNavigation(host.current!, store, setPanError, viewportLock, current.viewportGestures);
+    const clicks=mountPlotClicks(host.current!, (x,y)=>{
+      const live=store.getSnapshot(),display=visual.getSnapshot(),actions=live.document.interaction?.actions;
+      if(!actions?.some(a=>a.clickSource)||store.isNotifying()||live.history.transactionActive||workPlaybackHeld(store)||
+        live.document!==clickDocument.current||display!==committed.current||!display.calculation?.ok||
+        display.calculationVersions!==live.versions||display.phase==='waiting'||display.analysisPhase==='waiting'||!display.viewport)return;
+      const {width,height}=extent();
+      if(display.viewport.width!==width||display.viewport.height!==height)return;
+      const action=hitClickAction(host.current!,x,y,actions,live.document,display),source=action?.clickSource;
+      if(action&&source)return {actionId:action.id,source,document:live.document,display};
+    },runPlotAction);
+    const offClickPause=onPauseWorkPlayback(store,clicks.cancel),offClickLock=viewportLock.subscribe(clicks.cancel);
     const observer = new ResizeObserver(entries => {
+      clicks.cancel();
       pan.cancel();
       wheel.cancel();
       touch.cancel();
@@ -97,8 +116,8 @@ export function PlotPanel({ store, transactionActive, onCalculation, shuffleCont
       current.resize(width, height);
     });
     observer.observe(host.current!);
-    return () => { if(shuffleContext)shuffleContext.current=undefined; unsubscribeFit(); observer.disconnect(); touch.dispose(); wheel.dispose(); keyboardPan.dispose(); pan.dispose(); current.dispose(); rendererRef.current = null; renderer.dispose(); session.current = null; };
-  }, [store, viewportLock, visual, shuffleContext]);
+    return () => { if(shuffleContext)shuffleContext.current=undefined; offClickPause(); offClickLock(); clicks.dispose(); unsubscribeFit(); observer.disconnect(); touch.dispose(); wheel.dispose(); keyboardPan.dispose(); pan.dispose(); current.dispose(); rendererRef.current = null; renderer.dispose(); session.current = null; };
+  }, [store, viewportLock, visual, shuffleContext, runPlotAction]);
   useLayoutEffect(() => {
     // useSyncExternalStore prevents tearing; identity additionally fences queued
     // commits from a previous target/mount before they can touch the board.
@@ -130,7 +149,7 @@ export function PlotPanel({ store, transactionActive, onCalculation, shuffleCont
     data-preview-origin={state.preview?.origin.requestId} aria-busy={state.phase === 'waiting'}>
     <div className="plot-surface" ref={surface}>
       <div className="plot-board" ref={host} onPaste={imageControls.onPaste} data-locked={locked} tabIndex={0} role="application" aria-label="Координатна площина графіка" aria-describedby={instructionsId}>
-        <ImageLayer key={epoch} images={framedImages} viewport={state.viewport}/>
+        <ImageLayer key={epoch} images={framedImages} viewport={state.viewport} clickIds={clickImageIds}/>
         <div className="plot-renderer" ref={boardHost} aria-hidden="true" />
         <PlaneGrid viewport={state.viewport}/>
         <PointDragLayer state={state} store={store} report={setPanError}/>

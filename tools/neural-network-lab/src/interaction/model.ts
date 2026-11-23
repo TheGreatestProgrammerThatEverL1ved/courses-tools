@@ -2,7 +2,8 @@ import { exact } from '../persistence/schema.ts';
 
 export type SliderAnimation = Readonly<{itemId:string; mode:'loop'|'once'|'bounce'; stepsPerSecond:number}>;
 export type Assignment = Readonly<{targetId:string|null; operation:'set'|'add'|'multiply'; operand:Readonly<{value:number}|{itemId:string}>}>;
-export type Action = Readonly<{id:string; label:string; assignments:readonly Assignment[]}>;
+export type ClickSource = Readonly<{kind:'plot'|'image'; id:string}>;
+export type Action = Readonly<{id:string; label:string; assignments:readonly Assignment[]; clickSource?:ClickSource}>;
 export type TickerSettings = Readonly<{actionId:string|null; intervalMs:number}>;
 export type ToneParameters = Readonly<{waveform:'sine'|'triangle'|'square'|'sawtooth'; frequency:number; volume:number; duration:number}>;
 export type ToneSettings = ToneParameters & Readonly<{frequencyItemId?:string; volumeItemId?:string}>;
@@ -67,6 +68,10 @@ function copyAssignment(value:unknown):Assignment{
   return Object.freeze({targetId:value.targetId===null?null:id(value.targetId),operation:oneOf(value.operation,['set','add','multiply']),
     operand:Object.freeze(Object.hasOwn(operand,'itemId')?{itemId:id(operand.itemId)}:{value:number(operand.value,-Number.MAX_VALUE,Number.MAX_VALUE,'операнд')})});
 }
+function copyClickSource(value:unknown):ClickSource{
+  plain(value,['kind','id']);
+  return Object.freeze({kind:oneOf(value.kind,['plot','image']),id:id(value.id)});
+}
 export function copyInteraction(value:unknown):InteractionSettings{
   plain(value,['animations','actions','ticker','tone']);
   const animations=unique(array(value.animations,MAX_ANIMATIONS,raw=>{
@@ -74,10 +79,12 @@ export function copyInteraction(value:unknown):InteractionSettings{
     return Object.freeze({itemId:id(raw.itemId),mode:oneOf(raw.mode,['loop','once','bounce']),stepsPerSecond:number(raw.stepsPerSecond,0.1,20,'кроків/с')});
   }),a=>a.itemId);
   const actions=unique(array(value.actions,MAX_ACTIONS,raw=>{
-    plain(raw,['id','label','assignments']);
+    plain(raw,['id','label','assignments'],['clickSource']);
     if(typeof raw.label!=='string'||!raw.label.trim()||raw.label.length>100)throw Error('Назва дії має містити від 1 до 100 символів.');
-    return Object.freeze({id:id(raw.id),label:raw.label,assignments:array(raw.assignments,MAX_ASSIGNMENTS,copyAssignment)});
+    return Object.freeze({id:id(raw.id),label:raw.label,assignments:array(raw.assignments,MAX_ASSIGNMENTS,copyAssignment),
+      ...(Object.hasOwn(raw,'clickSource')?{clickSource:copyClickSource(raw.clickSource)}:{})});
   }),a=>a.id);
+  unique(actions.flatMap(a=>a.clickSource?[a.clickSource]:[]),source=>source.id);
   let ticker:TickerSettings|null=null;
   if(value.ticker!==null){
     plain(value.ticker,['actionId','intervalMs']);

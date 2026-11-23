@@ -50,7 +50,7 @@ export function frameImages(images:readonly ImagePlacement[]|undefined,assets:re
   return {frames:frames.length?frames:emptyFrames,projectionError};
 }
 
-export function ImageLayer({images,viewport}:{images:readonly FramedImage[];viewport?:PlotViewport}){
+export function ImageLayer({images,viewport,clickIds}:{images:readonly FramedImage[];viewport?:PlotViewport;clickIds:ReadonlySet<string>}){
   const leases=useRef<ReturnType<typeof createResourceLeases>|null>(null);
   const [urls,setUrls]=useState<ReadonlyMap<string,{blob:Blob;url:string}>>(()=>new Map());
   useLayoutEffect(()=>{
@@ -69,7 +69,10 @@ export function ImageLayer({images,viewport}:{images:readonly FramedImage[];view
     style={{position:'absolute',inset:0,pointerEvents:'none'}}>
     {images.map(({placement,asset,transform})=>{
       const source=urls.get(asset.id);
-      return source?.blob===asset.blob?<image key={placement.id} data-image-id={placement.id} href={source.url}
+      return source?.blob===asset.blob?<image key={`${placement.id}:${source.url}`} data-image-id={placement.id} href={source.url}
+        pointerEvents={clickIds.has(placement.id)?'visiblePainted':undefined}
+        onLoad={event=>event.currentTarget.setAttribute('data-click-image-loaded','')}
+        onError={event=>event.currentTarget.removeAttribute('data-click-image-loaded')}
         x={-.5} y={-.5} width={1} height={1} preserveAspectRatio="none" transform={transform} opacity={placement.opacity}/>:null;
     })}
   </svg>;

@@ -8,6 +8,8 @@ import { onPauseWorkPlayback, workPlaybackHeld } from './boundary.ts';
 import { emptyInteraction, hasToneBinding, toneSignal } from './model.ts';
 import type { SliderAnimation, TickerSettings, ToneParameters, ToneSettings } from './model.ts';
 import { animationStep } from './slider-animation.ts';
+import { visibleClickSource } from '../plot/click-actions.ts';
+import type { PlotActionRequest } from '../plot/click-actions.ts';
 
 type Clock={now():number;set(callback:()=>void,delay:number):number;clear(id:number):void};
 const browserClock:Clock={now:()=>performance.now(),set:(callback,delay)=>window.setTimeout(callback,delay),clear:id=>window.clearTimeout(id)};
@@ -75,7 +77,10 @@ export function createPlayback(store:DocumentStore,readDisplay:()=>PlotDisplay|u
   let generation=0,handle:number|undefined,disposed=false,group:object={},lastService=0;
   let epoch=store.getSnapshot().versions.documentEpoch;
   const settings=()=>store.getSnapshot().document.interaction??emptyInteraction;
-  const actionKey=(id:string|null)=>JSON.stringify(settings().actions.find(a=>a.id===id))??'';
+  const actionKey=(id:string|null)=>{
+    const action=settings().actions.find(a=>a.id===id);
+    return action?JSON.stringify([action.label,action.assignments]):'';
+  };
   const message=(key:string,error:unknown)=>{errors[key]=error instanceof Error?error.message:String(error);};
   function publish(){
     if(disposed)return;
@@ -197,16 +202,27 @@ export function createPlayback(store:DocumentStore,readDisplay:()=>PlotDisplay|u
     publish();
   }
   const requireRows=()=>{const rows=readRows();if(!rows)throw Error('Дочекайтеся актуального обчислення.');return rows;};
+  function run(id:string){
+    perform(`action:${id}`,()=>{
+      const action=settings().actions.find(a=>a.id===id);if(!action)throw Error('Дія відсутня.');
+      const commands=planAction(action,store.getSnapshot().document,requireRows());
+      store.dispatch({type:'set-item-values',updates:commands});
+    });
+  }
   return {
     getSnapshot:()=>view,
     subscribe(listener:()=>void){listeners.add(listener);return ()=>listeners.delete(listener);},
     pauseAll,
     refreshTone,
-    run(id:string){perform(`action:${id}`,()=>{
-      const action=settings().actions.find(a=>a.id===id);if(!action)throw Error('Дія відсутня.');
-      const commands=planAction(action,store.getSnapshot().document,requireRows());
-      store.dispatch({type:'set-item-values',updates:commands});
-    });},
+    run,
+    runFromPlot({actionId,source,document,display}:PlotActionRequest){
+      const snapshot=store.getSnapshot();
+      if(disposed||store.isNotifying()||snapshot.document!==document||readDisplay()!==display||
+        display.calculationVersions!==snapshot.versions||!display.calculation?.ok||display.phase==='waiting'||
+        display.analysisPhase==='waiting'||snapshot.history.transactionActive||workPlaybackHeld(store))return;
+      const binding=snapshot.document.interaction?.actions.find(action=>action.id===actionId)?.clickSource;
+      if(binding===source&&visibleClickSource(source,document,display))run(actionId);
+    },
     toggleSlider(id:string){perform(`slider:${id}`,()=>{
       if(animations.delete(id)){if(!animations.size&&!ticker)group={};schedule();return;}
       const config=settings().animations.find(a=>a.itemId===id);

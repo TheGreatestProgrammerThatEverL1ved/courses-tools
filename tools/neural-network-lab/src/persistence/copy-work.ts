@@ -149,6 +149,7 @@ export function copyPreparedWork(work: PreparedWork, title: string): PreparedWor
   document.interaction?.animations.forEach(animation => reserve(animation.itemId));
   document.interaction?.actions.forEach(action => {
     reserve(action.id);
+    if (action.clickSource) reserve(action.clickSource.id);
     for (const assignment of action.assignments) {
       if (assignment.targetId !== null) reserve(assignment.targetId);
       if ('itemId' in assignment.operand) reserve(assignment.operand.itemId);
@@ -183,6 +184,7 @@ export function copyPreparedWork(work: PreparedWork, title: string): PreparedWor
     ...(interaction ? {interaction: {...interaction,
       animations: interaction.animations.map(animation => ({...animation, itemId: id(animation.itemId)})),
       actions: interaction.actions.map(action => ({...action, id: id(action.id),
+        ...(action.clickSource ? {clickSource: {...action.clickSource, id: id(action.clickSource.id)}} : {}),
         assignments: action.assignments.map(assignment => ({...assignment, targetId: optional(assignment.targetId),
           operand: 'itemId' in assignment.operand ? {itemId: id(assignment.operand.itemId)} : assignment.operand,
         })),

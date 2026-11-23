@@ -122,6 +122,48 @@ test('P11 clicks on a point, curve and image; rejected gestures, static export, 
   await p.mouse.click(away.x,away.y);await unchanged(before);
   await p.mouse.move(hit.x,hit.y);await p.mouse.down();await p.keyboard.press('Escape');await p.mouse.up();await unchanged(before);
   await p.mouse.move(hit.x,hit.y);await p.mouse.down();await p.mouse.move(hit.x+44,hit.y,{steps:5});await p.keyboard.press('Escape');await p.mouse.up();await ready(p);await unchanged(before);
+  await p.evaluate(({id,imageId})=>{
+    const s=window.__plot.store,d=s.getSnapshot().document;
+    const item=d.items.find(item=>item.id===id);
+    s.dispatch({type:'put-image',image:{...d.images.find(i=>i.id===imageId),opacity:0}});
+    s.dispatch({type:'update-item',id,patch:{pointStyle:{...item.pointStyle,marker:'open',size:20}}});
+  },{id:point,imageId});
+  const ring=p.locator(`.plot-renderer ellipse[data-item-id="${point}"]`);
+  await p.waitForFunction(el=>getComputedStyle(el).fillOpacity==='0'&&el.rx.baseVal.value>=19,await ring.elementHandle());
+  before=await state(p);
+  const [center,edge]=await ring.evaluate(el=>{
+    const {x,y,width}=el.getBoundingClientRect();return [{x:x+width/2,y:y+width/2},{x:x+width,y:y+width/2}];
+  });
+  await p.mouse.click(center.x,center.y);await unchanged(before,'transparent marker center');
+  await p.mouse.click(edge.x,edge.y);await ready(p,[2,4]);assert.equal(await depth(),before.history.undoDepth+1);
+  for(let i=0;i<3;i++){await undo(p).click();await ready(p);}
+  before=await state(p);
+  const mixed=await p.context().newCDPSession(p);
+  try{
+    const trace=await p.evaluateHandle(()=>{
+      const events=[];
+      for(const type of ['pointerdown','pointerup','pointercancel'])window.addEventListener(type,event=>{
+        if(event.isTrusted)events.push(`${type}:${event.pointerType}`);
+      },{capture:true});
+      return events;
+    });
+    await mixed.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
+    const touch=type=>mixed.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchStart'?[{...away,id:0}]:[]});
+    hit=await location(p,'curve');
+    await touch('touchStart');
+    await p.mouse.click(hit.x,hit.y);
+    await unchanged(before,'touch followed by mouse');
+    await touch('touchEnd');
+    await p.mouse.move(hit.x,hit.y);await p.mouse.down();
+    await touch('touchStart');await touch('touchCancel');await p.mouse.up();
+    await unchanged(before,'mouse followed by canceled touch');
+    assert.deepEqual(await trace.jsonValue(),['pointerdown:touch','pointerdown:mouse','pointerup:mouse','pointerup:touch',
+      'pointerdown:mouse','pointerdown:touch','pointercancel:touch','pointerup:mouse']);
+    await trace.dispose();
+  }finally{
+    await mixed.send('Emulation.setTouchEmulationEnabled',{enabled:false});await mixed.detach();
+  }
+  await clickAndUndo(p,'curve',depth);
   hit=await location(p,'curve');
   await p.evaluate(()=>{window.__hold=true;});
   await p.mouse.move(hit.x,hit.y);await p.mouse.down();await p.mouse.move(hit.x+53,hit.y+30,{steps:4});await p.mouse.up();
@@ -202,7 +244,9 @@ test('P11 clicks on a point, curve and image; rejected gestures, static export, 
   await button(opened,'Копіювати').click();
   await opened.getByLabel('Назва в бібліотеці').fill('P11 Click Copy');
   await button(opened,'Зберегти копію').click();
-  await opened.getByText('Незалежну копію збережено.',{exact:true}).waitFor();
+  await opened.getByText('Незалежну копію збережено.',{exact:true}).waitFor().catch(async error=>{
+    throw Error(`Library copy: ${await library.innerText()}`,{cause:error});
+  });
   await button(opened,'P11 Click Copy · №1').click();
   await button(opened,'Відкрити').click();
   const confirmation=opened.getByRole('dialog').getByRole('button',{name:'Замінити',exact:true});

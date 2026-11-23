@@ -43,7 +43,8 @@ export function hitClickAction(host:HTMLElement,x:number,y:number,actions:readon
       // Native SVG hits can include zero-alpha paint or the interior of a
       // filled region. Only its painted outline is a curve target.
       if(css.stroke==='none'||Number(css.strokeOpacity)===0||parseFloat(css.strokeWidth)===0)continue;
-      if(node instanceof SVGPathElement&&css.fill!=='none'&&Number(css.fillOpacity)>0){
+      if(node instanceof SVGGeometryElement&&css.fill!=='none'&&
+         (node instanceof SVGPathElement||Number(css.fillOpacity)===0)){
         const matrix=node.getScreenCTM();
         if(!matrix||!node.isPointInStroke(new DOMPoint(x,y).matrixTransform(matrix.inverse())))continue;
       }
@@ -58,11 +59,17 @@ export function hitClickAction(host:HTMLElement,x:number,y:number,actions:readon
 export function mountPlotClicks(host:HTMLElement,read:(x:number,y:number)=>PlotActionRequest|undefined,run:RunPlotAction){
   type Press={id:number;x:number;y:number;rect:DOMRect;target:PlotActionRequest;released:boolean};
   const doc=host.ownerDocument,win=doc.defaultView!;
+  const contacts=new Set<number>();
   let press:Press|undefined;
   const cancel=()=>{press=undefined;};
+  function observeDown(event:PointerEvent){
+    cancel();
+    if(event.isTrusted&&event.pointerType!=='mouse')contacts.add(event.pointerId);
+  }
+  function abandon(){cancel();contacts.clear();}
   const moved=(event:MouseEvent,p:Press)=>event.clientX!==p.x||event.clientY!==p.y;
   function down(event:PointerEvent){
-    if(!event.isTrusted||event.pointerType!=='mouse'||!event.isPrimary||event.button!==0||event.buttons!==1)return;
+    if(contacts.size||!event.isTrusted||event.pointerType!=='mouse'||!event.isPrimary||event.button!==0||event.buttons!==1)return;
     const {clientX:x,clientY:y}=event,target=read(x,y);
     if(target)press={id:event.pointerId,x,y,rect:host.getBoundingClientRect(),target,released:false};
   }
@@ -70,6 +77,7 @@ export function mountPlotClicks(host:HTMLElement,read:(x:number,y:number)=>PlotA
     if(press?.id===event.pointerId&&!press.released&&(event.buttons!==1||moved(event,press)))cancel();
   }
   function up(event:PointerEvent){
+    if(event.isTrusted)contacts.delete(event.pointerId);
     const start=press;
     if(!start||start.id!==event.pointerId||start.released)return;
     if(!event.isTrusted||event.pointerType!=='mouse'||event.button!==0||event.buttons!==0||moved(event,start)){cancel();return;}
@@ -88,18 +96,21 @@ export function mountPlotClicks(host:HTMLElement,read:(x:number,y:number)=>PlotA
       run(current);
   }
   function lost(event:PointerEvent){if(press?.id===event.pointerId&&!press.released)cancel();}
-  function pointerCancel(event:PointerEvent){if(press?.id===event.pointerId)cancel();}
+  function pointerCancel(event:PointerEvent){
+    if(event.isTrusted)contacts.delete(event.pointerId);
+    if(press?.id===event.pointerId)cancel();
+  }
   function key(event:KeyboardEvent){if(event.key==='Escape')cancel();}
-  function blur(event:FocusEvent){if(event.target===win)cancel();}
-  function hidden(){if(doc.hidden)cancel();}
+  function blur(event:FocusEvent){if(event.target===win)abandon();}
+  function hidden(){if(doc.hidden)abandon();}
   const listeners=[
-    [win,'pointerdown',cancel],[host,'pointerdown',down],[win,'pointermove',move],[win,'pointerup',up],
+    [win,'pointerdown',observeDown],[host,'pointerdown',down],[win,'pointermove',move],[win,'pointerup',up],
     [win,'pointercancel',pointerCancel],[host,'lostpointercapture',lost],[host,'click',click],[win,'keydown',key],
     [win,'wheel',cancel],[win,'blur',blur],[doc,'visibilitychange',hidden],
   ] as const;
   for(const [node,event,listener] of listeners)node.addEventListener(event,listener as EventListener,{capture:true,passive:true});
   return {cancel,dispose(){
-    cancel();
+    abandon();
     for(const [node,event,listener] of listeners)node.removeEventListener(event,listener as EventListener,true);
   }};
 }

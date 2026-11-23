@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { reveal } from './disclosures.mjs';
-import { createPlotHarness } from './plot-helpers.mjs';
+import { createPlotHarness, publication } from './plot-helpers.mjs';
 
 const button=(p,name)=>p.getByRole('button',{name,exact:true});
 const frequency=p=>p.getByLabel('Джерело частоти',{exact:true});
@@ -162,4 +162,104 @@ test('P11 Tone in App: an accepted slider and calculated gain update the same re
   assert.equal((await readTrace(p)).voices.length,4,'restoring a deleted source does not restart');
   assert.equal((await readTrace(p)).closed,4);
   assert.deepEqual((await readTrace(p)).voices.map(v=>values(v.frequency)),[[440,660],[660],[660],[660]]);
+});
+
+test('P11 graph click changes both bound Tone parameters in one accepted action', {timeout:120000},async t=>{
+  const h=await createPlotHarness(t,'p11-click-tone'),p=await h.open(t,h.origin,true);
+  await installAudioTrace(p);
+  await p.locator('math-field').first().evaluate(field=>{
+    const data=new DataTransfer();
+    data.setData('text/plain','f=440\ng=0.4\nb=g/2\ny=-3\ny=-6');
+    field.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
+  });
+  const state=()=>p.evaluate(()=>window.__plot.store.getSnapshot());
+  const [f,g,b,valid,invalid]=(await state()).document.items.map(i=>i.id);
+  for(const [id,min,max] of [[f,'10','900'],[g,'0','4']]){
+    const bounds=p.locator(`[data-slider-item="${id}"] details`);
+    await bounds.locator('summary').click();
+    await bounds.getByLabel('min',{exact:true}).fill(min);
+    await bounds.getByLabel('max',{exact:true}).fill(max);
+    await button(bounds,'Застосувати межі').click();
+  }
+  await openTone(p);
+  await ready(p,b,'= 0.2');
+  await frequency(p).selectOption(f);await volume(p).selectOption(b);
+  await p.getByLabel('Тривалість (с)',{exact:true}).fill('10');
+  await button(p,'Застосувати тон').click();
+  for(const [id,label,hz,gain] of [[valid,'Два параметри','660','1'],[invalid,'Поза межами','800','3']]){
+    await button(p,'Додати дію').click();
+    await p.getByText('Редагувати: Нова дія',{exact:true}).click();
+    await p.getByLabel('Назва дії').fill(label);
+    await p.getByLabel('Натискання на графіку').selectOption(id);
+    await button(p,'Додати присвоєння').click();
+    for(const [i,target,value] of [[1,f,hz],[2,g,gain]]){
+      const assignment=p.getByRole('group',{name:`Присвоєння ${i}`,exact:true});
+      await assignment.getByLabel('Ціль',{exact:true}).selectOption(target);
+      await assignment.getByLabel('Операція').selectOption('set');
+      await assignment.getByLabel('Числовий операнд').fill(value);
+    }
+    await button(p,'Застосувати дію').click();
+  }
+  const board=p.locator('.plot-board');
+  async function curvePosition(y){
+    await board.scrollIntoViewIfNeeded();
+    await p.waitForFunction(()=>{
+      const queries=window.__workerTraffic.flatMap(w=>w.requests).filter(m=>m.type==='evaluate'&&m.snapshot.plot);
+      const reply=window.__workerTraffic.flatMap(w=>w.responses).filter(m=>m.type==='result'&&m.geometry).at(-1);
+      const panel=document.querySelector('.plot-panel'), rect=panel.querySelector('.plot-board').getBoundingClientRect();
+      const v=reply?.geometry.viewport,query=queries.at(-1);
+      return v&&query?.requestId===reply.requestId&&query.sessionId===reply.sessionId&&panel.dataset.geometry==='accepted'&&
+        v.width===Math.floor(rect.width)&&v.height===Math.floor(rect.height);
+    });
+    const {geometry:{viewport:v}}=await publication(p),r=await board.boundingBox();
+    return [r.x+v.width*.75,r.y+(v.yMax-y)*v.height/(v.yMax-v.yMin)];
+  }
+  await start(p).click();await voiceCount(p,1);
+  const baseline=await readTrace(p),depth=(await state()).history.undoDepth;
+  assert.deepEqual(values(baseline.voices[0].frequency),[440]);
+  assert.deepEqual(values(baseline.gains[1]),[.2]);
+  const at=await curvePosition(-3);
+  await p.evaluate(()=>{window.__hold=true;});
+  await p.mouse.click(...at);
+  await p.waitForFunction(()=>window.__delayed.length>0);
+  assert.equal((await state()).history.undoDepth,depth+1);
+  assert.deepEqual(await readTrace(p),baseline,'neither parameter changes before both are accepted');
+  await p.evaluate(()=>{window.__hold=false;for(const deliver of window.__delayed.splice(0))deliver();});
+  await ready(p,b,'= 0.5');
+  const accepted=await readTrace(p);
+  assert.deepEqual(values(accepted.voices[0].frequency),[440,660]);
+  assert.deepEqual(values(accepted.gains[1]),[.2,.5]);
+  assert.equal(accepted.voices.length,1);
+  assert.deepEqual(accepted.voices[0].start,baseline.voices[0].start);
+  assert.deepEqual(accepted.voices[0].stop,baseline.voices[0].stop);
+  await button(p,'Скасувати зміну списку').click();await ready(p,b,'= 0.2');
+  assert.equal((await state()).history.undoDepth,depth);
+  await ready(p,f,'= 440');
+  assert.equal((await readTrace(p)).closed,1,'Undo pauses playback');
+  await start(p).click();await voiceCount(p,2);
+  await p.mouse.click(...await curvePosition(-6));
+  await ready(p,b,'= 1.5').catch(async error=>{
+    throw Error(`Invalid-gain action did not commit: ${await p.getByRole('alert').allTextContents()}`,{cause:error});
+  });
+  await p.getByRole('alert').filter({hasText:/Тон:.*гучність/}).waitFor();
+  const rejected=await readTrace(p);
+  assert.equal(rejected.closed,2);
+  assert.equal(rejected.voices.length,2);
+  assert.deepEqual(values(rejected.voices[1].frequency),[440],'valid frequency is not applied by itself');
+  assert.deepEqual(values(rejected.gains[3]),[.2]);
+  await button(p,'Скасувати зміну списку').click();await ready(p,b,'= 0.2');
+
+  const exportButton=p.getByRole('button',{name:'Експортувати демонстрацію',exact:true,includeHidden:true});
+  await reveal(exportButton);
+  const download=p.waitForEvent('download');await exportButton.click();
+  const bytes=await readFile(await (await download).path()),saved=JSON.parse(bytes);
+  for(const capability of ['calculator.tone-binding.v1','plot.click-actions.v1']){
+    assert.ok(saved.requiredCapabilities.includes(capability));
+  }
+  const epoch=(await state()).versions.documentEpoch;
+  await p.getByLabel('Файл .nnlab.json',{exact:true}).setInputFiles({name:'click-tone.nnlab.json',mimeType:'application/json',buffer:bytes});
+  await p.waitForFunction(epoch=>window.__plot.store.getSnapshot().versions.documentEpoch===epoch+1,epoch);
+  await ready(p,b,'= 0.2');
+  assert.deepEqual((await state()).document.interaction,saved.document.interaction);
+  assert.deepEqual(await readTrace(p),rejected,'replacement imports both bindings without audio');
 });

@@ -141,6 +141,9 @@ test('P11 production keyboard routes at native Chrome 200%', { timeout: 90000 },
       await capture(`native-200-${theme}-workspace`);
 
       await jump('Графіки');
+      // The accepted C2 movable point inserts a real Tab stop inside the
+      // plane. Settle that publication before checking the symmetric route.
+      await page.locator('.plot-panel[data-geometry="accepted"] [data-drag-point="c2-point"]').waitFor();
       const plane = page.getByRole('application', { name: 'Координатна площина графіка' });
       await press(page, 'Tab');
       await assertFocus(plane, 'plot panel first control');

@@ -59,8 +59,12 @@ export function scalarFunction(operator:keyof typeof SCALAR_FUNCTIONS,values:rea
     }
     case 'GCD':case 'LCM':{
       const gcd=(m:number,n:number)=>{let steps=0;while(n!==0){if(++steps>128)fail('operation-budget','Завеликий gcd.');[m,n]=[n,m%n];}return m;};
-      values.forEach(integer);value=Math.abs(a);
-      for(const n of values.slice(1)){const m=Math.abs(n),g=gcd(value,m);value=operator==='GCD'?g:value===0||m===0?0:value/g*m;if(!Number.isSafeInteger(value))fail('nonfinite-result','Результат поза точним цілим діапазоном.');}break;
+      values.forEach(integer);
+      // A zero makes the whole LCM zero regardless of the prefix. Validate
+      // every argument first, so a zero cannot conceal a domain error.
+      if(operator==='LCM'&&values.includes(0)){value=0;break;}
+      value=Math.abs(a);
+      for(const n of values.slice(1)){const m=Math.abs(n),g=gcd(value,m);value=operator==='GCD'?g:value/g*m;if(!Number.isSafeInteger(value))fail('nonfinite-result','Результат поза точним цілим діапазоном.');}break;
     }
     case 'Mod':nonzero(b);value=a%b;if(value!==0&&Math.sign(value)!==Math.sign(b))value+=b;break;
   }

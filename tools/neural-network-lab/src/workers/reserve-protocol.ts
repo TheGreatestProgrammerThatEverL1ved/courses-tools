@@ -1,4 +1,5 @@
 import { rowUsesAnalysis } from '../calculator/syntax/analysis-source.ts';
+import { completeReserveFamily, isReserveFamily } from '../plot/reserve-family.ts';
 import { sliderBoundsLength } from '../calculator/sliders/bounds.ts';
 import type { CalculatorDocument } from '../calculator/dependencies.ts';
 import { randomSamplesLength } from '../math/analysis/random-state.ts';
@@ -116,6 +117,7 @@ export function isReserveRequest(value: unknown): value is ReserveRequest {
 }
 
 export function isReserveCandidate(value: SampledCurve): boolean {
+  if(value.branchKeys)return isReserveFamily(value)&&!value.statistic&&!value.boundarySegments&&!value.connectionSegments;
   if (value.topology === 'points' || value.branchKeys || value.statistic || value.markers
     || value.elementIndices || value.elementPositions || value.connectionSegments) return false;
   if (value.topology) return value.status === 'sampled' && !value.gaps.length;
@@ -141,10 +143,10 @@ export function reserveGeometryMatches(value: unknown, viewport: PlotViewport, c
     const rounding = Math.max(Math.abs(a), Math.abs(b)) * (16 * Number.EPSILON);
     return Number.isFinite(v) && v >= a - rounding && v <= b + rounding;
   };
-  const shapeFits = (curve: SampledCurve) => [...curve.segments, ...(curve.boundarySegments ?? [])].every(path => path.every(point => {
+  const shapeFits = (curve: SampledCurve) => (!curve.branchKeys||completeReserveFamily(curve,viewport))&&[...curve.segments, ...(curve.boundarySegments ?? [])].every(path => path.every(point => {
     const [x, y] = displayPoint(point, viewport);
     // Explicit Y is intentionally unclamped; spatial paths/fills are bounded by the sampler rectangle.
-    return inside(x, area.xMin, area.xMax) && (curve.topology ? inside(y, area.yMin, area.yMax) : Number.isFinite(y));
+    return inside(x, area.xMin, area.xMax) && (curve.topology&&!curve.branchKeys ? inside(y, area.yMin, area.yMax) : Number.isFinite(y));
   }));
   if(!(isPlotGeometry(geometry) && !geometry.automatic && !geometry.diagnostic
     && JSON.stringify(geometry.viewport) === JSON.stringify(viewport)

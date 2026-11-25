@@ -62,7 +62,9 @@ export function createNumericRenderer<T extends NumericObject>(board: NumericBoa
         || !point.coordinates.every(n => typeof n === 'number' && Number.isFinite(n)))) throw new RangeError('Некоректна числова точка.');
       const pointSet=shape?.topology==='points'?geometry as readonly (readonly Point[])[]:undefined;
       if(pointSet&&(shape?.elementKeys?.length!==pointSet.length||pointSet.some(segment=>segment.length!==1||!segment[0].every(Number.isFinite))))throw new RangeError('Некоректний набір точок.');
-      const sourcePaths=point||pointSet||presentation?.elementStyles?[]:shape?.topology==='path'?connectPaths(geometry as readonly (readonly Point[])[]):geometry as readonly (readonly Point[])[];
+      // An endpoint can be shared by unrelated list branches. Only unkeyed
+      // spatial contours may be joined by their coordinate alone.
+      const sourcePaths=point||pointSet||presentation?.elementStyles?[]:shape?.topology==='path'&&!shape.branchKeys?connectPaths(geometry as readonly (readonly Point[])[]):geometry as readonly (readonly Point[])[];
       const projected = viewport ? sourcePaths : undefined;
       let data = point ? [] : numericSegments(viewport ? projected!.map(s=>s.map(p=>displayPoint(p,viewport))) : sourcePaths,!!shape?.topology);
       // Separate closed fill subpaths share one SVG object; NaN is introduced

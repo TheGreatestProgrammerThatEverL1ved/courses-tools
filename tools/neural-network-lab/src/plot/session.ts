@@ -10,6 +10,7 @@ import { projectPreview } from './preview.ts';
 import type { PlotPreview } from './preview.ts';
 import { createReserveLane, mergeReserveRows, reserveEntry, reserveFitsPreview } from './reserve.ts';
 import type { ReserveEntry, ReserveWorker } from './reserve.ts';
+import { sameReserveBranches } from './reserve-family.ts';
 import { projectReserveFeatures } from './reserve-features.ts';
 import { defaultCurveStyle, defaultPointStyle } from './styles.ts';
 import type { PointStyle, CurveStyle } from './styles.ts';
@@ -136,15 +137,21 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     const parametric=new Set(exact.publication.result.value.rows.filter(row=>row.kind==='curve'
       &&(row.parameters.includes('t')||row.parameters.includes('theta'))).map(row=>row.id));
     const compatible=new Map<string,ReserveEntry>();
+    const families:{id:string;source:string}[]=[];
     const refill=exact.publication.geometry.curves.flatMap(({id,source,result})=>{
       if(parametric.has(id)||!result.ok||'kind' in result.value)return [];
       const old=reserveBase?.get(id),base=old?.preview;
-      if(old&&base?.kind==='curve'&&base.origin.source===source&&base.topology===result.value.topology){
+      if(old&&base?.kind==='curve'&&base.origin.source===source&&base.topology===result.value.topology&&sameReserveBranches(base,result.value)){
         compatible.set(id,old);
         if(reserveFitsPreview(base,current.viewport,.25))return [];
       }
-      return isReserveCandidate(result.value)?[{id,source}]:[];
+      if(!isReserveCandidate(result.value))return [];
+      if(result.value.branchKeys){families.push({id,source});return [];}
+      return [{id,source}];
     });
+    // Expensive families must not consume the whole speculative meter before
+    // an independent ordinary curve gets its first chance.
+    refill.push(...families);
     if(!refill.length)return;
     reserveAttempt=exact.publication.metadata;
     reserveLane.start({rows,...(current.network?{network:current.network}:{}),
@@ -157,10 +164,12 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       for(const row of geometry.curves){
         if(!row.result.ok||'kind' in row.result.value)continue;
         const base=previewBase?.geometry.get(row.id);
-        if(base?.kind!=='curve'||base.topology!==row.result.value.topology)continue;
-        const viewport=row.result.value.topology?spatialReserveViewport(geometry.viewport):geometry.viewport;
+        if(base?.kind!=='curve'||base.topology!==row.result.value.topology||!sameReserveBranches(base,row.result.value))continue;
+        const reserveFamily=row.result.value.branchKeys?true as const:undefined;
+        const viewport=row.result.value.topology&&!reserveFamily?spatialReserveViewport(geometry.viewport):geometry.viewport;
         const certifiedAxisLine=geometry.axisLines?.find(line=>line.id===row.id);
         const origin=Object.freeze({key:exact.publication.metadata.requestId,source:row.source,viewport,requestId,sessionId:requestId,
+          ...(reserveFamily?{reserveFamily}:{}),
           ...(certifiedAxisLine?{certifiedAxisLine}:{})});
         bases.set(row.id,reserveEntry(row.id,asPreview(row.result.value,origin),row.result.value.stats.vertices));
       }
@@ -252,6 +261,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
         const binding=current.network?.bindings.find(b=>b.rowId===row.id)?.binding, exactBase=previewBase?.geometry.get(row.id);
         const wide=reserveBase?.get(row.id)?.preview;
         const base=wide&&wide.kind==='curve'&&exactBase?.kind==='curve'&&wide.topology===exactBase.topology&&wide.origin.source===row.source
+          &&sameReserveBranches(wide,exactBase)
           &&reserveFitsPreview(wide,current.viewport)?wide:
           exactBase??(binding&&bindingExists(current.network?.model,binding)?staleNetwork?.bases.get(row.id):undefined);
         if(base){

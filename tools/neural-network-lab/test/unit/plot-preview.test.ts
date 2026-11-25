@@ -363,6 +363,13 @@ test('reserve refills missing B while retaining the usable A from a previous sub
   assert.equal(h.reserves.length,2); // Both still cover the 25% inset.
 });
 
+test('speculative families cannot run before an independent ordinary curve', async t => {
+  const h=setup(t,'y=x/10+[1,2]',false,true);
+  h.store.dispatch({type:'add-items',items:[createMathItem('y=0','ordinary')]});
+  await h.render();
+  assert.deepEqual(h.reserves[0].request.snapshot.plot.curves.map(row=>row.source),['y=0','y=x/10+[1,2]']);
+});
+
 test('same-exact no-op does not retry missing reserve rows; stale subset refill cannot repopulate after source ABA', async t => {
   const h=setup(t,'y=1',false,true);
   h.store.dispatch({type:'add-items',items:[createMathItem('y=2','other')]});

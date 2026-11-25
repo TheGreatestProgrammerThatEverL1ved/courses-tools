@@ -119,7 +119,7 @@ export function createSnapshotEvaluator() {
         continue;
       }
       const prepared = calculator.preparePlot(resolved.rows.find(r=>r.id===row.id)??row, resolved.rows, budget(remaining));
-      if (reserveViewport && (!prepared.ok || !['explicit-curve','implicit-curve','inequality'].includes(prepared.value.kind))) continue;
+      if (reserveViewport && (!prepared.ok || !['explicit-curve','curve-family','implicit-curve','inequality'].includes(prepared.value.kind))) continue;
       let sampled: PlotGeometry['curves'][number]['result'];
     if (prepared.ok && prepared.value.kind === 'point') {
         const evaluatedPoint=evaluated.get(row.id)?.result;
@@ -135,7 +135,7 @@ export function createSnapshotEvaluator() {
       } else if(prepared.ok&&prepared.value.kind==='list'){sampled=await samplePointSet(prepared.value,snapshot.plot.viewport,meter!,cancelled);
       } else if(prepared.ok&&prepared.value.kind==='polygon'){sampled={ok:true,value:await samplePolygon(prepared.value,snapshot.plot.viewport,meter!,{cancelled})};
       } else if(prepared.ok&&prepared.value.kind==='generated-curve'){sampled={ok:true,value:await sampleGeneratedCurve(prepared.value,snapshot.plot.viewport,meter!,{cancelled})};
-      } else if(prepared.ok&&prepared.value.kind==='curve-family'){sampled={ok:true,value:await sampleCurveFamily(prepared.value,snapshot.plot.viewport,meter!,{cancelled})};
+       } else if(prepared.ok&&prepared.value.kind==='curve-family'){sampled={ok:true,value:await sampleCurveFamily(prepared.value,viewport,meter!,{cancelled})};
        } else if (prepared.ok && prepared.value.kind === 'explicit-curve') {
          let ast=prepared.value.rawAst;
          while(Array.isArray(ast)&&ast[0]==='Delimiter')ast=ast[1];

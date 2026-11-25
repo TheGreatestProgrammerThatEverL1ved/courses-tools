@@ -17,6 +17,8 @@ import type { ReserveSnapshot } from '../../src/workers/reserve-protocol.ts';
 import { mergeReserveRows, reserveCovers, reserveEntry, reserveFitsPreview } from '../../src/plot/reserve.ts';
 import { axisLineSegments, proveReserveAxisLine } from '../../src/plot/reserve-axis-line.ts';
 import { defaultCoordinates } from '../../src/plot/coordinates/settings.ts';
+import { copyFeatureBinding, featurePointSource, featureSource } from '../../src/math/analysis/feature-binding.ts';
+import { projectReserveFeatures } from '../../src/plot/reserve-features.ts';
 
 const viewport = { xMin:-10,xMax:10,yMin:-10,yMax:10,width:651,height:477 };
 function snapshot(source: string): ReserveSnapshot {
@@ -307,4 +309,43 @@ test('axis certificate is only for a prepared canonical literal on a finite line
   assert.equal(axisLineSegments({axis:'x',value:Number.MAX_VALUE},{...viewport,xMin:-Number.MAX_VALUE,xMax:-1e308}),undefined);
   assert.equal(axisLineSegments(line,{...viewport,coordinates:{...defaultCoordinates,grid:'polar'}}),undefined);
   assert.equal(axisLineSegments(line,{...viewport,xMin:0.1,coordinates:{...defaultCoordinates,x:{...defaultCoordinates.x,scale:'log'}}}),undefined);
+});
+
+test('live reserve projects accepted exact root into the original sum memo without running a recipe', async () => {
+  const featureBinding=copyFeatureBinding({kind:'root',symbol:'P_1',sources:['roots'],interval:[-3,3],ordinal:1,expectedCount:2});
+  const point={...createMathItem(featureSource(featureBinding),'live'),featureBinding};
+  const line=createMathItem('y=s*x','line'), physical={...viewport,yMin:-50,yMax:50};
+  const rows=calculatorRows([createMathItem('a=sum_{j=1}^2 j','prerequisite'),createMathItem('y=x^2-(a-2)','roots'),
+    point,createMathItem('s=sum_{n=1}^4 distance(P_1,(0,0))','sum'),line]);
+  const before=JSON.stringify(rows);
+  const analysis=await evaluateAnalysis({rows,viewport:physical});
+  assert.equal(analysis.diagnostic,undefined);
+  assert.ok(!analysis.entries.some(entry=>entry.outcome.ok&&entry.outcome.value===0));
+  const exact=await createSnapshotEvaluator()({rows,analysis:analysis.entries,plot:{curves:[],viewport:physical,automatic:true}},()=>false);
+  assert.ok(exact?.result.ok&&exact.geometry);
+  const row=exact.result.value.rows.find(row=>row.id==='live')!;
+  assert.ok(row.result.ok&&row.result.value.kind==='point');
+  const coordinates=row.result.value.coordinates;
+  assert.ok(Math.abs(coordinates[0]-1)<1e-10&&coordinates[1]===0);
+  const projection=projectReserveFeatures(rows,exact.result.value,exact.geometry);
+  assert.ok(projection&&projection.signature);
+  assert.deepEqual(projection.rows.find(row=>row.id==='live'),{id:'live',source:featurePointSource('P_1',coordinates)});
+  const plot={curves:[{id:line.id,source:line.source}],viewport:physical};
+  assert.equal(await evaluateReserve({rows,plot,analysis:analysis.entries}),undefined);
+  const input={rows:projection.rows,plot,analysis:analysis.entries};
+  assert.ok(isReserveRequest({type:'reserve',requestId:'reserve/1',snapshot:input}));
+  const curve=await sample(input);
+  const vertices=curve.segments.flat();
+  assert.ok(vertices.some(([x])=>x<=-13));
+  assert.ok(vertices.every(([x,y])=>Math.abs(y-4*x)<1e-9));
+  assert.equal(JSON.stringify(rows),before);
+
+  for(const mismatch of [
+    {...row,source:'P_1=(1,0)'},
+    {...row,featureBinding:copyFeatureBinding({...featureBinding,ordinal:0})},
+    {...row,dependencies:[]},
+    {...row,result:{ok:true as const,value:{kind:'scalar' as const,value:1}}},
+    {...row,result:{ok:true as const,value:{kind:'point' as const,coordinates:[2,0] as const}}},
+    {...row,result:{ok:false as const,diagnostic:{code:'domain-error' as const,message:'missing feature'}}},
+  ])assert.equal(projectReserveFeatures(rows,{...exact.result.value,rows:exact.result.value.rows.map(r=>r.id==='live'?mismatch:r)},exact.geometry),undefined);
 });

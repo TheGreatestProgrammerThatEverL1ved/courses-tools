@@ -10,6 +10,7 @@ import { projectPreview } from './preview.ts';
 import type { PlotPreview } from './preview.ts';
 import { createReserveLane, mergeReserveRows, reserveEntry, reserveFitsPreview } from './reserve.ts';
 import type { ReserveEntry, ReserveWorker } from './reserve.ts';
+import { projectReserveFeatures } from './reserve-features.ts';
 import { defaultCurveStyle, defaultPointStyle } from './styles.ts';
 import type { PointStyle, CurveStyle } from './styles.ts';
 import { defaultCurveLabel } from './curve-label.ts';
@@ -74,9 +75,10 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   let previewBase:{compatibility:string;geometry:ReadonlyMap<string,PlotPreview>}|undefined;
   const reserveLane=createReserveLane(createReserveWorker);
   let reserveBase:ReadonlyMap<string,ReserveEntry>|undefined, reserveAttempt:ComputationPublication['metadata']|undefined;
+  let reserveFeatureSignature:string|undefined;
   let transactionActive=false;
   let acceptedPresentation:{compatibility:string;rows:ReadonlyMap<string,EvaluatedRow>}|undefined;
-  let accepted:{key:string;publication:ComputationPublication}|undefined;
+  let accepted:{key:string;publication:ComputationPublication;featureProjection:ReturnType<typeof projectReserveFeatures>}|undefined;
   let staleNetwork:{epoch:number;frame:NetworkFrame;bases:ReadonlyMap<string,PlotPreview>}|undefined;
   let analysisLane:ReturnType<typeof createAnalysisScheduler>|undefined;
   let analysisTarget:{key:string;phase:'waiting'|'current'|'error'|'cancelled';projection:Pick<ComputeSnapshot,'analysis'|'analysisFailure'>}|undefined;
@@ -116,7 +118,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     lastPresentation=presentationKey();display(lastDisplay);
   }
   function revokeReserve(){
-    reserveLane.cancel();reserveBase=undefined;reserveAttempt=undefined;
+    reserveLane.cancel();reserveBase=undefined;reserveAttempt=undefined;reserveFeatureSignature=undefined;
   }
   function revoke(fenceAcceptance=true){
     if(fenceAcceptance)++acceptanceGeneration;
@@ -128,8 +130,8 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     if(!exact||exact.key!==current.key||transactionActive||state.phase!=='current'||state.publication!==exact.publication
       ||reserveAttempt===exact.publication.metadata
       ||!exact.publication.geometry||exact.publication.geometry.diagnostic||current.analysis&&current.analysis.phase!=='current')return;
-    const analysis=current.analysis?.projection.analysis;
-    if(!canPrepareReserve({...current,analysis}))return;
+    const analysis=current.analysis?.projection.analysis, rows=exact.featureProjection?.rows;
+    if(!rows||!canPrepareReserve({rows,network:current.network,analysis}))return;
     if(!exact.publication.result.ok||!canReserveEvaluatedDocument(exact.publication.result.value))return;
     const parametric=new Set(exact.publication.result.value.rows.filter(row=>row.kind==='curve'
       &&(row.parameters.includes('t')||row.parameters.includes('theta'))).map(row=>row.id));
@@ -145,7 +147,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     });
     if(!refill.length)return;
     reserveAttempt=exact.publication.metadata;
-    reserveLane.start({rows:current.rows,...(current.network?{network:current.network}:{}),
+    reserveLane.start({rows,...(current.network?{network:current.network}:{}),
       ...(analysis?{analysis}:{}),...(current.complexMode?{complexMode:true as const}:{}),
       plot:{curves:refill,viewport:current.viewport}},(requestId,geometry)=>{
       const state=scheduler.getSnapshot();
@@ -174,6 +176,9 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     if(!geometry||geometry.automatic!==true||JSON.stringify(geometry.viewport)!==JSON.stringify(current.viewport))return;
     const byId=new Map(current.rows.map(r=>[r.id,r.source]));
     if(geometry.curves.some(r=>byId.get(r.id)!==r.source))return;
+    const featureProjection=projectReserveFeatures(current.rows,publication.result.value,geometry);
+    if(reserveFeatureSignature!==featureProjection?.signature)revokeReserve();
+    reserveFeatureSignature=featureProjection?.signature;
     const bases=new Map<string,PlotPreview>(),plots:PlotItemDisplay[]=[];
     for(const row of geometry.curves){
       if(!row.result.ok)continue;
@@ -184,7 +189,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       plots.push({...defaults,id:row.id,source:row.source,viewport:current.viewport,phase:partial?'partial':domain?'domain':'ready',message:'',...('kind' in value?{point:value}:{curve:value})});
     }
     acceptedPresentation={compatibility:current.compatibility,rows:new Map(publication.result.value.rows.map(row=>[row.id,row]))};
-    previewBase={compatibility:current.compatibility,geometry:bases};accepted={key,publication};
+    previewBase={compatibility:current.compatibility,geometry:bases};accepted={key,publication,featureProjection};
     staleNetwork=publication.network?{epoch:current.versions.documentEpoch,frame:publication.network,bases:new Map([...bases].filter(([id])=>current.network?.bindings.some(b=>b.rowId===id)))}:undefined;
     const selected=geometry.curves.find(r=>r.id===current.selected?.id),selectedError=selected&&!selected.result.ok?selected.result.diagnostic:undefined;
     const plotErrors=Object.fromEntries(geometry.curves.flatMap(r=>r.result.ok?[]:[[r.id,r.result.diagnostic]]));

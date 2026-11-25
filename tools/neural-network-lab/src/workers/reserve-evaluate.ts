@@ -4,6 +4,7 @@ import type { ReserveSnapshot } from './reserve-protocol.ts';
 import type { ReserveAxisLine } from '../plot/reserve-axis-line.ts';
 
 export async function evaluateReserve({rows,network,complexMode,analysis,plot}: ReserveSnapshot) {
+  if(rows.some(row=>row.featureBinding))return; // No live recipes may reach evaluation here.
   const viewport = reserveViewport(plot.viewport);
   if (!viewport) return;
   const lines=new Map<string,ReserveAxisLine>();

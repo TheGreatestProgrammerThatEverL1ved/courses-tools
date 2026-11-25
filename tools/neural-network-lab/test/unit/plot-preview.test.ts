@@ -7,6 +7,8 @@ import { createReserveLane } from '../../src/plot/reserve.ts';
 import { clipSegments } from '../../src/plot/clip.ts';
 import { createDocumentStore, createEmptyDocument, createNumericEntity } from '../../src/state/index.ts';
 import { createMathItem } from '../../src/state/items.ts';
+import { copyFeatureBinding, featureSource } from '../../src/math/analysis/feature-binding.ts';
+import type { CalculatorDocument, CalculatorResult } from '../../src/calculator/dependencies.ts';
 import { createComputationScheduler } from '../../src/workers/scheduler.ts';
 import { createSnapshotEvaluator } from '../../src/workers/evaluate.ts';
 import { evaluateReserve } from '../../src/workers/reserve-evaluate.ts';
@@ -60,16 +62,19 @@ function setup(t: { after(fn: () => void): void }, source: string, recover = fal
   } : undefined);
   t.after(() => session.dispose()); session.resize(800, 600);
   const flush = () => { const pending = [...frames.values()]; frames.clear(); pending.forEach(f => f()); };
-  async function respond(w = workers.at(-1)!, request = w.evaluations.at(-1)!, changeGeometry?: (g:PlotGeometry)=>PlotGeometry) {
+  async function respond(w = workers.at(-1)!, request = w.evaluations.at(-1)!, changeGeometry?: (g:PlotGeometry)=>PlotGeometry,
+    changeResult?: (result:CalculatorResult<CalculatorDocument>)=>CalculatorResult<CalculatorDocument>) {
     const { snapshot, ...metadata } = request;
     const exact=await evaluate(snapshot, () => false);
     const reply = { ...metadata, type: 'result', ...exact,
+      ...(changeResult&&exact?{result:changeResult(exact.result)}:{}),
       ...(changeGeometry&&exact?.geometry?{geometry:changeGeometry(exact.geometry)}:{}) };
     w.reply(reply); await Promise.resolve(); return () => w.reply(reply);
   }
-  const render = async (changeGeometry?: (g:PlotGeometry)=>PlotGeometry) => {
+  const render = async (changeGeometry?: (g:PlotGeometry)=>PlotGeometry,
+    changeResult?: (result:CalculatorResult<CalculatorDocument>)=>CalculatorResult<CalculatorDocument>) => {
     flush(); const w = workers.at(-1)!; if (!w.evaluations.length) w.ready();
-    return respond(w,undefined,changeGeometry);
+    return respond(w,undefined,changeGeometry,changeResult);
   };
   return { store, scheduler, session, workers, reserves, displays, frames, flush, respond, render, current: () => displays.at(-1)! };
 }
@@ -421,6 +426,45 @@ test('session uses proved x=1 on a wide surface during pan and ±300 zoom withou
   }
   h.store.dispatch({type:'set-viewport',viewport:{...V,yMin:-21,yMax:-1}});
   assert.equal(h.current().preview?.origin.requestId.startsWith('reserve/'),false);
+});
+
+test('live reserve is stale-only and does not survive a changed or failed latest projected feature', async t => {
+  const h=setup(t,'y=distance(P_1,(0,0))',false,true);
+  const featureBinding=copyFeatureBinding({kind:'root',symbol:'P_1',sources:['roots'],interval:[-3,3],ordinal:1,expectedCount:2});
+  h.store.dispatch({type:'add-items',items:[createMathItem('y=x^2-1','roots'),
+    {...createMathItem(featureSource(featureBinding),'live'),featureBinding}]});
+  await h.render();
+  const dependent=()=>h.current().plots?.find(row=>row.source==='y=distance(P_1,(0,0))')?.preview;
+  const original=h.reserves[0],reply=await original.response(), projected=original.request.snapshot.rows.find(row=>row.id==='live');
+  assert.ok(projected&&!projected.featureBinding);
+  assert.ok(projected.source.startsWith('P_{1}=('));
+  original.reply(reply);
+
+  const pan=(x:number)=>h.store.dispatch({type:'set-viewport',viewport:{...V,xMin:-10+x,xMax:10+x}});
+  pan(-1);
+  assert.equal(dependent()?.origin.requestId,original.request.requestId);
+  assert.equal(h.current().calculation,undefined);
+  const value={kind:'point' as const,coordinates:[2,0] as const}; // Simulate a changed exact live projection at unchanged authored rows.
+  await h.render(g=>({...g,curves:g.curves.map(row=>row.id==='live'?{...row,result:{ok:true,value}}:row)}),
+    exact=>exact.ok?{ok:true,value:{...exact.value,rows:exact.value.rows.map(row=>row.id==='live'?{...row,result:{ok:true,value}}:row)}}:exact);
+  assert.ok(h.current().calculation?.ok);
+  const newer=h.reserves[1],newReply=await newer.response(), queued=newer.listeners.get('message') as EventListener;
+  assert.equal(newer.request.snapshot.rows.find(row=>row.id==='live')?.source,'P_{1}=(2,0)');
+  pan(-2);
+  assert.equal(dependent()?.origin.requestId.startsWith('reserve/'),false);
+  assert.equal(newer.terminated,1);
+
+  await h.render(g=>({...g,curves:g.curves.filter(row=>row.id!=='live')}),
+    exact=>exact.ok?{ok:true,value:{...exact.value,rows:exact.value.rows.map(row=>row.id==='live'
+      ?{...row,result:{ok:false,diagnostic:{code:'domain-error',message:'test live failure'}}}:row)}}:exact);
+  assert.equal(h.current().phase,'partial');
+  assert.equal(h.reserves.length,2);
+  queued(new MessageEvent('message',{data:newReply}));
+  pan(-3);
+  assert.equal(dependent()?.origin.requestId.startsWith('reserve/'),false);
+  const live=h.store.getSnapshot().document.items.find(item=>item.id==='live');
+  assert.ok(live?.kind==='math');
+  assert.equal(live.source,featureSource(featureBinding));
 });
 
 test('locally depth-limited reserve extends y=1/x while preserving the real pole and visible partial status', async t => {

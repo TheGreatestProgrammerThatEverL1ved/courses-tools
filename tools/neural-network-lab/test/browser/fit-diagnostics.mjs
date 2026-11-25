@@ -73,7 +73,7 @@ ${readiness ? `    const current = target(), fit = curveFit.getTestDiagnostics()
           previous: 'previous' in computation ? describe(computation.previous) : undefined } }` : ''} };
   });
 `);
-      source = replace(source, 'accepted={key,publication};', `
+      source = replace(source, 'accepted={key,publication,featureProjection};', `
     ${trace}?.before('accepted-publication-set', { key, publication: ${trace}.summary(publication),
       previous: ${trace}.summary(accepted?.publication) });
 `);

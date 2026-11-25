@@ -15,6 +15,8 @@ import { evaluateReserve } from '../../src/workers/reserve-evaluate.ts';
 import { canReserveEvaluatedDocument, isReserveRequest, reserveGeometryMatches, reserveLimits, reserveMaxGeometryBytes, reserveViewport, spatialReserveViewport } from '../../src/workers/reserve-protocol.ts';
 import type { ReserveSnapshot } from '../../src/workers/reserve-protocol.ts';
 import { mergeReserveRows, reserveCovers, reserveEntry, reserveFitsPreview } from '../../src/plot/reserve.ts';
+import { axisLineSegments, proveReserveAxisLine } from '../../src/plot/reserve-axis-line.ts';
+import { defaultCoordinates } from '../../src/plot/coordinates/settings.ts';
 
 const viewport = { xMin:-10,xMax:10,yMin:-10,yMax:10,width:651,height:477 };
 function snapshot(source: string): ReserveSnapshot {
@@ -258,4 +260,51 @@ test('reserve subset merge keeps old coverage but cannot retain over the combine
     const shifted={...preview,origin:{...origin,viewport:{...origin.viewport,xMin:-40,xMax:0}}};
     assert.deepEqual([...mergeReserveRows(new Map([['A',{...a,preview:shifted}]]),fresh,viewport)],[['B',b]]);
   }
+});
+
+test('canonical reserve at 1902×515 gives the analytical endpoints and does not exempt ordinary spatial density', async () => {
+  const wide={...viewport,width:1902,height:515},input=snapshot('x=1');
+  const geometry=await evaluateReserve({...input,plot:{...input.plot,viewport:wide}});
+  assert.ok(geometry);
+  assert.deepEqual(geometry.axisLines,[{id:'row',axis:'x',value:1}]);
+  const result=geometry.curves[0].result;
+  assert.ok(result.ok&&'segments' in result.value);
+  assert.deepEqual(result.value.segments,[[[1,-20],[1,20]]]);
+  assert.equal(result.value.stats.vertices,2);
+  const origin={key:'test',source:'x=1',requestId:'reserve/1',sessionId:'test',viewport:spatialReserveViewport(geometry.viewport)};
+  const base={...result.value,origin,kind:'curve' as const,partial:false};
+  assert.equal(reserveFitsPreview(base,wide),false);
+  const certified={...base,origin:{...origin,certifiedAxisLine:{axis:'x' as const,value:1}}};
+  assert.ok(reserveFitsPreview(certified,{...wide,yMin:-15,yMax:5}));
+  for(const s of [Math.sqrt(2),1/Math.sqrt(2)])
+    assert.ok(reserveFitsPreview(certified,{...wide,xMin:-10*s,xMax:10*s,yMin:-10*s,yMax:10*s}));
+  assert.equal(reserveFitsPreview(certified,{...wide,yMin:-21,yMax:-1}),false);
+
+  const matches=(candidate:unknown)=>reserveGeometryMatches(candidate,geometry.viewport,input.plot.curves);
+  const marker=geometry.axisLines![0], axisLines=[marker];
+  for(const bad of [[{...marker,id:'foreign'}],[{...marker,axis:'y'}],[{...marker,value:NaN}],[{...marker,value:2}],[marker,marker],[]])
+    assert.equal(matches({...geometry,axisLines:bad}),false);
+  const replace=(change:object)=>({...geometry,axisLines,curves:[{...geometry.curves[0],result:{ok:true,value:{...result.value,...change}}}]});
+  assert.equal(matches(replace({segments:[[[1,-19],[1,20]]]})),false);
+  assert.equal(matches(replace({gaps:[{xMin:-20,xMax:20,reason:'domain'}]})),false);
+  const noncanonical={...geometry,curves:[{...geometry.curves[0],source:'x^2=1'}]};
+  assert.equal(reserveGeometryMatches(noncanonical,geometry.viewport,[{id:'row',source:'x^2=1'}]),false);
+});
+
+test('axis certificate is only for a prepared canonical literal on a finite linear rectangle', () => {
+  const runtime=createCalculatorRuntime('radians',{width:1902,height:515});
+  const proof=(source:string)=>{
+    const row={id:'axis',source},p=runtime.preparePlot(row,[row]);
+    return p.ok&&(p.value.kind==='implicit-curve'||p.value.kind==='inequality')?proveReserveAxisLine(p.value):undefined;
+  };
+  assert.deepEqual(proof('x=-1.25'),{axis:'x',value:-1.25});
+  for(const source of ['x^2=1','x=x','x=1/(y-1)','x=1+0','x=width/1000','x>1','x=1\\left\\{y>0\\right\\}'])
+    assert.equal(proof(source),undefined,source);
+  const line={axis:'x' as const,value:1};
+  assert.deepEqual(axisLineSegments(line,{...viewport,xMin:1,xMax:2}),[[[1,-10],[1,10]]]);
+  assert.deepEqual(axisLineSegments(line,{...viewport,xMin:2,xMax:3}),[]);
+  assert.deepEqual(axisLineSegments({axis:'y',value:1},{...viewport,xMin:-1e150,xMax:1e150}),[[[-1e150,1],[1e150,1]]]);
+  assert.equal(axisLineSegments({axis:'x',value:Number.MAX_VALUE},{...viewport,xMin:-Number.MAX_VALUE,xMax:-1e308}),undefined);
+  assert.equal(axisLineSegments(line,{...viewport,coordinates:{...defaultCoordinates,grid:'polar'}}),undefined);
+  assert.equal(axisLineSegments(line,{...viewport,xMin:0.1,coordinates:{...defaultCoordinates,x:{...defaultCoordinates.x,scale:'log'}}}),undefined);
 });

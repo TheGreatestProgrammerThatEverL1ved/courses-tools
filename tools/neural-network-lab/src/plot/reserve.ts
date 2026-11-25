@@ -4,6 +4,7 @@ import type { PlotPreview } from './preview.ts';
 import { reserveGeometryMatches, reserveLimits, reserveMaxGeometryBytes, reserveViewport } from '../workers/reserve-protocol.ts';
 import type { ReserveRequest, ReserveResult, ReserveSnapshot } from '../workers/reserve-protocol.ts';
 import { freezeWire } from '../workers/protocol.ts';
+import { isLinearRectangle } from './reserve-axis-line.ts';
 
 export type ReserveWorker = Pick<Worker, 'postMessage' | 'addEventListener' | 'removeEventListener' | 'terminate'>;
 const createWorker = (): ReserveWorker => new Worker(new URL('../workers/reserve.worker.ts', import.meta.url), { type: 'module' });
@@ -53,19 +54,22 @@ export function createReserveLane(factory = createWorker) {
 
 /** Full target containment and no reduction from the reserved pixel density.
  * The optional inset avoids re-centering after every tiny settled movement. */
-export function reserveCovers(origin: PlotViewport, target: PlotViewport, inset = 0): boolean {
+function covers(origin: PlotViewport, target: PlotViewport, inset: number, requireDensity: boolean): boolean {
   const a = displayViewport(origin), b = displayViewport(target);
   const dx = b.xMax - b.xMin, dy = b.yMax - b.yMin;
   return b.xMin >= a.xMin + inset * dx && b.xMax <= a.xMax - inset * dx
     && b.yMin >= a.yMin + inset * dy && b.yMax <= a.yMax - inset * dy
-    && a.width / (a.xMax - a.xMin) >= b.width / dx
-    && a.height / (a.yMax - a.yMin) >= b.height / dy;
+    && (!requireDensity || a.width / (a.xMax - a.xMin) >= b.width / dx
+      && a.height / (a.yMax - a.yMin) >= b.height / dy);
 }
+export const reserveCovers=(origin:PlotViewport,target:PlotViewport,inset=0)=>covers(origin,target,inset,true);
 
 /** Use certified explicit chords only when their unresolved X gaps cover at
  * most one target pixel in total. Still report partial, and never bridge gaps. */
 export function reserveFitsPreview(preview: PlotPreview, target: PlotViewport, inset = 0): boolean {
-  if (!reserveCovers(preview.origin.viewport,target,inset)) return false;
+  const certified=preview.kind==='curve'&&preview.topology==='path'&&!preview.partial&&preview.origin.certifiedAxisLine
+    &&isLinearRectangle(preview.origin.viewport)&&isLinearRectangle(target);
+  if (!covers(preview.origin.viewport,target,inset,!certified)) return false;
   if (preview.kind !== 'curve' || !preview.partial) return true;
   const d=displayViewport(target), scale=coordinateSettings(target).x.scale;
   let width=0;

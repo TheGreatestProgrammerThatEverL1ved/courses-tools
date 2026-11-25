@@ -43,7 +43,8 @@ class ReserveWorker extends EventTarget {
   async response(source?: string) {
     const geometry=await evaluateReserve(this.request.snapshot);
     return { type: 'reserve-result', requestId: this.request.requestId,
-      geometry:source&&geometry?{...geometry,curves:geometry.curves.filter(row=>row.source===source)}:geometry };
+      geometry:source&&geometry?{...geometry,curves:geometry.curves.filter(row=>row.source===source),
+        ...(geometry.axisLines?{axisLines:geometry.axisLines.filter(line=>geometry.curves.some(row=>row.id===line.id&&row.source===source))}: {})}:geometry };
   }
 }
 const evaluate = createSnapshotEvaluator();
@@ -402,6 +403,24 @@ test('a compatible reserve survives a subset refill when the latest exact row is
   h.store.dispatch({type:'set-viewport',viewport:{...V,xMin:-14,xMax:6}});
   assert.deepEqual(Object.fromEntries(h.current().plots!.map(row=>[row.source,row.preview?.origin.requestId])),
     {'y=1':a.request.requestId,'y=2':b.request.requestId});
+});
+
+test('session uses proved x=1 on a wide surface during pan and ±300 zoom without promoting reserve', async t => {
+  const h=setup(t,'x=1',false,true);
+  h.session.resize(1902,515);
+  await h.render();
+  const w=h.reserves[0],reply=await w.response();
+  assert.ok(reply.geometry?.axisLines?.length);
+  w.reply(reply);
+  const scale=Math.sqrt(2);
+  for(const v of [{...V,yMin:-15,yMax:5},...([scale,1/scale].map(s=>({xMin:-10*s,xMax:10*s,yMin:-10*s,yMax:10*s})))]){
+    h.store.dispatch({type:'set-viewport',viewport:v});
+    assert.equal(h.current().preview?.origin.requestId,w.request.requestId);
+    assert.equal(h.current().phase,'waiting');assert.equal(h.current().curve,undefined);
+    assert.equal(h.current().calculation,undefined);
+  }
+  h.store.dispatch({type:'set-viewport',viewport:{...V,yMin:-21,yMax:-1}});
+  assert.equal(h.current().preview?.origin.requestId.startsWith('reserve/'),false);
 });
 
 test('locally depth-limited reserve extends y=1/x while preserving the real pole and visible partial status', async t => {

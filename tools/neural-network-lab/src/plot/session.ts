@@ -157,7 +157,9 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
         const base=previewBase?.geometry.get(row.id);
         if(base?.kind!=='curve'||base.topology!==row.result.value.topology)continue;
         const viewport=row.result.value.topology?spatialReserveViewport(geometry.viewport):geometry.viewport;
-        const origin=Object.freeze({key:exact.publication.metadata.requestId,source:row.source,viewport,requestId,sessionId:requestId});
+        const certifiedAxisLine=geometry.axisLines?.find(line=>line.id===row.id);
+        const origin=Object.freeze({key:exact.publication.metadata.requestId,source:row.source,viewport,requestId,sessionId:requestId,
+          ...(certifiedAxisLine?{certifiedAxisLine}:{})});
         bases.set(row.id,reserveEntry(row.id,asPreview(row.result.value,origin),row.result.value.stats.vertices));
       }
       reserveBase=mergeReserveRows(compatible,bases,current.viewport);

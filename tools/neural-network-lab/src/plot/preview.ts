@@ -2,6 +2,7 @@ import { displayViewport, displayPoint, worldPoint } from './coordinates/transfo
 import type { NumericPoint } from '../math/contract.ts';
 import type { PlotViewport, SampledCurve } from './sampling/contract.ts';
 import { clipSegments } from './clip.ts';
+import type { ReserveAxisLine } from './reserve-axis-line.ts';
 
 export interface PreviewOrigin {
   readonly key: string;
@@ -9,6 +10,7 @@ export interface PreviewOrigin {
   readonly requestId: string;
   readonly sessionId: string;
   readonly viewport: PlotViewport;
+  readonly certifiedAxisLine?: ReserveAxisLine;
 }
 /** Presentation of accepted or speculative sampled numbers, never a computation publication.
  * Gaps/diagnostics describe origin sampling, not the target viewport. */

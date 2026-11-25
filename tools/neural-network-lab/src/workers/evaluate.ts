@@ -19,7 +19,7 @@ import { createCalculatorRuntime } from '../calculator/dependencies.ts';
 import { DOCUMENT_LIMITS } from '../calculator/limits.ts';
 import { REAL_LIMITS } from '../math/contract.ts';
 import { createSamplingMeter, sampleExplicitCurve } from '../plot/sampling/explicit.ts';
-import { PLOT_LIMITS } from '../plot/sampling/contract.ts';
+import { PLOT_LIMITS, SAMPLING_POLICY } from '../plot/sampling/contract.ts';
 import type { PlotViewport } from '../plot/sampling/contract.ts';
 import type { ComputeSnapshot, PlotGeometry } from './protocol.ts';
 import {readAnalysis} from '../math/analysis/memo.ts';
@@ -27,13 +27,18 @@ import {sampleStatisticPlot} from '../plot/sampling/statistical.ts';
 import {closedDistribution,isDiscrete,literalDistribution,sampleDiscreteLaw} from '../plot/sampling/distribution.ts';
 import {symbolsIn} from '../math/engine-adapter.ts';
 import {canReserveEvaluatedDocument,spatialReserveViewport} from './reserve-protocol.ts';
+import {axisLineSegments,proveReserveAxisLine} from '../plot/reserve-axis-line.ts';
+import type {ReserveAxisLine} from '../plot/reserve-axis-line.ts';
+
+type ReserveSampling = { viewport: PlotViewport; axisLines: Map<string,ReserveAxisLine> };
 
 /** Worker-owned runtime. No preparation cache outlives its authoritative request. */
 export function createSnapshotEvaluator() {
   const radians=createCalculatorRuntime();let degrees:ReturnType<typeof createCalculatorRuntime>|undefined,featureCache:{key:string;value:ResolvedFeatureRows}|undefined;
 
   return async (snapshot: ComputeSnapshot, cancelled: () => boolean,
-    reserveViewport?: PlotViewport):Promise<{result:CalculatorResult<CalculatorDocument>;geometry?:PlotGeometry;network?:import('../network/compute.ts').NetworkFrame;inspection?:InspectionOutcome}|undefined> => {
+    reserve?: ReserveSampling):Promise<{result:CalculatorResult<CalculatorDocument>;geometry?:PlotGeometry;network?:import('../network/compute.ts').NetworkFrame;inspection?:InspectionOutcome}|undefined> => {
+    const reserveViewport=reserve?.viewport;
     const environment=snapshot.plot?.viewport??snapshot.environment??snapshot.inspection?.viewport;
     const calculator=environment?.coordinates?.angle==='degrees'?(degrees??=createCalculatorRuntime('degrees')):radians;
     calculator.setMode({
@@ -149,7 +154,14 @@ export function createSnapshotEvaluator() {
         sampled = { ok: true, value: await sampleExplicitCurve(prepared.value,
           viewport, snapshot.plot.budget, { cancelled }, meter) };
       } else if(prepared.ok&&(prepared.value.kind==='parametric-curve'||prepared.value.kind==='polar-curve')){sampled={ok:true,value:await sampleParametric(prepared.value,snapshot.plot.viewport,meter!,{cancelled})};
-      } else if(prepared.ok&&(prepared.value.kind==='implicit-curve'||prepared.value.kind==='inequality')){sampled={ok:true,value:await sampleImplicit(prepared.value,reserveViewport?spatialReserveViewport(viewport):viewport,meter!,{cancelled})};
+      } else if(prepared.ok&&(prepared.value.kind==='implicit-curve'||prepared.value.kind==='inequality')){
+        const line=reserve&&proveReserveAxisLine(prepared.value),segments=line&&axisLineSegments(line,viewport);
+        if(line&&segments&&meter!.vertices+segments.length*2<=meter!.limits.maxVertices){
+          const vertices=segments.length*2;
+          meter!.vertices+=vertices;reserve!.axisLines.set(row.id,line);
+          sampled={ok:true,value:{status:'sampled',topology:'path',segments,gaps:[],diagnostics:[],tolerancePx:SAMPLING_POLICY.tolerancePx,
+            stats:{evaluations:0,vertices,depth:0,yields:0,elapsedMs:0}}};
+        }else sampled={ok:true,value:await sampleImplicit(prepared.value,reserveViewport?spatialReserveViewport(viewport):viewport,meter!,{cancelled})};
       } else if (!prepared.ok) sampled = prepared;
       else throw new Error('Невідомий тип побудови.');
       if (cancelled()) return undefined;

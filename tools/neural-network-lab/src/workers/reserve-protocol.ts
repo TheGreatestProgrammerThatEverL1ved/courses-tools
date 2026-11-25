@@ -4,9 +4,11 @@ import type { CalculatorDocument } from '../calculator/dependencies.ts';
 import { randomSamplesLength } from '../math/analysis/random-state.ts';
 import { coordinateSettings, displayPoint, displayViewport, worldViewport } from '../plot/coordinates/transform.ts';
 import { presentationSourceLength } from '../plot/presentation/model.ts';
+import { axisLineMatchesSource, axisLineSegments } from '../plot/reserve-axis-line.ts';
+import type { ReserveAxisLine } from '../plot/reserve-axis-line.ts';
 import { isViewport, samplingLimits } from '../plot/sampling/contract.ts';
 import type { PlotViewport, SampledCurve } from '../plot/sampling/contract.ts';
-import { isComputeSnapshot, isPlotGeometry } from './protocol.ts';
+import { isComputeSnapshot, isPlotGeometry, isWireData } from './protocol.ts';
 import type { ComputeSnapshot, PlotGeometry, PlotSnapshot } from './protocol.ts';
 
 // Separate speculative limits. Neither this lane nor its failure can change the exact limits.
@@ -17,7 +19,9 @@ export const reserveMaxGeometryBytes = 512_000;
 export const reserveLimits = Object.freeze(limits);
 export type ReserveSnapshot = Pick<ComputeSnapshot, 'rows' | 'network' | 'complexMode' | 'analysis'> & { readonly plot: PlotSnapshot };
 export type ReserveRequest = { readonly type: 'reserve'; readonly requestId: string; readonly snapshot: ReserveSnapshot };
-export type ReserveResult = { readonly type: 'reserve-result'; readonly requestId: string; readonly geometry?: PlotGeometry };
+type AxisLineEntry = ReserveAxisLine & { readonly id: string };
+export type ReserveGeometry = PlotGeometry & { readonly axisLines?: readonly AxisLineEntry[] };
+export type ReserveResult = { readonly type: 'reserve-result'; readonly requestId: string; readonly geometry?: ReserveGeometry };
 
 export function canPrepareReserve({ rows, network, analysis }: Omit<ReserveSnapshot, 'plot'>) {
   if (rows.length > 64) return false;
@@ -123,7 +127,15 @@ export function isReserveCandidate(value: SampledCurve): boolean {
       && value.gaps.every(gap => known(gap) || gap.reason === 'depth');
 }
 
-export function reserveGeometryMatches(value: unknown, viewport: PlotViewport, curves: PlotSnapshot['curves']): value is PlotGeometry {
+export function reserveGeometryMatches(value: unknown, viewport: PlotViewport, curves: PlotSnapshot['curves']): value is ReserveGeometry {
+  if(!value||typeof value!=='object'||Array.isArray(value))return false;
+  let geometry=value as PlotGeometry;
+  let axisLines:ReserveGeometry['axisLines'];
+  if(Object.hasOwn(value,'axisLines')){
+    if(!isWireData(value))return false;
+    ({axisLines,...geometry}=value as ReserveGeometry);
+    if(!Array.isArray(axisLines)||!axisLines.length||axisLines.length>curves.length)return false;
+  }
   const area = displayViewport(viewport);
   const inside = (v: number, a: number, b: number) => {
     const rounding = Math.max(Math.abs(a), Math.abs(b)) * (16 * Number.EPSILON);
@@ -134,10 +146,22 @@ export function reserveGeometryMatches(value: unknown, viewport: PlotViewport, c
     // Explicit Y is intentionally unclamped; spatial paths/fills are bounded by the sampler rectangle.
     return inside(x, area.xMin, area.xMax) && (curve.topology ? inside(y, area.yMin, area.yMax) : Number.isFinite(y));
   }));
-  return isPlotGeometry(value) && !value.automatic && !value.diagnostic
-    && JSON.stringify(value.viewport) === JSON.stringify(viewport)
-    && (Object.keys(reserveLimits) as (keyof typeof reserveLimits)[]).every(key => value.limits[key] === reserveLimits[key])
-    && value.curves.every(row => curves.some(input => input.id === row.id && input.source === row.source)
+  if(!(isPlotGeometry(geometry) && !geometry.automatic && !geometry.diagnostic
+    && JSON.stringify(geometry.viewport) === JSON.stringify(viewport)
+    && (Object.keys(reserveLimits) as (keyof typeof reserveLimits)[]).every(key => geometry.limits[key] === reserveLimits[key])
+    && geometry.curves.every(row => curves.some(input => input.id === row.id && input.source === row.source)
       && row.result.ok && !('kind' in row.result.value) && isReserveCandidate(row.result.value) && shapeFits(row.result.value))
-    && JSON.stringify(value).length * 2 <= reserveMaxGeometryBytes;
+    && JSON.stringify(value).length * 2 <= reserveMaxGeometryBytes))return false;
+  if(!axisLines)return true;
+  const seen=new Set<string>();
+  for(const marker of axisLines){
+    if(!marker||typeof marker!=='object'||Object.keys(marker).length!==3||typeof marker.id!=='string'
+      ||marker.axis!=='x'&&marker.axis!=='y'||!Number.isFinite(marker.value)||seen.has(marker.id))return false;
+    seen.add(marker.id);
+    const curve=geometry.curves.find(row=>row.id===marker.id),row=curve?.result,expected=axisLineSegments(marker,viewport);
+    if(!curve||!axisLineMatchesSource(marker,curve.source)||!row?.ok||'kind' in row.value||row.value.topology!=='path'||row.value.status!=='sampled'
+      ||row.value.gaps.length||row.value.diagnostics.length||!expected
+      ||JSON.stringify(row.value.segments)!==JSON.stringify(expected))return false;
+  }
+  return true;
 }

@@ -16,6 +16,7 @@ const c1=new URL('../fixtures/persistence/c1-demonstration.nnlab.json',import.me
 const bytes=await readFile(fixture);
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const cleanHead=execFileSync('git',['-C',repo,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
+const productBuild=cleanHead+(execFileSync('git',['-C',repo,'status','--porcelain'],{encoding:'utf8'}).trim()?'-dirty':'');
 const scratch=await mkdtemp('/tmp/opencode/nnlab-p7-launchers.');
 const recordings=join(scratch,'recordings');
 const browser=await chromium.launch({executablePath:process.env.NNLAB_CHROMIUM||'/opt/google/chrome/chrome',headless:true});
@@ -40,8 +41,11 @@ async function launcher(script,port,options,work){
     }
     assert.ok(response?.ok,`${script} startup:\n${log}`);
     const html=await response.text();
-    if(script==='start-harness.sh')assert.ok(html.includes(`content="${cleanHead}"`),html.slice(0,1000));
-    else assert.ok(log.includes(`Git HEAD: ${cleanHead}`),log);
+    if(script==='start-harness.sh')assert.ok(html.includes(`<meta name="physical-build" content="${cleanHead}">`),html.slice(0,1000));
+    else{
+      assert.ok(log.includes(`Git HEAD: ${cleanHead}`),log);
+      assert.ok(html.includes(`<meta name="nnlab-build" content="${productBuild}">`),html.slice(0,1000));
+    }
     assert.match(log,/Node.js v24\./);
     await work(address);
     console.log(`${script} PID=${child.pid} port=${port} HEAD=${cleanHead}`);
@@ -53,11 +57,11 @@ async function launcher(script,port,options,work){
     await assert.rejects(fetch(address,{signal:AbortSignal.timeout(700)}),error=>error.cause?.code==='ECONNREFUSED');
   }
 }
-async function walk(address,phase){
-  const page=await browser.newPage();
+async function walk(address,phase,context){
+  const page=await (context??browser).newPage();
   try{
     let attempts=0;
-    await page.context().route('**/*',route=>{
+    await page.route('**/*',route=>{
       if(route.request().url().startsWith(address+'/'))return route.continue();
       attempts++;return route.abort();
     });
@@ -72,12 +76,22 @@ async function walk(address,phase){
       await page.getByText(/Демонстрацію C1 підготовлено/).waitFor();
     }
     if(phase==='c2')assert.deepEqual(Buffer.from(await (await fetch(address+'/c2.nnlab.json')).arrayBuffer()),bytes);
-    const before=page.getByRole('dialog',{name:'Замінити незбережену роботу?'});
-    await page.getByLabel('Файл .nnlab.json',{exact:true}).setInputFiles({name:'c2.nnlab.json',mimeType:'application/json',buffer:bytes});
-    const opened=page.getByText('Демонстрацію відкрито.',{exact:true}).first();
-    await Promise.race([opened.waitFor(),before.waitFor()]);
-    if(await before.isVisible())await before.getByRole('button',{name:'Замінити',exact:true}).click();
-    await opened.waitFor();
+    const library=page.locator('.local-library');
+    const savedWork=library.getByRole('button',{name:/C2 — рух, вибірка й тон · №1/});
+    if(phase==='product-restart'){
+      await library.locator('summary').click();
+      await savedWork.click();
+      await library.getByRole('button',{name:'Відкрити',exact:true}).click();
+    }else{
+      const before=page.getByRole('dialog',{name:'Замінити незбережену роботу?'});
+      await page.getByLabel('Файл .nnlab.json',{exact:true}).setInputFiles({name:'c2.nnlab.json',mimeType:'application/json',buffer:bytes});
+      const opened=page.getByText('Демонстрацію відкрито.',{exact:true}).first();
+      await Promise.race([opened.waitFor(),before.waitFor()]);
+      if(await before.isVisible())await before.getByRole('button',{name:'Замінити',exact:true}).click();
+      await opened.waitFor();
+    }
+    await page.waitForFunction(()=>document.querySelector('.plot-panel')?.dataset.geometry==='accepted'
+      &&!!document.querySelector('[data-image-id=c2-marker]'));
     await page.locator('.interaction-panel > details > summary').click();
     await page.getByRole('button',{name:/^Пуск анімації:/}).waitFor();
     await page.getByRole('button',{name:'Запустити ticker',exact:true}).waitFor();
@@ -87,6 +101,11 @@ async function walk(address,phase){
     await reveal(button);const downloading=page.waitForEvent('download');await button.click();
     const exported=await readFile(await(await downloading).path());
     assert.deepEqual(JSON.parse(exported),JSON.parse(bytes));
+    if(phase==='product'){
+      await reveal(library.getByRole('button',{name:'Зберегти поточну роботу',exact:true,includeHidden:true}));
+      await library.getByRole('button',{name:'Зберегти поточну роботу',exact:true}).click();
+      await savedWork.waitFor();
+    }
     assert.equal(await page.evaluate(()=>window.__p7AudioStarts),0);
     assert.equal(attempts,0);
     if(phase==='c1'){
@@ -101,8 +120,10 @@ async function walk(address,phase){
 }
 try{
   const productPort=await freePort(),harnessPort=await freePort();
-  const p=await launcher('start-server.sh',productPort,{},url=>walk(url,'product'));
-  assert.notEqual(await launcher('start-server.sh',productPort,{},url=>walk(url,'product')),p);
+  const profile=await browser.newContext();
+  const p=await launcher('start-server.sh',productPort,{},url=>walk(url,'product',profile));
+  assert.notEqual(await launcher('start-server.sh',productPort,{},url=>walk(url,'product-restart',profile)),p);
+  await profile.close();
   const h=await launcher('start-harness.sh',harnessPort,{NNLAB_PHYSICAL_SCENE:'c1'},url=>walk(url,'c1'));
   const saved=await readdir(recordings);assert.equal(saved.length,1);
   const initial=await readFile(join(recordings,saved[0]));
@@ -110,7 +131,7 @@ try{
   assert.deepEqual(await readdir(recordings),saved);
   assert.equal(sha(await readFile(join(recordings,saved[0]))),sha(initial));
   assert.equal(sha(await readFile(fixture)),sha(bytes));
-  console.log(`C2 file sha256 ${sha(bytes)}; isolated automated recording sha256 ${sha(initial)}; ports released and reused.`);
+  console.log(`C2 file sha256 ${sha(bytes)}; IndexedDB work and isolated recording sha256 ${sha(initial)} survived restart; ports released and reused.`);
 }finally{
   await browser.close();
   await rm(scratch,{recursive:true,force:true});

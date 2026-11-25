@@ -1,5 +1,6 @@
 import { chooseTheme, tabToControl } from './disclosures.mjs';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createPlotHarness, input, finish, publication, currentPlot, plotSnapshot, renderedGeometry,
@@ -559,7 +560,14 @@ test('h: продуктовий curve-fit control → session → справжн
     await page.evaluate(() => window.__plot.unmount());
     await page.waitForFunction(() => window.__workerTraffic.every(w => w.terminated) && window.__fitWire.records.every(r => r.listeners === 0));
     await page.waitForFunction(() => window.__plot.stats().created === window.__plot.stats().freed);
-    assert.equal(page.workers().length, 0);
+    // The DOM-side terminate call and the DevTools Worker close event
+    // arrive over different channels. Require the real close for each
+    // worker still tracked by Playwright instead of comparing them in lockstep.
+    await Promise.all(page.workers().map(async worker => {
+      try { await once(worker, 'close', { signal: AbortSignal.timeout(5000) }); }
+      catch (error) { throw new Error(`Worker did not close after unmount: ${worker.url()}`, { cause: error }); }
+    }));
+    assert.deepEqual(page.workers().map(worker => worker.url()), []);
     evidence.scenarios.push({ name: t.name, stats: (await plotSnapshot(page)).stats });
   });
 });

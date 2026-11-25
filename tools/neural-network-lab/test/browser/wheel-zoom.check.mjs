@@ -61,7 +61,8 @@ test('E2.9g.3: wheel input, native default and viewport ownership', { timeout: 1
       window.__wheel = [];
       document.addEventListener('wheel', e => {
         const r = document.querySelector('.plot-board').getBoundingClientRect();
-        window.__wheel.push({ trusted: e.isTrusted, prevented: e.defaultPrevented, ctrl: e.ctrlKey, at: performance.now(),
+        window.__wheel.push({ trusted: e.isTrusted, prevented: e.defaultPrevented, ctrl: e.ctrlKey,
+          alt: e.altKey, meta: e.metaKey, shift: e.shiftKey, at: performance.now(),
           target: e.target.tagName, overBoard: e.composedPath().some(el => el.classList?.contains('plot-board')),
           path: e.composedPath().map(el => el.tagName ?? el.constructor.name),
           x: e.clientX, y: e.clientY, dy: e.deltaY, mode: e.deltaMode, rect: { x: r.x, y: r.y, width: r.width, height: r.height },
@@ -107,10 +108,20 @@ test('E2.9g.3: wheel input, native default and viewport ownership', { timeout: 1
     await nativeWheel(page, 0, 100); await idle(page); await currentPlot(page, 'point', 'native prevented scroll');
     assert.equal(await page.evaluate(() => scrollY), startScroll);
     assert.ok(await page.evaluate(() => window.__wheel.at(-1).prevented));
-    for (const key of ['Alt', 'Meta', 'Shift']) {
-      const located=await position(page);await page.mouse.move(located.r.x+located.r.width*.8,located.r.y+located.r.height*.2);const s = (await plotSnapshot(page)).snapshot;
+    for (const [key, modifier] of [['Alt', 'alt'], ['Meta', 'meta'], ['Shift', 'shift']]) {
+      const { r } = await position(page), s = (await plotSnapshot(page)).snapshot;
+      const { xMin, xMax, yMin, yMax } = s.document.viewport;
+      // Shift near an axis is now an explicit zoom mode. Place the negative
+      // control well outside either 12px zone at the current, zoomed viewport.
+      const axisX = r.width * (-xMin / (xMax - xMin)), axisY = r.height * (yMax / (yMax - yMin));
+      const away = (axis, extent) => [.2 * extent, .8 * extent].sort((a, b) => Math.abs(b - axis) - Math.abs(a - axis))[0];
+      const x = away(axisX, r.width), y = away(axisY, r.height);
+      assert.ok(Math.abs(x - axisX) > 20 && Math.abs(y - axisY) > 20);
+      await page.mouse.move(Math.round(r.x + x), Math.round(r.y + y));
       await page.keyboard.down(key); await nativeWheel(page, 0, -40); await page.keyboard.up(key); await frame(page);
-      assert.equal(await page.evaluate(() => window.__wheel.at(-1).prevented), false);
+      const event = await page.evaluate(() => window.__wheel.at(-1));
+      assert.ok(event.trusted && event.overBoard && event[modifier], JSON.stringify(event));
+      assert.equal(event.prevented, false);
       assert.deepEqual((await plotSnapshot(page)).snapshot, s);
     }
     for (const selector of ['.plot-lock', 'math-field', '.item-toolbar']) {

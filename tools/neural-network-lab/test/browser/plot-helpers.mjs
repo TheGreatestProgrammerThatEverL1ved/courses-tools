@@ -97,8 +97,14 @@ export async function pointLabelGeometry(page, text) {
   const { x, y, w, h, sw, sh, rw,rh, marker } = result, [sx, sy] = marker.screen, gap = marker.size + 8;
   assert.equal(result.children, 0, 'literal text node, no HTML elements');
   assert.ok(x >= 0 && y >= 0 && x + w <= sw + 1 && y + h <= sh + 1, JSON.stringify(result));
-  assert.ok(Math.abs((sx > rw / 2 ? sx - x - w : x - sx) - gap) < 1, JSON.stringify(result));
-  assert.ok(Math.abs((sy > rh / 2 ? sy - y - h : y - sy) - gap) < 1, JSON.stringify(result));
+  // The DOM label and the JSXGraph marker use equivalent transforms with
+  // separate floating-point rounding. A mathematical center can land one ULP
+  // on either side of the tie; either label placement must keep the exact gap.
+  const hasGap = (center, extent, near, far) =>
+    (Math.abs(center - extent / 2) <= 4 * Number.EPSILON * extent ? [near, far] : [center > extent / 2 ? far : near])
+      .some(actual => Math.abs(actual - gap) < 1);
+  assert.ok(hasGap(sx, rw, x - sx, sx - x - w), JSON.stringify(result));
+  assert.ok(hasGap(sy, rh, y - sy, sy - y - h), JSON.stringify(result));
   assert.ok(result.scrollHeight <= result.clientHeight + 1, 'all label lines fit');
   const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(n => Number(n) / 255)
     .map(n => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4)
@@ -291,11 +297,32 @@ export async function createPlotHarness(t, name, fixturePlugins = [], fixtureRoo
 export async function waitingPreview(page, kind, origin) {
   await page.locator('.plot-panel[data-phase="waiting"][data-geometry="preview"]').waitFor();
   origin ??= await publication(page);
-  assert.equal(await page.locator('.plot-panel').getAttribute('data-preview-origin'), origin.requestId);
+  const shown = await page.locator('.plot-panel').getAttribute('data-preview-origin');
+  const reserve = shown?.startsWith('reserve/') ? await page.evaluate(id => {
+    for (const worker of window.__workerTraffic) {
+      const request = worker.requests.find(message => message.type === 'reserve' && message.requestId === id);
+      if (request) return { request, response: worker.responses.find(message => message.type === 'reserve-result' && message.requestId === id) };
+    }
+  }, shown) : undefined;
+  if (reserve) {
+    assert.equal(kind, 'curve');
+    assert.ok(reserve.response?.geometry, 'reserve preview must have a matching delivered numeric response');
+    const original = origin.geometry.curves[0], row = reserve.response.geometry.curves.find(curve => curve.id === original.id);
+    assert.equal(row?.source, original.source);
+    assert.ok(row.result.ok);
+    assert.ok(reserve.request.snapshot.plot.curves.some(candidate => candidate.id === row.id && candidate.source === row.source));
+    origin = { ...reserve.response, geometry: { ...reserve.response.geometry, curves: [row] } };
+  } else assert.equal(shown, origin.requestId);
   assert.equal(await page.locator('.plot-panel').getAttribute('aria-busy'), 'true');
   assert.match(await page.locator('.plot-notice [role="status"]').textContent(), /попередню геометрію/);
   const { stats, snapshot } = await plotSnapshot(page), v = { ...snapshot.document.viewport, width: stats.width, height: stats.height };
   closeBounds({ xMin: stats.box[0], yMax: stats.box[1], xMax: stats.box[2], yMin: stats.box[3] }, v);
+  if (reserve) for (const [min, max, extent] of [['xMin', 'xMax', 'width'], ['yMin', 'yMax', 'height']]) {
+    const source = origin.geometry.viewport;
+    assert.ok(source[min] <= v[min] && source[max] >= v[max], 'reserve fully contains the waiting view');
+    assert.ok(source[extent] / (source[max] - source[min]) >= v[extent] / (v[max] - v[min]),
+      'waiting preview does not exceed reserve pixel density');
+  }
   const old = origin.geometry.curves[0].result.value;
   if (kind === 'point') {
     renderedPoint(stats, { curves: [{ result: { ok: true, value: old } }], viewport: v }, old.coordinates, true);

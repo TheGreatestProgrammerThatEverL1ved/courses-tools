@@ -6,6 +6,7 @@ import type { PlotDisplay } from '../../src/plot/session.ts';
 import { createReserveLane } from '../../src/plot/reserve.ts';
 import { clipSegments } from '../../src/plot/clip.ts';
 import { createDocumentStore, createEmptyDocument, createNumericEntity } from '../../src/state/index.ts';
+import { createMathItem } from '../../src/state/items.ts';
 import { createComputationScheduler } from '../../src/workers/scheduler.ts';
 import { createSnapshotEvaluator } from '../../src/workers/evaluate.ts';
 import { evaluateReserve } from '../../src/workers/reserve-evaluate.ts';
@@ -38,8 +39,10 @@ class ReserveWorker extends EventTarget {
   postMessage(request: ReserveRequest) { this.request = structuredClone(request); }
   terminate() { assert.equal(this.listeners.size,0); this.terminated++; }
   reply(data: unknown) { this.dispatchEvent(new MessageEvent('message', { data })); }
-  async response() {
-    return { type: 'reserve-result', requestId: this.request.requestId, geometry: await evaluateReserve(this.request.snapshot) };
+  async response(source?: string) {
+    const geometry=await evaluateReserve(this.request.snapshot);
+    return { type: 'reserve-result', requestId: this.request.requestId,
+      geometry:source&&geometry?{...geometry,curves:geometry.curves.filter(row=>row.source===source)}:geometry };
   }
 }
 const evaluate = createSnapshotEvaluator();
@@ -321,6 +324,55 @@ test('no-op mouse reservation allows the same in-flight reserve to finish withou
   const scale=Math.sqrt(2);
   h.store.dispatch({type:'set-viewport',viewport:{...V,xMin:-6-10*scale,xMax:-6+10*scale}});
   assert.equal(h.current().preview?.origin.requestId,centered.request.requestId);
+});
+
+test('reserve refills missing B while retaining the usable A from a previous subset reply', async t => {
+  const h=setup(t,'y=1',false,true);
+  h.store.dispatch({type:'add-items',items:[createMathItem('y=2','other')]});
+  await h.render();
+  const a=h.reserves[0];
+  assert.deepEqual(a.request.snapshot.plot.curves.map(row=>row.source).sort(),['y=1','y=2']);
+  a.reply(await a.response('y=1'));
+  const nearby={...V,xMin:-11,xMax:9};
+  h.store.dispatch({type:'set-viewport',viewport:nearby});
+  assert.equal(h.current().plots?.find(row=>row.source==='y=1')?.preview?.origin.requestId,a.request.requestId);
+  await h.render();
+  assert.equal(h.reserves.length,2);
+  const b=h.reserves[1];
+  assert.deepEqual(b.request.snapshot.plot.curves,[{id:'other',source:'y=2'}]);
+  const exact=h.current(), before=h.scheduler.getSnapshot();
+  b.reply(await b.response('y=2'));
+  assert.strictEqual(h.current(),exact);
+  assert.strictEqual(h.scheduler.getSnapshot(),before);
+  h.store.dispatch({type:'set-viewport',viewport:{...V,xMin:-14,xMax:6}});
+  assert.deepEqual(Object.fromEntries(h.current().plots!.map(row=>[row.source,row.preview?.origin.requestId])),
+    {'y=1':a.request.requestId,'y=2':b.request.requestId});
+  await h.render();
+  assert.equal(h.reserves.length,2); // Both still cover the 25% inset.
+});
+
+test('same-exact no-op does not retry missing reserve rows; stale subset refill cannot repopulate after source ABA', async t => {
+  const h=setup(t,'y=1',false,true);
+  h.store.dispatch({type:'add-items',items:[createMathItem('y=2','other')]});
+  await h.render();
+  const a=h.reserves[0];
+  a.reply(await a.response('y=1'));
+  const token=h.session.viewportGestures.begin(()=>{})!;
+  assert.equal(h.session.viewportGestures.finish(token),false);
+  assert.equal(h.reserves.length,1); // B was missing even before this no-op.
+
+  h.store.dispatch({type:'set-viewport',viewport:{...V,xMin:-11,xMax:9}});
+  await h.render();
+  const b=h.reserves[1], stale=await b.response('y=2'), onMessage=b.listeners.get('message') as EventListener;
+  h.store.setExpressionSource('y=3'); h.store.setExpressionSource('y=1');
+  assert.equal(b.terminated,1);
+  await h.render();
+  const replacement=h.reserves[2];
+  replacement.reply(await replacement.response('y=1'));
+  onMessage(new MessageEvent('message',{data:stale}));
+  h.store.dispatch({type:'set-viewport',viewport:{...V,xMin:-14,xMax:6}});
+  assert.equal(h.current().plots?.find(row=>row.source==='y=1')?.preview?.origin.requestId,replacement.request.requestId);
+  assert.equal(h.current().plots?.find(row=>row.source==='y=2')?.preview?.origin.requestId.startsWith('reserve/'),false);
 });
 
 test('locally depth-limited reserve extends y=1/x while preserving the real pole and visible partial status', async t => {

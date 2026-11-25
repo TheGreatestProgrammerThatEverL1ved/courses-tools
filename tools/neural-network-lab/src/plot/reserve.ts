@@ -1,7 +1,7 @@
 import { axisForward, coordinateSettings, displayViewport } from './coordinates/transform.ts';
 import type { PlotViewport } from './sampling/contract.ts';
 import type { PlotPreview } from './preview.ts';
-import { reserveGeometryMatches, reserveViewport } from '../workers/reserve-protocol.ts';
+import { reserveGeometryMatches, reserveLimits, reserveMaxGeometryBytes, reserveViewport } from '../workers/reserve-protocol.ts';
 import type { ReserveRequest, ReserveResult, ReserveSnapshot } from '../workers/reserve-protocol.ts';
 import { freezeWire } from '../workers/protocol.ts';
 
@@ -64,8 +64,8 @@ export function reserveCovers(origin: PlotViewport, target: PlotViewport, inset 
 
 /** Use certified explicit chords only when their unresolved X gaps cover at
  * most one target pixel in total. Still report partial, and never bridge gaps. */
-export function reserveFitsPreview(preview: PlotPreview, target: PlotViewport): boolean {
-  if (!reserveCovers(preview.origin.viewport,target)) return false;
+export function reserveFitsPreview(preview: PlotPreview, target: PlotViewport, inset = 0): boolean {
+  if (!reserveCovers(preview.origin.viewport,target,inset)) return false;
   if (preview.kind !== 'curve' || !preview.partial) return true;
   const d=displayViewport(target), scale=coordinateSettings(target).x.scale;
   let width=0;
@@ -77,4 +77,31 @@ export function reserveFitsPreview(preview: PlotPreview, target: PlotViewport): 
     width+=Math.max(0,Math.min(b,d.xMax)-Math.max(a,d.xMin));
   }
   return width/(d.xMax-d.xMin)*target.width <= 1;
+}
+
+export type ReserveEntry = Readonly<{ preview: PlotPreview; vertices: number; bytes: number }>;
+export function reserveEntry(id: string, preview: PlotPreview, vertices: number): ReserveEntry {
+  // Charge the actual retained record, including its own origin, plus a
+  // separator. Vertices are the wire-validated count, including boundaries.
+  return { preview, vertices, bytes:2*(JSON.stringify([id,preview]).length+1) };
+}
+
+export function mergeReserveRows(previous: ReadonlyMap<string,ReserveEntry>, fresh: ReadonlyMap<string,ReserveEntry>, target: PlotViewport) {
+  const result=new Map<string,ReserveEntry>();
+  let bytes=4,vertices=0; // JSON array brackets, UTF-16 bytes as on the wire.
+  function add(id: string, entry: ReserveEntry) {
+    if(result.has(id)||bytes+entry.bytes>reserveMaxGeometryBytes||vertices+entry.vertices>reserveLimits.maxVertices)return false;
+    result.set(id,entry);bytes+=entry.bytes;vertices+=entry.vertices;return true;
+  }
+  const fits=(entry:ReserveEntry|undefined)=>entry!==undefined&&reserveFitsPreview(entry.preview,target);
+  // Do not evict usable rows just because a subset response omits them.
+  for(const [id,entry] of previous)if(fits(entry)&&!fits(fresh.get(id)))add(id,entry);
+  for(const [id,entry] of fresh){
+    const old=previous.get(id);
+    if(fits(entry)&&!add(id,entry)&&old&&fits(old))add(id,old);
+  }
+  // Preserve compatible off-target rows when space remains, for a later pan.
+  for(const [id,entry] of fresh)add(id,entry);
+  for(const [id,entry] of previous)add(id,entry);
+  return result;
 }

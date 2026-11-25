@@ -12,7 +12,7 @@ import type { ComputeSnapshot, PlotGeometry, PlotSnapshot } from './protocol.ts'
 // Spatial sampling yields frequently; allow for Chromium's nested timer delay
 // without increasing the existing per-chunk or authoritative time limits.
 const limits = samplingLimits({ maxTimeMs: 1200, maxEvaluations: 8192, maxVertices: 4096, maxIntervals: 1024 });
-const maxBytes = 512_000;
+export const reserveMaxGeometryBytes = 512_000;
 export const reserveLimits = Object.freeze(limits);
 export type ReserveSnapshot = Pick<ComputeSnapshot, 'rows' | 'network' | 'complexMode' | 'analysis'> & { readonly plot: PlotSnapshot };
 export type ReserveRequest = { readonly type: 'reserve'; readonly requestId: string; readonly snapshot: ReserveSnapshot };
@@ -34,11 +34,19 @@ export function canPrepareReserve({ rows, network, analysis }: Omit<ReserveSnaps
     if (units > 16_384) return false;
   }
   // Only bounded saved numeric samples and the exact read-only memo. Keep
-  // feature/table/shuffle dependencies out, never infer or realize inputs.
+  // feature/shuffle dependencies and computed table columns out. Literal
+  // column manifests remain intact for the normal cross-row wire validator.
+  let tableUnits=0;
+  for(const {tableCell,tableColumn} of rows){
+    if(tableColumn&&(!tableColumn.cellIds||tableColumn.rowIds.length>64||tableColumn.cellIds.length>64))return false;
+    if(tableCell)tableUnits+=JSON.stringify(tableCell).length;
+    if(tableColumn)tableUnits+=JSON.stringify(tableColumn).length;
+    if(tableUnits>16_384)return false;
+  }
   const usesAnalysis = rows.some(rowUsesAnalysis);
-  return rows.every(row => !row.featureBinding && !row.tableCell && !row.tableColumn && !row.shuffleOrders)
+  return rows.every(row => !row.featureBinding && !row.shuffleOrders)
     && rows.reduce((n, row) => n + row.source.length + presentationSourceLength(row.presentation) + sliderBoundsLength(row.sliderBounds)
-      + (row.parameterBounds ? row.parameterBounds.min.length + row.parameterBounds.max.length : 0), 0) <= 32_768
+      + (row.parameterBounds ? row.parameterBounds.min.length + row.parameterBounds.max.length : 0), tableUnits) <= 32_768
     && (usesAnalysis ? analysis !== undefined && analysis.length <= 32 && JSON.stringify(analysis).length <= 32_768 : analysis === undefined)
     && (!network?.model || network.model.inputs.length + network.model.layers.reduce((n, l) =>
       n + l.neurons.reduce((m, neuron) => m + 1 + neuron.weights.length, 0), 0) <= 512);
@@ -74,8 +82,10 @@ export function isReserveRequest(value: unknown): value is ReserveRequest {
   return type === 'reserve' && typeof requestId === 'string' && /^reserve\/\d{1,16}$/.test(requestId)
     && isComputeSnapshot(snapshot) && Object.keys(snapshot).every(key => ['rows','network','complexMode','analysis','plot'].includes(key))
     && !!snapshot.plot && !snapshot.plot.automatic && !snapshot.plot.budget
-    && snapshot.plot.curves.every(curve => snapshot.rows.some(row => row.id === curve.id && row.source === curve.source))
-    && canPrepareReserve(snapshot);
+    && canPrepareReserve(snapshot)
+    && new Set(snapshot.rows.map(row=>row.id)).size===snapshot.rows.length
+    && snapshot.plot.curves.every(curve => snapshot.rows.some(row =>
+      !row.tableCell&&!row.tableColumn&&row.id===curve.id&&row.source===curve.source));
 }
 
 export function isReserveCandidate(value: SampledCurve): boolean {
@@ -106,5 +116,5 @@ export function reserveGeometryMatches(value: unknown, viewport: PlotViewport, c
     && (Object.keys(reserveLimits) as (keyof typeof reserveLimits)[]).every(key => value.limits[key] === reserveLimits[key])
     && value.curves.every(row => curves.some(input => input.id === row.id && input.source === row.source)
       && row.result.ok && !('kind' in row.result.value) && isReserveCandidate(row.result.value) && shapeFits(row.result.value))
-    && JSON.stringify(value).length * 2 <= maxBytes;
+    && JSON.stringify(value).length * 2 <= reserveMaxGeometryBytes;
 }

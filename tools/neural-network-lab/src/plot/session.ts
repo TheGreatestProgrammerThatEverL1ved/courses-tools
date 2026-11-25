@@ -8,8 +8,8 @@ import type { NetworkRequest, NetworkFrame } from '../network/compute.ts';
 import { pointInViewport } from './preview.ts';
 import { projectPreview } from './preview.ts';
 import type { PlotPreview } from './preview.ts';
-import { createReserveLane, reserveCovers, reserveFitsPreview } from './reserve.ts';
-import type { ReserveWorker } from './reserve.ts';
+import { createReserveLane, mergeReserveRows, reserveEntry, reserveFitsPreview } from './reserve.ts';
+import type { ReserveEntry, ReserveWorker } from './reserve.ts';
 import { defaultCurveStyle, defaultPointStyle } from './styles.ts';
 import type { PointStyle, CurveStyle } from './styles.ts';
 import { defaultCurveLabel } from './curve-label.ts';
@@ -73,7 +73,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   const presentationKey=()=>JSON.stringify([plotItems(store.getSnapshot().document.items).map(i=>[i.id,presentation(i)]),store.getSnapshot().session.selectedItemId]);
   let previewBase:{compatibility:string;geometry:ReadonlyMap<string,PlotPreview>}|undefined;
   const reserveLane=createReserveLane(createReserveWorker);
-  let reserveBase:ReadonlyMap<string,PlotPreview>|undefined, reserveAttempt:ComputationPublication['metadata']|undefined;
+  let reserveBase:ReadonlyMap<string,ReserveEntry>|undefined, reserveAttempt:ComputationPublication['metadata']|undefined;
   let transactionActive=false;
   let acceptedPresentation:{compatibility:string;rows:ReadonlyMap<string,EvaluatedRow>}|undefined;
   let accepted:{key:string;publication:ComputationPublication}|undefined;
@@ -134,26 +134,34 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     const parametric=new Set(exact.publication.result.value.rows.filter(row=>row.kind==='curve'
       &&(row.parameters.includes('t')||row.parameters.includes('theta'))).map(row=>row.id));
     const curves=exact.publication.geometry.curves.flatMap(({id,source,result})=>
-      !parametric.has(id)&&result.ok&&!('kind' in result.value)&&isReserveCandidate(result.value)?[{id,source}]:[]);
-    if(!curves.length)return;
-    if(reserveBase&&[...reserveBase.values()].every(base=>reserveCovers(base.origin.viewport,current.viewport,.25)))return;
+      !parametric.has(id)&&result.ok&&!('kind' in result.value)&&isReserveCandidate(result.value)?[{id,source,topology:result.value.topology}]:[]);
+    const compatible=new Map<string,ReserveEntry>();
+    const refill=curves.flatMap(({id,source,topology})=>{
+      const old=reserveBase?.get(id),base=old?.preview;
+      if(old&&base?.kind==='curve'&&base.origin.source===source&&base.topology===topology){
+        compatible.set(id,old);
+        if(reserveFitsPreview(base,current.viewport,.25))return [];
+      }
+      return [{id,source}];
+    });
+    if(!refill.length)return;
     reserveAttempt=exact.publication.metadata;
     reserveLane.start({rows:current.rows,...(current.network?{network:current.network}:{}),
       ...(analysis?{analysis}:{}),...(current.complexMode?{complexMode:true as const}:{}),
-      plot:{curves,viewport:current.viewport}},(requestId,geometry)=>{
+      plot:{curves:refill,viewport:current.viewport}},(requestId,geometry)=>{
       const state=scheduler.getSnapshot();
       if(disposed||accepted!==exact||target().key!==current.key
         ||state.phase!=='current'||state.publication!==exact.publication)return;
-      const bases=new Map<string,PlotPreview>();
+      const bases=new Map<string,ReserveEntry>();
       for(const row of geometry.curves){
         if(!row.result.ok||'kind' in row.result.value)continue;
         const base=previewBase?.geometry.get(row.id);
         if(base?.kind!=='curve'||base.topology!==row.result.value.topology)continue;
         const viewport=row.result.value.topology?spatialReserveViewport(geometry.viewport):geometry.viewport;
-        const origin=Object.freeze({key:current.key,source:row.source,viewport,requestId,sessionId:requestId});
-        bases.set(row.id,asPreview(row.result.value,origin));
+        const origin=Object.freeze({key:exact.publication.metadata.requestId,source:row.source,viewport,requestId,sessionId:requestId});
+        bases.set(row.id,reserveEntry(row.id,asPreview(row.result.value,origin),row.result.value.stats.vertices));
       }
-      if(bases.size)reserveBase=bases;
+      reserveBase=mergeReserveRows(compatible,bases,current.viewport);
       // Never republish or replace accepted display to announce reserve readiness.
     });
   }
@@ -236,7 +244,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       let usesReserve=false, usesPartialReserve=false;
       for(const row of current.rows){
         const binding=current.network?.bindings.find(b=>b.rowId===row.id)?.binding, exactBase=previewBase?.geometry.get(row.id);
-        const wide=reserveBase?.get(row.id);
+        const wide=reserveBase?.get(row.id)?.preview;
         const base=wide&&wide.kind==='curve'&&exactBase?.kind==='curve'&&wide.topology===exactBase.topology&&wide.origin.source===row.source
           &&reserveFitsPreview(wide,current.viewport)?wide:
           exactBase??(binding&&bindingExists(current.network?.model,binding)?staleNetwork?.bases.get(row.id):undefined);

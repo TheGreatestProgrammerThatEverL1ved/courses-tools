@@ -2,15 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { calculatorRows } from '../../src/calculator/tables/projection.ts';
+import { pasteTable, parseTablePaste } from '../../src/calculator/tables/edit.ts';
+import { createTable } from '../../src/calculator/tables/model.ts';
 import { createNetwork } from '../../src/network/model.ts';
 import { bindingSource } from '../../src/network/bindings.ts';
 import { validateStructure } from '../../src/persistence/validate.ts';
+import { createMathItem } from '../../src/state/items.ts';
 import { evaluateAnalysis } from '../../src/workers/analysis-evaluate.ts';
 import { createSnapshotEvaluator } from '../../src/workers/evaluate.ts';
 import { evaluateReserve } from '../../src/workers/reserve-evaluate.ts';
-import { isReserveRequest, reserveGeometryMatches, reserveViewport, spatialReserveViewport } from '../../src/workers/reserve-protocol.ts';
+import { isReserveRequest, reserveGeometryMatches, reserveLimits, reserveMaxGeometryBytes, reserveViewport, spatialReserveViewport } from '../../src/workers/reserve-protocol.ts';
 import type { ReserveSnapshot } from '../../src/workers/reserve-protocol.ts';
-import { reserveCovers, reserveFitsPreview } from '../../src/plot/reserve.ts';
+import { mergeReserveRows, reserveCovers, reserveEntry, reserveFitsPreview } from '../../src/plot/reserve.ts';
 
 const viewport = { xMin:-10,xMax:10,yMin:-10,yMax:10,width:651,height:477 };
 function snapshot(source: string): ReserveSnapshot {
@@ -115,7 +118,7 @@ test('reserve for the exported P11 lesson reads saved random values and the exac
   assert.equal(isReserveRequest({...request,snapshot:{...request.snapshot,analysis:undefined}}),false);
 });
 
-test('speculation caps sample values and source including presentation; actual table dependencies stay excluded', () => {
+test('speculation caps sample values and source including presentation; computed table columns remain excluded', () => {
   const input=snapshot('A=random(257)'),
     validSamples={site:'',recipe:'["random",257]',scalar:false,values:Array<number>(257).fill(.5)};
   const check=(rows:ReserveSnapshot['rows'])=>isReserveRequest({type:'reserve',requestId:'reserve/1',snapshot:{...input,rows}});
@@ -123,6 +126,40 @@ test('speculation caps sample values and source including presentation; actual t
   const wide='1'.repeat(18_000);
   assert.equal(check([{...input.rows[0],presentation:{curveOpacity:wide,pointOpacity:wide}}]),false);
   assert.equal(check([{...input.rows[0],tableColumn:{tableId:'table',rowIds:['r1']}}]),false);
+});
+
+test('reserve consumes a complete pasted table and exact memo without moving table points onto the speculative lane', async () => {
+  const parsed=parseTablePaste('-1\t2\n0\t3\n2\t4');
+  assert.ok(parsed);
+  const table=pasteTable(createTable(['x_1','y_1'],3),parsed,0,0);
+  const line=createMathItem('y=mean(y_1)','mean-line'), rows=calculatorRows([table,line]);
+  const analysis=await evaluateAnalysis({rows,viewport});
+  assert.equal(analysis.diagnostic,undefined);
+  const exact=await createSnapshotEvaluator()({rows,analysis:analysis.entries,plot:{curves:[],automatic:true,viewport}},()=>false);
+  assert.ok(exact?.result.ok&&exact.geometry);
+  const scatter=exact.geometry.curves.find(row=>row.id===table.columns[1].plotId)?.result;
+  assert.ok(scatter?.ok&&'segments' in scatter.value);
+  assert.deepEqual(scatter.value.segments,[[[-1,2]],[[0,3]],[[2,4]]]);
+  assert.equal(exact.result.value.randomProposal,undefined);
+  assert.equal(exact.result.value.shuffleProposal,undefined);
+  const input={rows,analysis:analysis.entries,plot:{curves:[{id:line.id,source:line.source}],viewport}};
+  const request=(snapshot:unknown)=>({type:'reserve',requestId:'reserve/1',snapshot});
+  assert.ok(isReserveRequest(request(input)));
+  const result=await evaluateReserve(input);
+  assert.deepEqual(result?.curves.map(row=>row.id),[line.id]);
+  const curve=result?.curves[0].result;
+  assert.ok(curve?.ok&&'segments' in curve.value);
+  assert.deepEqual(curve.value.segments[0][0],[-20,3]);
+  assert.deepEqual(curve.value.segments[0].at(-1),[20,3]);
+  const cell=rows.find(row=>row.tableCell)!;
+  const malformedRows=[
+    rows.filter(row=>row!==cell), // dangling cell reference
+    rows.map(row=>row===cell?{...cell,tableCell:{...cell.tableCell!,rowId:'wrong'}}:row),
+    [...rows,cell], // duplicate wire identity
+  ];
+  for(const bad of malformedRows)assert.equal(isReserveRequest(request({...input,rows:bad})),false);
+  assert.equal(isReserveRequest(request({...input,realizeRandom:line.id})),false);
+  assert.equal(isReserveRequest(request({...input,analysis:undefined})),false);
 });
 
 test('spatial density stays within the existing budget on a wide vertical path and on a circle exposed by pan', async () => {
@@ -144,4 +181,20 @@ test('reserve does not present an explicit depth gap larger than one target pixe
     gaps:[{xMin:-1,xMax:1,reason:'depth' as const}]};
   assert.equal(reserveFitsPreview(preview,viewport),false);
   assert.equal(reserveFitsPreview(preview,{...viewport,xMin:-15,xMax:-1}),true);
+});
+
+test('reserve subset merge keeps old coverage but cannot retain over the combined byte or vertex caps', () => {
+  const origin={key:'test',source:'y=1',requestId:'reserve/1',sessionId:'test',viewport:reserveViewport(viewport)!};
+  const preview={origin,kind:'curve' as const,partial:false,segments:[],diagnostics:[],gaps:[]};
+  for (const bytes of [true,false]) {
+    const info='f'.repeat(reserveMaxGeometryBytes/3);
+    const shape=bytes?{...preview,diagnostics:[{code:'domain-error' as const,message:info}]}:preview;
+    const count=bytes?2:reserveLimits.maxVertices/2+1;
+    const a=reserveEntry('A',shape,count), b=reserveEntry('B',shape,count);
+    const old=new Map([['A',a]]), fresh=new Map([['B',b]]);
+    assert.deepEqual([...mergeReserveRows(old,fresh,viewport)],[['A',a]]);
+    // When A is no longer usable at the target, covering B has priority.
+    const shifted={...preview,origin:{...origin,viewport:{...origin.viewport,xMin:-40,xMax:0}}};
+    assert.deepEqual([...mergeReserveRows(new Map([['A',{...a,preview:shifted}]]),fresh,viewport)],[['B',b]]);
+  }
 });

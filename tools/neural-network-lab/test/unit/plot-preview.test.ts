@@ -11,6 +11,7 @@ import { createComputationScheduler } from '../../src/workers/scheduler.ts';
 import { createSnapshotEvaluator } from '../../src/workers/evaluate.ts';
 import { evaluateReserve } from '../../src/workers/reserve-evaluate.ts';
 import type { ComputeInput, ComputeRequest } from '../../src/workers/protocol.ts';
+import type { PlotGeometry } from '../../src/workers/protocol.ts';
 import type { ReserveRequest } from '../../src/workers/reserve-protocol.ts';
 
 const V = { xMin: -10, xMax: 10, yMin: -10, yMax: 10 };
@@ -58,12 +59,17 @@ function setup(t: { after(fn: () => void): void }, source: string, recover = fal
   } : undefined);
   t.after(() => session.dispose()); session.resize(800, 600);
   const flush = () => { const pending = [...frames.values()]; frames.clear(); pending.forEach(f => f()); };
-  async function respond(w = workers.at(-1)!, request = w.evaluations.at(-1)!) {
+  async function respond(w = workers.at(-1)!, request = w.evaluations.at(-1)!, changeGeometry?: (g:PlotGeometry)=>PlotGeometry) {
     const { snapshot, ...metadata } = request;
-    const reply = { ...metadata, type: 'result', ...await evaluate(snapshot, () => false) };
+    const exact=await evaluate(snapshot, () => false);
+    const reply = { ...metadata, type: 'result', ...exact,
+      ...(changeGeometry&&exact?.geometry?{geometry:changeGeometry(exact.geometry)}:{}) };
     w.reply(reply); await Promise.resolve(); return () => w.reply(reply);
   }
-  const render = async () => { flush(); const w = workers.at(-1)!; if (!w.evaluations.length) w.ready(); return respond(); };
+  const render = async (changeGeometry?: (g:PlotGeometry)=>PlotGeometry) => {
+    flush(); const w = workers.at(-1)!; if (!w.evaluations.length) w.ready();
+    return respond(w,undefined,changeGeometry);
+  };
   return { store, scheduler, session, workers, reserves, displays, frames, flush, respond, render, current: () => displays.at(-1)! };
 }
 
@@ -373,6 +379,29 @@ test('same-exact no-op does not retry missing reserve rows; stale subset refill 
   h.store.dispatch({type:'set-viewport',viewport:{...V,xMin:-14,xMax:6}});
   assert.equal(h.current().plots?.find(row=>row.source==='y=1')?.preview?.origin.requestId,replacement.request.requestId);
   assert.equal(h.current().plots?.find(row=>row.source==='y=2')?.preview?.origin.requestId.startsWith('reserve/'),false);
+});
+
+test('a compatible reserve survives a subset refill when the latest exact row is time-partial', async t => {
+  const h=setup(t,'y=1',false,true);
+  h.store.dispatch({type:'add-items',items:[createMathItem('y=2','other')]});
+  await h.render();
+  const a=h.reserves[0];
+  a.reply(await a.response('y=1'));
+  h.store.dispatch({type:'set-viewport',viewport:{...V,xMin:-11,xMax:9}});
+  await h.render(geometry=>({...geometry,curves:geometry.curves.map(row=>{
+    if(row.source!=='y=1'||!row.result.ok||'kind' in row.result.value)return row;
+    const value=row.result.value;
+    return {...row,result:{ok:true,value:{...value,status:'budget-exhausted',segments:[],
+      gaps:[{xMin:geometry.viewport.xMin,xMax:geometry.viewport.xMax,reason:'time'}],
+      stats:{...value.stats,vertices:0}}}};
+  })}));
+  assert.equal(h.current().phase,'partial');
+  const b=h.reserves[1];
+  assert.deepEqual(b.request.snapshot.plot.curves,[{id:'other',source:'y=2'}]);
+  b.reply(await b.response('y=2'));
+  h.store.dispatch({type:'set-viewport',viewport:{...V,xMin:-14,xMax:6}});
+  assert.deepEqual(Object.fromEntries(h.current().plots!.map(row=>[row.source,row.preview?.origin.requestId])),
+    {'y=1':a.request.requestId,'y=2':b.request.requestId});
 });
 
 test('locally depth-limited reserve extends y=1/x while preserving the real pole and visible partial status', async t => {

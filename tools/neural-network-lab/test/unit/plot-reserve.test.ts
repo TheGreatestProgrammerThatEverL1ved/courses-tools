@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { calculatorRows } from '../../src/calculator/tables/projection.ts';
 import { pasteTable, parseTablePaste } from '../../src/calculator/tables/edit.ts';
-import { createTable } from '../../src/calculator/tables/model.ts';
+import { copyTable, createTable } from '../../src/calculator/tables/model.ts';
+import { createCalculatorRuntime } from '../../src/calculator/dependencies.ts';
 import { createNetwork } from '../../src/network/model.ts';
 import { bindingSource } from '../../src/network/bindings.ts';
 import { validateStructure } from '../../src/persistence/validate.ts';
@@ -11,7 +12,7 @@ import { createMathItem } from '../../src/state/items.ts';
 import { evaluateAnalysis } from '../../src/workers/analysis-evaluate.ts';
 import { createSnapshotEvaluator } from '../../src/workers/evaluate.ts';
 import { evaluateReserve } from '../../src/workers/reserve-evaluate.ts';
-import { isReserveRequest, reserveGeometryMatches, reserveLimits, reserveMaxGeometryBytes, reserveViewport, spatialReserveViewport } from '../../src/workers/reserve-protocol.ts';
+import { canReserveEvaluatedDocument, isReserveRequest, reserveGeometryMatches, reserveLimits, reserveMaxGeometryBytes, reserveViewport, spatialReserveViewport } from '../../src/workers/reserve-protocol.ts';
 import type { ReserveSnapshot } from '../../src/workers/reserve-protocol.ts';
 import { mergeReserveRows, reserveCovers, reserveEntry, reserveFitsPreview } from '../../src/plot/reserve.ts';
 
@@ -118,14 +119,74 @@ test('reserve for the exported P11 lesson reads saved random values and the exac
   assert.equal(isReserveRequest({...request,snapshot:{...request.snapshot,analysis:undefined}}),false);
 });
 
-test('speculation caps sample values and source including presentation; computed table columns remain excluded', () => {
+test('speculation caps saved values, source including presentation, and table manifest size', () => {
   const input=snapshot('A=random(257)'),
     validSamples={site:'',recipe:'["random",257]',scalar:false,values:Array<number>(257).fill(.5)};
   const check=(rows:ReserveSnapshot['rows'])=>isReserveRequest({type:'reserve',requestId:'reserve/1',snapshot:{...input,rows}});
   assert.equal(check([{...input.rows[0],randomSamples:[validSamples]}]),false);
   const wide='1'.repeat(18_000);
   assert.equal(check([{...input.rows[0],presentation:{curveOpacity:wide,pointOpacity:wide}}]),false);
-  assert.equal(check([{...input.rows[0],tableColumn:{tableId:'table',rowIds:['r1']}}]),false);
+  assert.equal(check([{...input.rows[0],tableColumn:{tableId:'table',rowIds:Array.from({length:65},(_,i)=>`r${i}`)}}]),false);
+});
+
+test('computed table mean uses full projection; reserve rejects oversized derived slots per column or in aggregate', async () => {
+  const tableSource=(count:number,symbols=['x_1','y_1'])=>{
+    const base=createTable(symbols,2);
+    return copyTable({...base,columns:base.columns.map(c=>({...c,formula:count===3?'[2,3,4]':`[1...${count}]`}))});
+  };
+  const line=createMathItem('y=mean(y_1)','mean-line');
+  const rows=calculatorRows([tableSource(3),line]);
+  const analysis=await evaluateAnalysis({rows,viewport});
+  assert.equal(analysis.diagnostic,undefined);
+  const input={rows,analysis:analysis.entries,plot:{curves:[{id:line.id,source:line.source}],viewport}};
+  assert.ok(isReserveRequest({type:'reserve',requestId:'reserve/1',snapshot:input}));
+  const curve=await sample(input);
+  assert.deepEqual(curve.segments[0][0],[-20,3]);
+  assert.deepEqual(curve.segments[0].at(-1),[20,3]);
+
+  for(const [count,symbols] of [[65,['x_1','y_1']],[45,['x_1','y_1','z_1']]] as const){
+    const authored=createMathItem('y=1','independent');
+    const rows=calculatorRows([tableSource(count,[...symbols]),authored]);
+    const plot={viewport,curves:[{id:authored.id,source:authored.source}]};
+    assert.ok(isReserveRequest({type:'reserve',requestId:'reserve/1',snapshot:{rows,plot}}));
+    // Authored manifests have only two rows; independent exact evaluation
+    // reveals the larger value and continues to sample the ordinary line.
+    const exact=await createSnapshotEvaluator()({rows,plot},()=>false);
+    assert.ok(exact?.result.ok&&exact.geometry?.curves[0].result.ok);
+    assert.equal(canReserveEvaluatedDocument(exact.result.value),false);
+    assert.equal(await evaluateReserve({rows,plot}),undefined);
+  }
+});
+
+test('speculative shuffle reads the exact saved owner/site/keys and never realizes a mismatch', async () => {
+  const rows=[{id:'list',source:'L=[2,3,4]'},{id:'shuffled',source:'S=shuffle(L)'},{id:'line',source:'y=S[1]'}];
+  const input=createCalculatorRuntime().evaluate(rows);
+  assert.ok(input.ok);
+  const list=input.value.rows.find(row=>row.id==='list')?.result;
+  assert.ok(list?.ok&&list.value.kind==='list');
+  const keys=[...list.value.keys].reverse();
+  const plot={viewport,curves:[rows[2]]};
+  const saved=rows.map(row=>row.id==='shuffled'?{...row,shuffleOrders:[{site:'',order:keys}]}:row);
+  const request=(rows:ReserveSnapshot['rows'])=>({type:'reserve',requestId:'reserve/1',snapshot:{rows,plot}});
+  assert.ok(isReserveRequest(request(saved)));
+  assert.deepEqual((await sample({rows:saved,plot})).segments[0][0],[-20,4]);
+  const mismatches=[
+    rows.map(row=>row.id==='list'?{...row,shuffleOrders:[{site:'',order:keys}]}:row), // wrong owner
+    saved.map(row=>row.id==='shuffled'?{...row,shuffleOrders:[{site:'/1',order:keys}]}:row),
+    saved.map(row=>row.id==='shuffled'?{...row,shuffleOrders:[{site:'',order:[keys[0],keys[1],'other-key']}]}:row),
+  ];
+  for(const wrong of mismatches){
+    assert.ok(isReserveRequest(request(wrong)));
+    const exact=await createSnapshotEvaluator()({rows:wrong},()=>false);
+    assert.ok(exact?.result.ok);
+    const shuffled=exact.result.value.rows.find(row=>row.id==='shuffled')!.result;
+    assert.ok(!shuffled.ok&&shuffled.diagnostic.reason==='unrealized-shuffle');
+    assert.equal(exact.result.value.shuffleProposal,undefined);
+    assert.equal(await evaluateReserve({rows:wrong,plot}),undefined);
+  }
+  const oversized=rows.map(row=>row.id==='shuffled'?{...row,shuffleOrders:[{site:'',order:Array.from({length:257},(_,i)=>`k${i}`)}]}:row);
+  assert.equal(isReserveRequest(request(oversized)),false);
+  assert.equal(isReserveRequest({...request(saved),snapshot:{...request(saved).snapshot,realizeShuffle:'shuffled'}}),false);
 });
 
 test('reserve consumes a complete pasted table and exact memo without moving table points onto the speculative lane', async () => {

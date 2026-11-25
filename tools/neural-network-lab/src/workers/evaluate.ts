@@ -26,7 +26,7 @@ import {readAnalysis} from '../math/analysis/memo.ts';
 import {sampleStatisticPlot} from '../plot/sampling/statistical.ts';
 import {closedDistribution,isDiscrete,literalDistribution,sampleDiscreteLaw} from '../plot/sampling/distribution.ts';
 import {symbolsIn} from '../math/engine-adapter.ts';
-import {spatialReserveViewport} from './reserve-protocol.ts';
+import {canReserveEvaluatedDocument,spatialReserveViewport} from './reserve-protocol.ts';
 
 /** Worker-owned runtime. No preparation cache outlives its authoritative request. */
 export function createSnapshotEvaluator() {
@@ -64,6 +64,7 @@ export function createSnapshotEvaluator() {
       const carrier=evaluated.get(row.id);
       return {...row,...(row.presentation?{presentationResult:carrier?.presentationResult,presentationDependencies:carrier?.presentationDependencies,...(carrier?.presentationHasShuffle?{presentationHasShuffle:true as const}:{})}:{}),kind:'curve',parameters:[],dependencies:[],result:exists?{ok:true,value:{kind:'function',symbol:'y',parameters:['x']}}:{ok:false,diagnostic:{code:'dependency-error',message:'missing-source: джерело мережі видалено.'}}} as EvaluatedRow;
     })}}:ordinary;
+    if(reserveViewport&&(!result.ok||!canReserveEvaluatedDocument(result.value)))return;
     // Typed collections may be copied through many variables even when source
     // ASTs are small. Check the complete transport envelope before publication;
     // a resource refusal must not masquerade as a malformed Worker response.

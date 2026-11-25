@@ -33,7 +33,7 @@ import { createViewportGesture } from './viewport-gesture.ts';
 import {createAnalysisScheduler} from '../workers/analysis-scheduler.ts';
 import {rowUsesAnalysis} from '../calculator/syntax/analysis-source.ts';
 import type {ComputeSnapshot,DocumentVersions} from '../workers/protocol.ts';
-import {canPrepareReserve, isReserveCandidate, spatialReserveViewport} from '../workers/reserve-protocol.ts';
+import {canPrepareReserve, canReserveEvaluatedDocument, isReserveCandidate, spatialReserveViewport} from '../workers/reserve-protocol.ts';
 import type {ShuffleContext} from '../calculator/shuffle-command.ts';
 
 export const EDITOR_CURVE_ID = 'editor-expression';
@@ -130,19 +130,18 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       ||!exact.publication.geometry||exact.publication.geometry.diagnostic||current.analysis&&current.analysis.phase!=='current')return;
     const analysis=current.analysis?.projection.analysis;
     if(!canPrepareReserve({...current,analysis}))return;
-    if(!exact.publication.result.ok)return;
+    if(!exact.publication.result.ok||!canReserveEvaluatedDocument(exact.publication.result.value))return;
     const parametric=new Set(exact.publication.result.value.rows.filter(row=>row.kind==='curve'
       &&(row.parameters.includes('t')||row.parameters.includes('theta'))).map(row=>row.id));
-    const curves=exact.publication.geometry.curves.flatMap(({id,source,result})=>
-      !parametric.has(id)&&result.ok&&!('kind' in result.value)&&isReserveCandidate(result.value)?[{id,source,topology:result.value.topology}]:[]);
     const compatible=new Map<string,ReserveEntry>();
-    const refill=curves.flatMap(({id,source,topology})=>{
+    const refill=exact.publication.geometry.curves.flatMap(({id,source,result})=>{
+      if(parametric.has(id)||!result.ok||'kind' in result.value)return [];
       const old=reserveBase?.get(id),base=old?.preview;
-      if(old&&base?.kind==='curve'&&base.origin.source===source&&base.topology===topology){
+      if(old&&base?.kind==='curve'&&base.origin.source===source&&base.topology===result.value.topology){
         compatible.set(id,old);
         if(reserveFitsPreview(base,current.viewport,.25))return [];
       }
-      return [{id,source}];
+      return isReserveCandidate(result.value)?[{id,source}]:[];
     });
     if(!refill.length)return;
     reserveAttempt=exact.publication.metadata;

@@ -1,5 +1,6 @@
 import { rowUsesAnalysis } from '../calculator/syntax/analysis-source.ts';
 import { sliderBoundsLength } from '../calculator/sliders/bounds.ts';
+import type { CalculatorDocument } from '../calculator/dependencies.ts';
 import { randomSamplesLength } from '../math/analysis/random-state.ts';
 import { coordinateSettings, displayPoint, displayViewport, worldViewport } from '../plot/coordinates/transform.ts';
 import { presentationSourceLength } from '../plot/presentation/model.ts';
@@ -33,23 +34,45 @@ export function canPrepareReserve({ rows, network, analysis }: Omit<ReserveSnaps
     units += randomSamplesLength(samples);
     if (units > 16_384) return false;
   }
-  // Only bounded saved numeric samples and the exact read-only memo. Keep
-  // feature/shuffle dependencies and computed table columns out. Literal
-  // column manifests remain intact for the normal cross-row wire validator.
-  let tableUnits=0;
-  for(const {tableCell,tableColumn} of rows){
-    if(tableColumn&&(!tableColumn.cellIds||tableColumn.rowIds.length>64||tableColumn.cellIds.length>64))return false;
+  // Manifests are passed intact; exact wire validation checks table ownership
+  // and shuffle shape. The runtime still requires the original owner/site/keys.
+  let tableUnits=0,orders=0,keys=0,shuffleBytes=0;
+  for(const {id,tableCell,tableColumn,shuffleOrders} of rows){
+    if(tableColumn&&(tableColumn.rowIds.length>64||(tableColumn.cellIds?.length??0)>64))return false;
     if(tableCell)tableUnits+=JSON.stringify(tableCell).length;
     if(tableColumn)tableUnits+=JSON.stringify(tableColumn).length;
     if(tableUnits>16_384)return false;
+    if(shuffleOrders){
+      orders+=shuffleOrders.length;
+      if(orders>16)return false;
+      for(const entry of shuffleOrders){keys+=entry.order.length;if(keys>256)return false;}
+      shuffleBytes+=2*JSON.stringify([id,shuffleOrders]).length;
+      if(shuffleBytes>16_384)return false;
+    }
   }
   const usesAnalysis = rows.some(rowUsesAnalysis);
-  return rows.every(row => !row.featureBinding && !row.shuffleOrders)
+  return rows.every(row => !row.featureBinding)
     && rows.reduce((n, row) => n + row.source.length + presentationSourceLength(row.presentation) + sliderBoundsLength(row.sliderBounds)
       + (row.parameterBounds ? row.parameterBounds.min.length + row.parameterBounds.max.length : 0), tableUnits) <= 32_768
     && (usesAnalysis ? analysis !== undefined && analysis.length <= 32 && JSON.stringify(analysis).length <= 32_768 : analysis === undefined)
     && (!network?.model || network.model.inputs.length + network.model.layers.reduce((n, l) =>
       n + l.neurons.reduce((m, neuron) => m + 1 + neuron.weights.length, 0), 0) <= 512);
+}
+
+/** A short authored table can grow when a computed column returns a list.
+ * Use resolved slots, including holes, both on accepted exact and after the
+ * speculative resolver, before it spends any of the sampling budget. */
+export function canReserveEvaluatedDocument(document: CalculatorDocument): boolean {
+  if(document.shuffleProposal||document.randomProposal)return false;
+  let slots=0;
+  for(const {tableColumn,result} of document.rows){
+    if(!tableColumn)continue;
+    if(!result.ok||result.value.kind!=='list')return false;
+    const count=Math.max(tableColumn.rowIds.length,result.value.values.length,result.value.slots?.length??0);
+    slots+=count;
+    if(count>64||slots>128)return false;
+  }
+  return true;
 }
 
 /** Double each displayed span. 3× virtual pixels preserves up to 1.5× zoom-in

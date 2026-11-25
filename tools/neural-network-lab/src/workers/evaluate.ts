@@ -20,6 +20,7 @@ import { DOCUMENT_LIMITS } from '../calculator/limits.ts';
 import { REAL_LIMITS } from '../math/contract.ts';
 import { createSamplingMeter, sampleExplicitCurve } from '../plot/sampling/explicit.ts';
 import { PLOT_LIMITS } from '../plot/sampling/contract.ts';
+import type { PlotViewport } from '../plot/sampling/contract.ts';
 import type { ComputeSnapshot, PlotGeometry } from './protocol.ts';
 import {readAnalysis} from '../math/analysis/memo.ts';
 import {sampleStatisticPlot} from '../plot/sampling/statistical.ts';
@@ -30,7 +31,8 @@ import {symbolsIn} from '../math/engine-adapter.ts';
 export function createSnapshotEvaluator() {
   const radians=createCalculatorRuntime();let degrees:ReturnType<typeof createCalculatorRuntime>|undefined,featureCache:{key:string;value:ResolvedFeatureRows}|undefined;
 
-  return async (snapshot: ComputeSnapshot, cancelled: () => boolean):Promise<{result:CalculatorResult<CalculatorDocument>;geometry?:PlotGeometry;network?:import('../network/compute.ts').NetworkFrame;inspection?:InspectionOutcome}|undefined> => {
+  return async (snapshot: ComputeSnapshot, cancelled: () => boolean,
+    reserveViewport?: PlotViewport):Promise<{result:CalculatorResult<CalculatorDocument>;geometry?:PlotGeometry;network?:import('../network/compute.ts').NetworkFrame;inspection?:InspectionOutcome}|undefined> => {
     const environment=snapshot.plot?.viewport??snapshot.environment??snapshot.inspection?.viewport;
     const calculator=environment?.coordinates?.angle==='degrees'?(degrees??=createCalculatorRuntime('degrees')):radians;
     calculator.setMode({
@@ -79,6 +81,9 @@ export function createSnapshotEvaluator() {
     };
     if(snapshot.inspection){const inspection=result.ok?await inspectCurve(calculator,[...resolved.rows,...networkRows],snapshot.inspection,meter!,cancelled,snapshot.budget,snapshot.network):{ok:false as const,diagnostic:result.diagnostic};if(!inspection||cancelled())return;return seal({result,inspection,...(network?{network}:{})});}
     if (!snapshot.plot) return seal({ result, ...(network?{network}:{}) });
+    // Speculative screen density must not change the width/height seen by
+    // calculator preparation above. Exact uses the original viewport for both.
+    const viewport = reserveViewport ?? snapshot.plot.viewport;
     const curves: PlotGeometry['curves'][number][] = [];
     const candidates=snapshot.plot.automatic&&result.ok?drawableRows(result.value):snapshot.plot.curves;
     if(snapshot.plot.automatic&&candidates.length>PLOT_LIMITS.maxCurves)return seal({result,...(network?{network}:{}),geometry:{automatic:true as const,viewport:snapshot.plot.viewport,limits:meter!.limits,curves:[],diagnostic:{code:'operation-budget' as const,message:'Перевищено чинний ліміт 8 одночасних побудов. Зменште кількість графічних рядків.'}}});
@@ -87,10 +92,12 @@ export function createSnapshotEvaluator() {
         if (cancelled()) return undefined;
         const authored=evaluated.get(row.id)?.result;
         if(authored?.ok&&authored.value.kind==='statistic-plot'){
+          if(reserveViewport)continue;
           curves.push({...row,result:sampleStatisticPlot(authored.value,snapshot.plot.viewport,meter!,cancelled)});continue;
         }
       const remaining = Math.floor(meter!.limits.maxTimeMs - (performance.now() - meter!.start));
       if (remaining < 1) {
+        if(reserveViewport)break;
         if('kind' in candidate&&candidate.kind==='point'){curves.push({...row,result:{ok:false,diagnostic:{code:'operation-budget',message:'Вичерпано часовий бюджет побудови точки.'}}});continue;}
         curves.push({ ...row, result: { ok: true, value: { status: 'budget-exhausted', segments: [],
           gaps: [{ xMin: snapshot.plot.viewport.xMin, xMax: snapshot.plot.viewport.xMax, reason: 'time' }], diagnostics: [],
@@ -100,11 +107,12 @@ export function createSnapshotEvaluator() {
       // Exactly once per curve/request, with the current authoritative sources.
       const binding=bindings.get(row.id),model=snapshot.network?.model;
       if(binding&&model){
-        curves.push({...row,result:{ok:true,value:await sampleNumericalCurve(networkCurve(model,binding),snapshot.plot.viewport,meter!,{cancelled})}});
+        curves.push({...row,result:{ok:true,value:await sampleNumericalCurve(networkCurve(model,binding),viewport,meter!,{cancelled})}});
         if(cancelled())return undefined;
         continue;
       }
       const prepared = calculator.preparePlot(resolved.rows.find(r=>r.id===row.id)??row, resolved.rows, budget(remaining));
+      if (reserveViewport && (!prepared.ok || !['explicit-curve','implicit-curve','inequality'].includes(prepared.value.kind))) continue;
       let sampled: PlotGeometry['curves'][number]['result'];
     if (prepared.ok && prepared.value.kind === 'point') {
         const evaluatedPoint=evaluated.get(row.id)?.result;
@@ -127,6 +135,7 @@ export function createSnapshotEvaluator() {
          if(Array.isArray(ast)&&(ast[0]==='pdf'||ast[0]==='pmf'||ast[0]==='cdf')&&ast.length===3&&ast[2]==='x'&&!symbolsIn(ast[1]).length){
            const dist=literalDistribution(ast[1])??closedDistribution(ast[1],prepared.value.limits);
            if(dist&&isDiscrete(dist)){
+             if(reserveViewport)continue;
              curves.push({...row,result:sampleDiscreteLaw(dist,ast[0]==='cdf'?'cdf':'mass',snapshot.plot.viewport,meter!,cancelled)});continue;
            }
          }
@@ -136,15 +145,15 @@ export function createSnapshotEvaluator() {
           tableExpressions.set(row.id,expression);
         }
         sampled = { ok: true, value: await sampleExplicitCurve(prepared.value,
-          snapshot.plot.viewport, snapshot.plot.budget, { cancelled }, meter) };
+          viewport, snapshot.plot.budget, { cancelled }, meter) };
       } else if(prepared.ok&&(prepared.value.kind==='parametric-curve'||prepared.value.kind==='polar-curve')){sampled={ok:true,value:await sampleParametric(prepared.value,snapshot.plot.viewport,meter!,{cancelled})};
-      } else if(prepared.ok&&(prepared.value.kind==='implicit-curve'||prepared.value.kind==='inequality')){sampled={ok:true,value:await sampleImplicit(prepared.value,snapshot.plot.viewport,meter!,{cancelled})};
+      } else if(prepared.ok&&(prepared.value.kind==='implicit-curve'||prepared.value.kind==='inequality')){sampled={ok:true,value:await sampleImplicit(prepared.value,viewport,meter!,{cancelled})};
       } else if (!prepared.ok) sampled = prepared;
       else throw new Error('Невідомий тип побудови.');
       if (cancelled()) return undefined;
       curves.push({ ...row, result: sampled });
     }
-    const geometry: PlotGeometry = { ...(snapshot.plot.automatic?{automatic:true as const}:{}), viewport: snapshot.plot.viewport, limits: meter!.limits, curves };
+    const geometry: PlotGeometry = { ...(snapshot.plot.automatic?{automatic:true as const}:{}), viewport, limits: meter!.limits, curves };
     if (JSON.stringify(geometry).length * 2 > PLOT_LIMITS.maxGeometryBytes) {
       for (let i = 0; i < curves.length; i++) {
         const row = curves[i];
@@ -154,7 +163,7 @@ export function createSnapshotEvaluator() {
           continue;
         }
         curves[i] = { ...row, result: { ok: true, value: { ...row.result.value, status: 'budget-exhausted', segments: [],...(row.result.value.elementIndices?{elementIndices:[]}:{}),...(row.result.value.elementPositions?{elementPositions:[]}:{}),...(row.result.value.connectionPairs?{connectionPairs:[]}:{}),...(row.result.value.topology==='region'?{boundarySegments:[],boundaryKinds:[]}:{}),...(row.result.value.topology==='points'?{elementKeys:[]}:{}),...(row.result.value.branchKeys?{branchKeys:[]}:{}),...(row.result.value.connectionSegments?{connectionSegments:[]}:{}),...(row.result.value.markers?{markers:[]}:{}),
-          gaps: [{ xMin: snapshot.plot.viewport.xMin, xMax: snapshot.plot.viewport.xMax, reason: 'message' }],
+          gaps: [{ xMin: viewport.xMin, xMax: viewport.xMax, reason: 'message' }],
           stats: { ...row.result.value.stats, vertices: 0 } } } };
       }
     }

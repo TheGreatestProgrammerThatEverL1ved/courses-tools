@@ -7,7 +7,9 @@ import { clipSegments } from '../../src/plot/clip.ts';
 import { createDocumentStore, createEmptyDocument, createNumericEntity } from '../../src/state/index.ts';
 import { createComputationScheduler } from '../../src/workers/scheduler.ts';
 import { createSnapshotEvaluator } from '../../src/workers/evaluate.ts';
+import { evaluateReserve } from '../../src/workers/reserve-evaluate.ts';
 import type { ComputeInput, ComputeRequest } from '../../src/workers/protocol.ts';
+import type { ReserveRequest } from '../../src/workers/reserve-protocol.ts';
 
 const V = { xMin: -10, xMax: 10, yMin: -10, yMax: 10 };
 const N = { xMin: -5, xMax: 5, yMin: -5, yMax: 5 };
@@ -19,14 +21,27 @@ class Worker extends EventTarget {
   ready() { this.reply({ ...this.requests[0], type: 'ready' }); }
   get evaluations() { return this.requests.filter((m): m is ComputeRequest => m.type === 'evaluate'); }
 }
+class ReserveWorker extends EventTarget {
+  request!: ReserveRequest;
+  terminated = 0;
+  postMessage(request: ReserveRequest) { this.request = structuredClone(request); }
+  terminate() { this.terminated++; }
+  reply(data: unknown) { this.dispatchEvent(new MessageEvent('message', { data })); }
+  async response() {
+    return { type: 'reserve-result', requestId: this.request.requestId, geometry: await evaluateReserve(this.request.snapshot) };
+  }
+}
 const evaluate = createSnapshotEvaluator();
-function setup(t: { after(fn: () => void): void }, source: string, recover = false) {
+function setup(t: { after(fn: () => void): void }, source: string, recover = false, reserve = false) {
   const store = createDocumentStore(withPrimary({ ...createEmptyDocument(), viewport: V, entities: [createNumericEntity({ kind: 'parameter', label: 'a', value: 1 }), createNumericEntity({ kind: 'input', label: 'b', value: 2 })] }, { source: source }));
-  const workers: Worker[] = [], displays: PlotDisplay[] = [], frames = new Map<number, () => void>(); let sequence = 0;
+  const workers: Worker[] = [], reserves: ReserveWorker[] = [], displays: PlotDisplay[] = [], frames = new Map<number, () => void>(); let sequence = 0;
   const scheduler = createComputationScheduler({ createWorker: () => { const w = new Worker(); workers.push(w); return w; }, maxAutomaticRestarts: recover ? 1 : 0 });
   const session = createPlotSession(store, scheduler, d => displays.push(d), {
     request(fn) { frames.set(++sequence, fn); return sequence; }, cancel(id) { frames.delete(id); },
-  }, { readExtent: () => ({ width: 800, height: 600 }) });
+  }, { readExtent: () => ({ width: 800, height: 600 }) }, undefined, reserve ? () => {
+    assert.equal(displays.at(-1)?.phase, 'ready'); // exact published first
+    const w = new ReserveWorker(); reserves.push(w); return w;
+  } : undefined);
   t.after(() => session.dispose()); session.resize(800, 600);
   const flush = () => { const pending = [...frames.values()]; frames.clear(); pending.forEach(f => f()); };
   async function respond(w = workers.at(-1)!, request = w.evaluations.at(-1)!) {
@@ -35,7 +50,7 @@ function setup(t: { after(fn: () => void): void }, source: string, recover = fal
     w.reply(reply); await Promise.resolve(); return () => w.reply(reply);
   }
   const render = async () => { flush(); const w = workers.at(-1)!; if (!w.evaluations.length) w.ready(); return respond(); };
-  return { store, scheduler, session, workers, displays, frames, flush, respond, render, current: () => displays.at(-1)! };
+  return { store, scheduler, session, workers, reserves, displays, frames, flush, respond, render, current: () => displays.at(-1)! };
 }
 
 for (const source of ['(2,4)', 'x']) test(`preview ${source}: exact accepted fence, origin numbers, memo, Fit and history/rollback/lock`, async t => {
@@ -190,4 +205,86 @@ test('a failed ticket continuation cannot invalidate a same-target explicit retr
   h.session.retry(); await h.render();
   assert.equal(h.current().phase, 'ready'); assert.ok(h.current().curve);
   h.store.dispatch({ type:'set-viewport',viewport:V }); assert.ok(h.current().preview);
+});
+
+test('reserve is visual-only during a held exact pan/zoom and survives finish until an atomic exact swap', async t => {
+  const h = setup(t, 'y=1', false, true);
+  h.flush(); h.workers[0].ready();
+  assert.equal(h.reserves.length, 0);
+  await h.respond();
+  const accepted = h.current(), exact = h.scheduler.getSnapshot();
+  const w = h.reserves[0], reply = await w.response();
+  w.reply({...reply,requestId:'reserve/0'}); // wrong identity does not consume the job
+  assert.equal(w.terminated, 0);
+  w.reply(reply);
+  assert.equal(w.terminated, 1);
+  assert.strictEqual(h.current(), accepted);
+  assert.strictEqual(h.scheduler.getSnapshot(), exact);
+  assert.equal(h.store.getSnapshot().history.undoDepth, 0);
+
+  const token = h.session.viewportGestures.begin(() => {})!;
+  const v = {...V,xMin:-15,xMax:5};
+  h.session.viewportGestures.preview(token, v);
+  const preview = h.current().preview!;
+  assert.equal(preview.origin.requestId, w.request.requestId);
+  assert.equal(preview.kind, 'curve'); if (preview.kind !== 'curve') return;
+  assert.deepEqual(preview.segments[0][0], [-15, 1]);
+  assert.deepEqual(preview.segments[0].at(-1), [5, 1]);
+  assert.equal(h.current().phase, 'waiting');
+  assert.equal(h.current().calculation, undefined);
+  assert.equal(h.current().curve, undefined);
+  assert.equal(h.session.inspectionTarget(), undefined);
+  assert.equal(h.session.canFitCurve(), false);
+  assert.equal(h.session.shuffleContext({width:800,height:600}), undefined);
+  h.flush(); // latest exact is posted while the gesture is still held
+  assert.equal(h.workers[0].evaluations.length, 2);
+  assert.equal(h.reserves.length, 1);
+  h.session.viewportGestures.finish(token);
+  assert.strictEqual(h.current().preview, preview);
+  assert.equal(h.store.getSnapshot().history.undoDepth, 1);
+  await h.respond();
+  assert.equal(h.current().phase, 'ready');
+  assert.equal(h.current().preview, undefined);
+  assert.ok(h.session.inspectionTarget());
+
+  const scale = Math.sqrt(2), zoom = {xMin:-5-10*scale,xMax:-5+10*scale,yMin:-10*scale,yMax:10*scale};
+  h.store.dispatch({type:'set-viewport',viewport:zoom});
+  const widened = h.current().preview;
+  assert.equal(widened?.origin.requestId, w.request.requestId);
+  if (widened?.kind !== 'curve') assert.fail('expected widened reserve');
+  assert.equal(widened.segments[0][0][0], zoom.xMin);
+  assert.equal(widened.segments[0].at(-1)?.[0], zoom.xMax);
+  h.store.dispatch({type:'set-viewport',viewport:{...V,xMin:0,xMax:21}});
+  assert.equal(h.current().preview?.origin.requestId.startsWith('reserve/'), false);
+  h.store.dispatch({type:'set-viewport',viewport:N}); // 2× zoom-in exceeds density
+  assert.equal(h.current().preview?.origin.requestId.startsWith('reserve/'), false);
+});
+
+test('in-flight reserve is terminated before latest exact; rollback/extent ABA/retry/dispose cannot deliver old replies', async t => {
+  const h = setup(t, 'y=1', false, true); await h.render();
+  const late = h.reserves[0], reply = await late.response();
+  const token = h.session.viewportGestures.begin(() => {})!;
+  h.session.viewportGestures.preview(token, N);
+  assert.equal(late.terminated, 1);
+  h.session.viewportGestures.cancel(token);
+  late.reply(reply);
+  assert.equal(h.current().preview?.origin.requestId.startsWith('reserve/'), false);
+  h.flush();
+  assert.equal(h.workers[0].evaluations.length, 2);
+  await h.respond();
+  assert.equal(h.reserves.length, 2);
+  const pending = h.reserves[1], stale = await pending.response();
+  h.session.resize(900, 600); h.session.resize(800, 600);
+  assert.equal(pending.terminated, 1); pending.reply(stale);
+  assert.equal(h.current().preview, undefined);
+  await h.render();
+  const retry = h.reserves[2], beforeRetry = await retry.response();
+  h.session.retry();
+  assert.equal(retry.terminated, 1); retry.reply(beforeRetry);
+  assert.equal(h.current().preview, undefined);
+  await h.render();
+  const disposed = h.reserves[3], afterDispose = await disposed.response(), count = h.displays.length;
+  h.session.dispose();
+  assert.equal(disposed.terminated, 1); disposed.reply(afterDispose);
+  assert.equal(h.displays.length, count);
 });

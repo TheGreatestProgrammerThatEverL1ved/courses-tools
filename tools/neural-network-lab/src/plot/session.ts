@@ -8,6 +8,8 @@ import type { NetworkRequest, NetworkFrame } from '../network/compute.ts';
 import { pointInViewport } from './preview.ts';
 import { projectPreview } from './preview.ts';
 import type { PlotPreview } from './preview.ts';
+import { createReserveLane, reserveCovers } from './reserve.ts';
+import type { ReserveWorker } from './reserve.ts';
 import { defaultCurveStyle, defaultPointStyle } from './styles.ts';
 import type { PointStyle, CurveStyle } from './styles.ts';
 import { defaultCurveLabel } from './curve-label.ts';
@@ -31,6 +33,7 @@ import { createViewportGesture } from './viewport-gesture.ts';
 import {createAnalysisScheduler} from '../workers/analysis-scheduler.ts';
 import {rowUsesAnalysis} from '../calculator/syntax/analysis-source.ts';
 import type {ComputeSnapshot,DocumentVersions} from '../workers/protocol.ts';
+import {canPrepareReserve, isCompleteReserve} from '../workers/reserve-protocol.ts';
 import type {ShuffleContext} from '../calculator/shuffle-command.ts';
 
 export const EDITOR_CURVE_ID = 'editor-expression';
@@ -55,16 +58,23 @@ export interface FrameClock { request(callback: () => void): number; cancel(id: 
 const frameClock: FrameClock = { request: cb => requestAnimationFrame(cb), cancel: id => cancelAnimationFrame(id) };
 const defaults={visible:true,style:defaultCurveStyle,pointStyle:defaultPointStyle,pointLabel:defaultPointLabel,curveLabel:defaultCurveLabel};
 const presentation=(item:MathItem)=>({visible:item.visible,style:item.curveStyle,pointStyle:item.pointStyle,pointLabel:item.pointLabel,curveLabel:item.curveLabel});
+function asPreview(value: NumericPoint | SampledCurve, origin: PlotPreview['origin']): PlotPreview {
+  if ('kind' in value) return Object.freeze({kind:'point',point:value,origin});
+  const {status,stats,tolerancePx,...shape}=value;
+  return Object.freeze({kind:'curve',...shape,partial:status!=='sampled',origin});
+}
 
 /** One document, one latest-only scheduler and one atomic accepted publication.
- * B projects only a compatible accepted document; item IDs survive presentation
- * reorder. Fit additionally captures the explicitly selected item identity. */
+ * A compatible reserve can contribute only to waiting presentation. */
 export function createPlotSession(store: DocumentStore, scheduler: Scheduler, display: (state: PlotDisplay) => void,
-  clock = frameClock, fitOptions?: CurveFitSessionOptions, viewportLock = createViewportLock()) {
+  clock = frameClock, fitOptions?: CurveFitSessionOptions, viewportLock = createViewportLock(), createReserveWorker?: () => ReserveWorker) {
   let width=0,height=0,wanted='',frame:number|undefined,disposed=false,refreshGeneration=0,acceptanceGeneration=0,submittedKey='';
   let lastDisplay:PlotDisplay|undefined,lastPresentation='';
   const presentationKey=()=>JSON.stringify([plotItems(store.getSnapshot().document.items).map(i=>[i.id,presentation(i)]),store.getSnapshot().session.selectedItemId]);
   let previewBase:{compatibility:string;geometry:ReadonlyMap<string,PlotPreview>}|undefined;
+  const reserveLane=createReserveLane(createReserveWorker);
+  let reserveBase:{viewport:PlotViewport;geometry:ReadonlyMap<string,PlotPreview>}|undefined, reserveAttempt:ComputationPublication['metadata']|undefined;
+  let transactionActive=false;
   let acceptedPresentation:{compatibility:string;rows:ReadonlyMap<string,EvaluatedRow>}|undefined;
   let accepted:{key:string;publication:ComputationPublication}|undefined;
   let staleNetwork:{epoch:number;frame:NetworkFrame;bases:ReadonlyMap<string,PlotPreview>}|undefined;
@@ -105,7 +115,38 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
       calculationVersions:next.calculation?current.versions:undefined};
     lastPresentation=presentationKey();display(lastDisplay);
   }
-  function revoke(fenceAcceptance=true){if(fenceAcceptance)++acceptanceGeneration;previewBase=undefined;accepted=undefined;acceptedPresentation=undefined;}
+  function revoke(fenceAcceptance=true){
+    if(fenceAcceptance)++acceptanceGeneration;
+    reserveLane.cancel();reserveBase=undefined;reserveAttempt=undefined;
+    previewBase=undefined;accepted=undefined;acceptedPresentation=undefined;
+  }
+  function maybeReserve(current:ReturnType<typeof target>){
+    const exact=accepted,state=scheduler.getSnapshot();
+    if(!exact||exact.key!==current.key||transactionActive||state.phase!=='current'||state.publication!==exact.publication
+      ||reserveAttempt===exact.publication.metadata
+      ||!exact.publication.geometry||exact.publication.geometry.diagnostic||!canPrepareReserve(current))return;
+    if(reserveBase&&reserveCovers(reserveBase.viewport,current.viewport,.125))return;
+    const curves=exact.publication.geometry.curves.flatMap(({id,source,result})=>
+      result.ok&&!('kind' in result.value)&&isCompleteReserve(result.value)?[{id,source}]:[]);
+    if(!curves.length)return;
+    reserveAttempt=exact.publication.metadata;
+    reserveLane.start({rows:current.rows,...(current.network?{network:current.network}:{}),
+      ...(current.complexMode?{complexMode:true as const}:{}),plot:{curves,viewport:current.viewport}},(requestId,geometry)=>{
+      const state=scheduler.getSnapshot();
+      if(disposed||accepted!==exact||target().key!==current.key||transactionActive
+        ||state.phase!=='current'||state.publication!==exact.publication)return;
+      const bases=new Map<string,PlotPreview>();
+      for(const row of geometry.curves){
+        if(!row.result.ok||'kind' in row.result.value)continue;
+        const base=previewBase?.geometry.get(row.id);
+        if(base?.kind!=='curve'||base.topology!==row.result.value.topology)continue;
+        const origin=Object.freeze({key:current.key,source:row.source,viewport:geometry.viewport,requestId,sessionId:requestId});
+        bases.set(row.id,asPreview(row.result.value,origin));
+      }
+      if(bases.size)reserveBase={viewport:geometry.viewport,geometry:bases};
+      // Never republish or replace accepted display to announce reserve readiness.
+    });
+  }
   function accept(publication:ComputationPublication,key:string,generation:number){
     const computation=scheduler.getSnapshot(),current=target();
     if(disposed||generation!==acceptanceGeneration||current.key!==key||computation.phase!=='current'||computation.publication!==publication)return;
@@ -118,7 +159,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     for(const row of geometry.curves){
       if(!row.result.ok)continue;
       const value=row.result.value,origin=Object.freeze({key,source:row.source,viewport:current.viewport,requestId:publication.metadata.requestId,sessionId:publication.sessionId});
-      const preview:PlotPreview=Object.freeze('kind' in value?{kind:'point',point:value,origin}:{kind:'curve',...(value.statistic?{statistic:value.statistic}:{}),...(value.topology?{topology:value.topology}:{}),...(value.elementPositions?{elementPositions:value.elementPositions}:{}),...(value.elementIndices?{elementIndices:value.elementIndices}:{}),...(value.connectionPairs?{connectionPairs:value.connectionPairs}:{}),...(value.elementKeys?{elementKeys:value.elementKeys}:{}),...(value.branchKeys?{branchKeys:value.branchKeys}:{}),...(value.connectionSegments?{connectionSegments:value.connectionSegments}:{}),...(value.markers?{markers:value.markers}:{}),...(value.boundary?{boundary:value.boundary}:{}),...(value.boundarySegments?{boundarySegments:value.boundarySegments}:{}),...(value.boundaryKinds?{boundaryKinds:value.boundaryKinds}:{}),segments:value.segments,gaps:value.gaps,diagnostics:value.diagnostics,partial:value.status!=='sampled',origin});
+      const preview=asPreview(value,origin);
       bases.set(row.id,preview);
       const partial=!('kind' in value)&&value.status!=='sampled',domain=!('kind' in value)&&!value.segments.length&&!value.markers?.length&&value.gaps.some(g=>g.reason==='domain');
       plots.push({...defaults,id:row.id,source:row.source,viewport:current.viewport,phase:partial?'partial':domain?'domain':'ready',message:'',...('kind' in value?{point:value}:{curve:value})});
@@ -136,6 +177,7 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     const offscreenPoint=selectedPlot?.point&&!pointInViewport(selectedPlot.point,current.viewport);
     show({...defaults,phase:diagnostic?(diagnostic.code==='domain-error'&&!failedPoint?'domain':'error'):partial||failures.length||Object.keys(plotErrors).length?'partial':domain?'domain':'ready',viewport:current.viewport,plots,calculation:publication.result,plotErrors,network:publication.network,
       message:diagnostic?.message??(offscreenPoint?'Точка поза видимою областю. Оберіть fit точки, щоб побачити її.':partial?'Криву побудовано частково: залишилися неуточнені ділянки або вичерпано бюджет.':domain?'Вираз не визначений у цій області.':plots.length?'Графіки й точки побудовано.':'Обчислення рядків завершено; у видимій області немає побудов.')});
+    if(!disposed)maybeReserve(current);
   }
   function submit(){
     frame=undefined;if(disposed)return;const current=target();if(!current.hasWork||!isViewport(current.viewport))return;
@@ -162,9 +204,17 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
   function refresh(){
     if(disposed)return;const previous=refreshGeneration;curveFit.revalidate();if(disposed||previous!==refreshGeneration)return;
     const current=target();
+    const wasActive=transactionActive;
+    transactionActive=store.getSnapshot().history.transactionActive;
+    if(transactionActive&&!wasActive)reserveLane.cancel();
     if(analysisTarget&&analysisTarget.key!==current.base){analysisTarget=undefined;analysisLane?.cancel();}
-    if(wanted===current.key){if(lastDisplay&&lastPresentation!==presentationKey())show(lastDisplay);return;}
+    if(wanted===current.key){
+      if(lastDisplay&&lastPresentation!==presentationKey())show(lastDisplay);
+      if(wasActive&&!transactionActive)maybeReserve(current);
+      return;
+    }
     const generation=++refreshGeneration,live=()=>!disposed&&generation===refreshGeneration;wanted=current.key;
+    reserveLane.cancel();
     if(staleNetwork&&(staleNetwork.epoch!==current.versions.documentEpoch||staleNetwork.frame.networkId!==current.network?.model?.id))staleNetwork=undefined;
     if(previewBase?.compatibility!==current.compatibility||!current.hasWork||!isViewport(current.viewport))revoke();
     accepted=undefined;if(frame!==undefined)clock.cancel(frame);frame=undefined;
@@ -172,8 +222,18 @@ export function createPlotSession(store: DocumentStore, scheduler: Scheduler, di
     else if(!isViewport(current.viewport)){scheduler.cancel();if(live())show({...defaults,phase:'error',message:width&&height?'Область графіка або розмір панелі поза допустимими межами.':'Очікування розміру панелі.',plots:[]});}
     else {
       const plots:PlotItemDisplay[]=[];
-      for(const row of current.rows){const binding=current.network?.bindings.find(b=>b.rowId===row.id)?.binding;const base=previewBase?.geometry.get(row.id)??(binding&&bindingExists(current.network?.model,binding)?staleNetwork?.bases.get(row.id):undefined);if(base)plots.push({...defaults,...row,phase:'waiting',message:'',viewport:current.viewport,preview:projectPreview(base,current.viewport)});}
-      show({...defaults,network:staleNetwork?.frame,phase:'waiting',message:plots.length?'Обчислення графіка… Показано попередню геометрію в поточному виді; нові ділянки ще не побудовано.':current.network?'Оновлюється: попередній кадр мережі не є результатом нових параметрів.':'Обчислення графіка…',viewport:current.viewport,plots});
+      const reserve=reserveBase&&reserveCovers(reserveBase.viewport,current.viewport)?reserveBase.geometry:undefined;
+      let usesReserve=false;
+      for(const row of current.rows){
+        const binding=current.network?.bindings.find(b=>b.rowId===row.id)?.binding, exactBase=previewBase?.geometry.get(row.id);
+        const wide=reserve?.get(row.id);
+        const base=wide&&wide.kind==='curve'&&exactBase?.kind==='curve'&&wide.topology===exactBase.topology&&wide.origin.source===row.source?wide:
+          exactBase??(binding&&bindingExists(current.network?.model,binding)?staleNetwork?.bases.get(row.id):undefined);
+        if(base){usesReserve||=base===wide;plots.push({...defaults,...row,phase:'waiting',message:'',viewport:current.viewport,preview:projectPreview(base,current.viewport)});}
+      }
+      show({...defaults,network:staleNetwork?.frame,phase:'waiting',message:usesReserve?
+        'Обчислення графіка… Показано попередню геометрію; точна побудова ще обчислюється.':
+        plots.length?'Обчислення графіка… Показано попередню геометрію в поточному виді; нові ділянки ще не побудовано.':current.network?'Оновлюється: попередній кадр мережі не є результатом нових параметрів.':'Обчислення графіка…',viewport:current.viewport,plots});
       if(live())frame=clock.request(submit);
     }
   }

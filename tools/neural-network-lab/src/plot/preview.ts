@@ -10,7 +10,7 @@ export interface PreviewOrigin {
   readonly sessionId: string;
   readonly viewport: PlotViewport;
 }
-/** Presentation of already accepted numbers, never a computation publication.
+/** Presentation of accepted or speculative sampled numbers, never a computation publication.
  * Gaps/diagnostics describe origin sampling, not the target viewport. */
 export type PlotPreview = Readonly<{ origin: PreviewOrigin } & (
   { kind: 'point'; point: NumericPoint } |

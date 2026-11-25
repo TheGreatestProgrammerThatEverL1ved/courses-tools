@@ -1,5 +1,5 @@
 import { createSnapshotEvaluator } from './evaluate.ts';
-import { isCompleteReserve, reserveGeometryMatches, reserveLimits, reserveViewport } from './reserve-protocol.ts';
+import { isReserveCandidate, reserveGeometryMatches, reserveLimits, reserveViewport } from './reserve-protocol.ts';
 import type { ReserveSnapshot } from './reserve-protocol.ts';
 
 export async function evaluateReserve(snapshot: ReserveSnapshot) {
@@ -10,6 +10,6 @@ export async function evaluateReserve(snapshot: ReserveSnapshot) {
   );
   if (!outcome?.result.ok || !outcome.geometry) return;
   const geometry = { ...outcome.geometry, curves: outcome.geometry.curves.filter(row =>
-    row.result.ok && !('kind' in row.result.value) && isCompleteReserve(row.result.value)) };
+    row.result.ok && !('kind' in row.result.value) && isReserveCandidate(row.result.value)) };
   if (reserveGeometryMatches(geometry, viewport, snapshot.plot.curves)) return geometry;
 }

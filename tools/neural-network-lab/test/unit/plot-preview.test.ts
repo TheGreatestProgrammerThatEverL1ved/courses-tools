@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createPlotSession } from '../../src/plot/session.ts';
 import type { PlotDisplay } from '../../src/plot/session.ts';
+import { createReserveLane } from '../../src/plot/reserve.ts';
 import { clipSegments } from '../../src/plot/clip.ts';
 import { createDocumentStore, createEmptyDocument, createNumericEntity } from '../../src/state/index.ts';
 import { createComputationScheduler } from '../../src/workers/scheduler.ts';
@@ -24,8 +25,18 @@ class Worker extends EventTarget {
 class ReserveWorker extends EventTarget {
   request!: ReserveRequest;
   terminated = 0;
+  listeners = new Map<string,EventListenerOrEventListenerObject | null>();
+  addEventListener(type:string, listener:EventListenerOrEventListenerObject | null) {
+    this.listeners.set(type,listener);
+    super.addEventListener(type,listener);
+  }
+  removeEventListener(type:string, listener:EventListenerOrEventListenerObject | null) {
+    assert.strictEqual(this.listeners.get(type),listener);
+    this.listeners.delete(type);
+    super.removeEventListener(type,listener);
+  }
   postMessage(request: ReserveRequest) { this.request = structuredClone(request); }
-  terminate() { this.terminated++; }
+  terminate() { assert.equal(this.listeners.size,0); this.terminated++; }
   reply(data: unknown) { this.dispatchEvent(new MessageEvent('message', { data })); }
   async response() {
     return { type: 'reserve-result', requestId: this.request.requestId, geometry: await evaluateReserve(this.request.snapshot) };
@@ -39,7 +50,7 @@ function setup(t: { after(fn: () => void): void }, source: string, recover = fal
   const session = createPlotSession(store, scheduler, d => displays.push(d), {
     request(fn) { frames.set(++sequence, fn); return sequence; }, cancel(id) { frames.delete(id); },
   }, { readExtent: () => ({ width: 800, height: 600 }) }, undefined, reserve ? () => {
-    assert.equal(displays.at(-1)?.phase, 'ready'); // exact published first
+    assert.ok(['ready','partial'].includes(displays.at(-1)?.phase??'')); // exact published first
     const w = new ReserveWorker(); reserves.push(w); return w;
   } : undefined);
   t.after(() => session.dispose()); session.resize(800, 600);
@@ -214,6 +225,7 @@ test('reserve is visual-only during a held exact pan/zoom and survives finish un
   await h.respond();
   const accepted = h.current(), exact = h.scheduler.getSnapshot();
   const w = h.reserves[0], reply = await w.response();
+  assert.equal(w.listeners.size,3);
   w.reply({...reply,requestId:'reserve/0'}); // wrong identity does not consume the job
   assert.equal(w.terminated, 0);
   w.reply(reply);
@@ -263,11 +275,12 @@ test('reserve is visual-only during a held exact pan/zoom and survives finish un
 test('in-flight reserve is terminated before latest exact; rollback/extent ABA/retry/dispose cannot deliver old replies', async t => {
   const h = setup(t, 'y=1', false, true); await h.render();
   const late = h.reserves[0], reply = await late.response();
+  const alreadyQueued=late.listeners.get('message') as EventListener;
   const token = h.session.viewportGestures.begin(() => {})!;
   h.session.viewportGestures.preview(token, N);
   assert.equal(late.terminated, 1);
   h.session.viewportGestures.cancel(token);
-  late.reply(reply);
+  alreadyQueued(new MessageEvent('message',{data:reply}));
   assert.equal(h.current().preview?.origin.requestId.startsWith('reserve/'), false);
   h.flush();
   assert.equal(h.workers[0].evaluations.length, 2);
@@ -287,4 +300,59 @@ test('in-flight reserve is terminated before latest exact; rollback/extent ABA/r
   h.session.dispose();
   assert.equal(disposed.terminated, 1); disposed.reply(afterDispose);
   assert.equal(h.displays.length, count);
+});
+
+test('no-op mouse reservation allows the same in-flight reserve to finish without losing or replaying the attempt', async t => {
+  const h=setup(t,'y=1',false,true);
+  await h.render();
+  const w=h.reserves[0], reply=await w.response();
+  const token=h.session.viewportGestures.begin(()=>{})!;
+  assert.equal(w.terminated,0);
+  w.reply(reply); // Accepted exact and viewport are unchanged while pointer is down.
+  assert.equal(w.terminated,1);
+  assert.equal(h.session.viewportGestures.finish(token),false);
+  assert.equal(h.reserves.length,1);
+  assert.equal(h.store.getSnapshot().history.undoDepth,0);
+  h.store.dispatch({type:'set-viewport',viewport:{...V,xMin:-16,xMax:4}});
+  assert.equal(h.current().preview?.origin.requestId,w.request.requestId);
+  await h.render();
+  assert.equal(h.reserves.length,2); // 20% left margin would not refill with the old 12.5% inset.
+  const centered=h.reserves[1]; centered.reply(await centered.response());
+  const scale=Math.sqrt(2);
+  h.store.dispatch({type:'set-viewport',viewport:{...V,xMin:-6-10*scale,xMax:-6+10*scale}});
+  assert.equal(h.current().preview?.origin.requestId,centered.request.requestId);
+});
+
+test('locally depth-limited reserve extends y=1/x while preserving the real pole and visible partial status', async t => {
+  const h=setup(t,'y=1/x',false,true);
+  await h.render();
+  const w=h.reserves[0];
+  assert.ok(w);
+  w.reply(await w.response());
+  h.store.dispatch({type:'set-viewport',viewport:{...V,xMin:-15,xMax:5}});
+  const preview=h.current().preview;
+  assert.equal(preview?.origin.requestId,w.request.requestId);
+  if(preview?.kind!=='curve') assert.fail('expected curve');
+  assert.equal(preview.partial,true);
+  assert.equal(h.current().phase,'waiting');
+  assert.match(h.current().message,/неуточненими ділянками/);
+  assert.ok(preview.segments.some(s=>s[0][0]<=-13&&s.at(-1)![0]>=-13));
+  assert.ok(preview.segments.every(s=>s.every(([x])=>x!==0&&Math.sign(x)===Math.sign(s[0][0]))));
+});
+
+test('reserve detaches all listeners on worker error, timeout and explicit cancellation', t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const workers:ReserveWorker[]=[],lane=createReserveLane(()=>{
+    const w=new ReserveWorker(); workers.push(w); return w;
+  });
+  const rows=[{id:'row',source:'y=1'}], snapshot={rows,plot:{curves:rows,viewport:{...V,width:651,height:477}}};
+  const unexpected=()=>assert.fail('failed speculation must not publish');
+  lane.start(snapshot,unexpected);
+  workers[0].dispatchEvent(new Event('error',{cancelable:true}));
+  lane.start(snapshot,unexpected);
+  t.mock.timers.tick(1800);
+  lane.start(snapshot,unexpected);
+  lane.cancel();
+  assert.deepEqual(workers.map(w=>w.terminated),[1,1,1]);
+  assert.ok(workers.every(w=>w.listeners.size===0));
 });

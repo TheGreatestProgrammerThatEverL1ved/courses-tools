@@ -26,6 +26,7 @@ import {readAnalysis} from '../math/analysis/memo.ts';
 import {sampleStatisticPlot} from '../plot/sampling/statistical.ts';
 import {closedDistribution,isDiscrete,literalDistribution,sampleDiscreteLaw} from '../plot/sampling/distribution.ts';
 import {symbolsIn} from '../math/engine-adapter.ts';
+import {spatialReserveViewport} from './reserve-protocol.ts';
 
 /** Worker-owned runtime. No preparation cache outlives its authoritative request. */
 export function createSnapshotEvaluator() {
@@ -147,7 +148,7 @@ export function createSnapshotEvaluator() {
         sampled = { ok: true, value: await sampleExplicitCurve(prepared.value,
           viewport, snapshot.plot.budget, { cancelled }, meter) };
       } else if(prepared.ok&&(prepared.value.kind==='parametric-curve'||prepared.value.kind==='polar-curve')){sampled={ok:true,value:await sampleParametric(prepared.value,snapshot.plot.viewport,meter!,{cancelled})};
-      } else if(prepared.ok&&(prepared.value.kind==='implicit-curve'||prepared.value.kind==='inequality')){sampled={ok:true,value:await sampleImplicit(prepared.value,viewport,meter!,{cancelled})};
+      } else if(prepared.ok&&(prepared.value.kind==='implicit-curve'||prepared.value.kind==='inequality')){sampled={ok:true,value:await sampleImplicit(prepared.value,reserveViewport?spatialReserveViewport(viewport):viewport,meter!,{cancelled})};
       } else if (!prepared.ok) sampled = prepared;
       else throw new Error('Невідомий тип побудови.');
       if (cancelled()) return undefined;

@@ -5,6 +5,7 @@ import { displayViewport, displayPoint, worldPoint } from '../coordinates/transf
 import { createDomainAnalysis } from './domain.ts';
 import {regionCondition} from '../../math/region-condition.ts';
 import {linearRegion} from './linear-region.ts';
+import {cornerPolynomialSign} from './corner-sign.ts';
 import { isViewport, SAMPLING_POLICY } from './contract.ts';
 import type { PlotViewport, Point, SampledCurve, SamplingControl, RawCurveEnclosure, SamplingRange } from './contract.ts';
 import { slopeErrorBound } from './explicit.ts';
@@ -45,7 +46,33 @@ export async function sampleImplicit(prepared:PreparedSpatialCurve,v:PlotViewpor
  };
  let field:Field;
  try{field=fields(regionAst);}catch{return {topology:regions?'region':'path',...(regions?{boundary:'inclusive' as const}:{}),status:'unresolved',segments:[],gaps:[{xMin:v.xMin,xMax:v.xMax,reason:'unresolved'}],diagnostics:[{code:'unsupported-node',message:'Ця складена область ще не має безпечної числової геометрії.'}],stats:{evaluations:0,vertices:0,depth:0,yields:0,elapsedMs:0},tolerancePx:SAMPLING_POLICY.tolerancePx};}
- const baseProof=regions&&Array.isArray(regionAst)&&['Less','LessEqual','Greater','GreaterEqual'].includes(regionAst[0])&&regionAst.length===3?scalarTree(regionAst):!regions?prepared.rawAst:undefined;
+  const baseProof=regions&&Array.isArray(regionAst)&&['Less','LessEqual','Greater','GreaterEqual'].includes(regionAst[0])&&regionAst.length===3?scalarTree(regionAst):!regions?prepared.rawAst:undefined;
+  const unwrap=(node:RealAst):RealAst=>Array.isArray(node)&&node[0]==='Delimiter'&&node.length===2?unwrap(node[1]):node;
+  const literal=(value:RealAst)=>typeof value==='number'?value:typeof value==='object'&&!Array.isArray(value)&&'num'in value?Number(value.num):NaN;
+  // For the ordinary circle, the outside corner at a tangency is the
+  // nearest point of the cell to the center. This avoids subdividing a
+  // proven isolated touch just because interval widening straddles zero.
+  const circleCenter=(tree:RealAst|undefined)=>{
+    if(!Array.isArray(tree)||tree[0]!=='Subtract'||tree.length!==3)return;
+    const radiusSecond=Number.isFinite(literal(tree[2])),sign=radiusSecond?1:-1;
+    if(!Number.isFinite(literal(tree[radiusSecond?2:1])))return;
+    const squares=unwrap(tree[radiusSecond?1:2]);
+    if(!Array.isArray(squares)||squares[0]!=='Add'||squares.length!==3)return;
+    const center=new Map<string,number>();
+    for(const square of [squares[1],squares[2]]){
+      if(!Array.isArray(square)||square[0]!=='Power'||square.length!==3||square[2]!==2)return;
+      const term=unwrap(square[1]),axis=Array.isArray(term)?term[1]:term;
+      if(axis!=='x'&&axis!=='y'||center.has(axis))return;
+      if(!Array.isArray(term))center.set(axis,0);
+      else {
+        const offset=literal(term[2]);
+        if(term.length!==3||term[0]!=='Add'&&term[0]!=='Subtract'||!Number.isFinite(offset))return;
+        center.set(axis,term[0]==='Add'?-offset:offset);
+      }
+    }
+    return {x:center.get('x')!,y:center.get('y')!,sign};
+  };
+  const circle=circleCenter(baseProof);
  const swappedRanges:Record<string,SamplingRange>={x:[v.xMin,v.xMax]},yAnalysis=baseProof?createDomainAnalysis(baseProof,check,prepared.limits,swappedRanges,'y'):undefined;
  const bool=regions?createDomainAnalysis(['Which',regionAst,1,'True',0],check,prepared.limits,ranges):undefined;
  const pathKeys=new Set<string>();
@@ -108,7 +135,26 @@ export async function sampleImplicit(prepared:PreparedSpatialCurve,v:PlotViewpor
    }
    // Residual on the chord midpoint rejects false crossings and requests more
    // resolution when curvature is large relative to this cell's field scale.
-   const proofTree=e.tree??baseProof;
+    const proofTree=e.tree??baseProof;
+    if(!failed&&!localPaths.length&&!localFills.length&&all.some(f=>f===0)){
+      const zeroes=all.flatMap((f,i)=>f===0?[i]:[]),index=zeroes[0],sign=Math.sign(all.find(f=>f!==0)??0);
+      let cornerOnly=false;
+      if(proofTree&&index<4&&zeroes.length===1&&all.every(f=>f===0||Math.sign(f)===sign)){
+        const [zx,zy]=corners[index],sx=index===0||index===3?1:-1,sy=index<2?1:-1;
+        swappedRanges.x=[corners[0][0],corners[2][0]];
+        const fy=(proofTree===baseProof?yAnalysis!:createDomainAnalysis(proofTree,check,prepared.limits,swappedRanges,'y')).enclose({xMin:corners[0][1],xMax:corners[2][1],xMinClosed:true,xMaxClosed:true});
+        const monotone=(range:SamplingRange,direction:number)=>direction>0?range[0]>0:range[1]<0;
+        const cornerSign=cornerPolynomialSign(proofTree,[zx,zy]);
+        cornerOnly=(cornerSign===0||cornerSign===sign)&&((
+          fy.domain==='valid'&&monotone(e.slope,sign*sx)&&monotone(fy.slope,sign*sy)
+        )||!!circle&&sign===circle.sign&&(zx-circle.x)*sx>=0&&(zy-circle.y)*sy>=0);
+      }
+      if(!cornerOnly){
+        if(canSplit){subdivide();continue;}
+        diagnostic('Кутовий нуль не виключає прихованого контуру або області.');
+        continue;
+      }
+    }
    if(regions&&!proofTree&&(localPaths.length||localFills.length)){if(canSplit&&Math.max(px,py)>.25){subdivide();continue;}diagnostic('Складена межа не має однозначного interval-сертифіката в цій клітинці.');continue;}
    if(proofTree&&(localPaths.length||regions&&localFills.length&&e.range[0]<0)){
     swappedRanges.x=[corners[0][0],corners[2][0]];

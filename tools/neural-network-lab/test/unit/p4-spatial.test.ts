@@ -5,6 +5,7 @@ import {isPlotGeometry} from '../../src/workers/protocol.ts';
 import {createCalculatorRuntime} from '../../src/calculator/dependencies.ts';
 import {createSamplingMeter} from '../../src/plot/sampling/explicit.ts';
 import {sampleImplicit} from '../../src/plot/sampling/implicit.ts';
+import {cornerPolynomialSign} from '../../src/plot/sampling/corner-sign.ts';
 import type {SampledCurve,Point} from '../../src/plot/sampling/contract.ts';
 const viewport={xMin:-2,xMax:2,yMin:-2,yMax:2,width:240,height:240};
 const run=async(source:string)=>{
@@ -87,4 +88,36 @@ test('P4 a redundant nonlinear boolean branch cannot bypass the original contour
  const out=await createSnapshotEvaluator()({rows:[{id:'c',source:'x>0.05*sin(2*pi*1024*y/6) and y> -100'}],plot:{curves:[],automatic:true,viewport:{xMin:-3,xMax:3,yMin:-3,yMax:3,width:384,height:384},budget:{maxEvaluations:400}}},()=>false);assert.ok(out?.geometry&&isPlotGeometry(out.geometry));const result=out.geometry.curves[0].result;assert.ok(result.ok&&!('kind'in result.value));assert.notEqual(result.value.status,'sampled');
  for(const segment of result.value.boundarySegments??[])for(let j=1;j<segment.length;j++)for(let i=1;i<17;i++){const a=segment[j-1],b=segment[j],t=i/17,x=a[0]*(1-t)+b[0]*t,y=a[1]*(1-t)+b[1]*t;assert.ok(Math.abs(x-.05*Math.sin(2*Math.PI*1024*y/6))*64<=.5);}
  const cancellation=await run('1e16+x-1e16>0 and y>0');assert.equal(belongs(cancellation,[.5,.5]),false);
+});
+
+test('P11 spatial cells do not report complete empty geometry when a corner zero hides a component', async () => {
+  const world = { xMin: 0, xMax: 8, yMin: 0, yMax: 8, width: 48, height: 48 };
+  const polynomial = '(x^2+y^2)*((x-0.25)^2+(y-0.25)^2-0.015625)';
+  // The contour contains the full radius-1/8 circle, and its strict region
+  // contains the center. Neither is sampled at the enclosing cell corners
+  // or center; the unrelated zero at (0,0) must not discard the component.
+  for (const [body, suffix] of [[polynomial, '=0'], [polynomial, '<0'], [`8*${polynomial}`, '<0']]) {
+    const source = `${body}${suffix}`;
+    const rows = [{ id: 'c', source }];
+    const result = (await createSnapshotEvaluator()({ rows, plot: { curves: rows, viewport: world } }, () => false))?.geometry?.curves[0]?.result;
+    assert.ok(result?.ok && !('kind' in result.value), JSON.stringify(result));
+    const geometry = result.value;
+    if (geometry.status === 'sampled') {
+      if (suffix === '<0') assert.ok(belongs(geometry, [.25, .25]), source);
+      else assert.ok(geometry.segments.flat().some(([x, y]) => Math.abs(Math.hypot(x - .25, y - .25) - .125) < 1e-7), source);
+    } else assert.ok(geometry.gaps.length > 0, `${source}: unresolved geometry must be visible`);
+  }
+});
+
+test('P11 a rounded zero does not prove a circle merely touches a corner', async () => {
+  const view = {xMin:1-2**-53,xMax:1,yMin:7*2**-29,yMax:11*2**-29,width:6,height:6};
+  assert.equal(view.xMin**2+view.yMin**2,1,'the probe rounds to zero residual');
+  // x²+y² - 1 = -15·2⁻⁵⁸ + 2⁻¹⁰⁶ at this exact dyadic corner.
+  assert.equal(cornerPolynomialSign(['Subtract',['Add',['Power','x',2],['Power','y',2]],1],[view.xMin,view.yMin]),-1);
+  for (const source of ['x^2+y^2=1','x^2+y^2<1']) {
+    const rows=[{id:'c',source}];
+    const result=(await createSnapshotEvaluator()({rows,plot:{curves:rows,viewport:view}},()=>false))?.geometry?.curves[0]?.result;
+    assert.ok(result?.ok&&!('kind'in result.value),JSON.stringify(result));
+    assert.ok(result.value.status!=='sampled'||result.value.segments.length>0,source);
+  }
 });

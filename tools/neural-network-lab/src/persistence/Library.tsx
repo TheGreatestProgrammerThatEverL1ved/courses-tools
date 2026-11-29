@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { COLLECTION_TITLE_LIMIT, createLocalLibrary } from './local-library.ts';
 import type { LibraryRevision, LibraryWork, WorkCursor } from './local-library.ts';
+import { Icon } from '../ui/Icon.tsx';
 import './library.css';
 
 type LibraryProps = {
@@ -116,12 +117,12 @@ export function Library({documentId, title, saveCurrent, openFile, validateFile,
     event.currentTarget.open = false;
     trigger.current?.focus();
   }}>
-    <summary ref={trigger} aria-label="Локальна бібліотека" title="Локальна бібліотека">▣</summary>
+    <summary ref={trigger} aria-label="Локальна бібліотека" title="Локальна бібліотека"><Icon name="library" /><span className="header-action-label" aria-hidden="true">Локальна бібліотека</span></summary>
     <div className="header-menu-content local-library-panel">
       <h2>Локальна бібліотека</h2>
-      <p>Роботи зберігаються лише в цьому браузері. Для резервної копії експортуйте файл .nnlab.json.</p>
+      <p className="local-library-intro">Роботи зберігаються лише в цьому браузері. Для резервної копії експортуйте файл .nnlab.json.</p>
       <div className="local-library-buttons">
-        <button type="button" ref={saveButton} aria-disabled={busy} onClick={() => {
+        <button type="button" className="button-primary" ref={saveButton} aria-disabled={busy} onClick={() => {
           if (active.current) return;
           resetDetails();
           void run(async () => {
@@ -139,7 +140,7 @@ export function Library({documentId, title, saveCurrent, openFile, validateFile,
       {saveTarget?.documentId === documentId && <div className="local-library-confirm">
         <p>Додати поточну «{title}» до «{saveTarget.title}» після збереженої ревізії №{saveTarget.revisionCount}? Попередні ревізії залишаться в історії.</p>
         <div className="local-library-buttons">
-          <button type="button" disabled={busy} onClick={() => {
+          <button type="button" className="button-primary" disabled={busy} onClick={() => {
             saveButton.current?.focus();
             setSaveTarget(null);
             void run(() => save(saveTarget, documentId));
@@ -222,7 +223,7 @@ export function Library({documentId, title, saveCurrent, openFile, validateFile,
               <label>Колекція<input list={collectionsId} maxLength={COLLECTION_TITLE_LIMIT} disabled={busy}
                 placeholder="Без колекції" value={draft.collection} onChange={event => setDraft({...draft, collection: event.target.value})} /></label>
               <div className="local-library-buttons">
-                <button disabled={busy}>{detail === 'copy' ? 'Зберегти копію' : 'Зберегти назву й колекцію'}</button>
+                <button className="button-primary" disabled={busy}>{detail === 'copy' ? 'Зберегти копію' : 'Зберегти назву й колекцію'}</button>
                 <button type="button" disabled={busy} onClick={() => setDetail(null)}>Скасувати</button>
               </div>
             </form>}

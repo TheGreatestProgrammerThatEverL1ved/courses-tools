@@ -7,6 +7,8 @@ import type { DocumentStore } from '../state/index.ts';
 import { Workspace } from '../ui/panels/Workspace.tsx';
 import { ThemeControl } from '../ui/ThemeControl.tsx';
 import { PanelNavigation } from '../ui/focus/PanelNavigation.tsx';
+import { Icon } from '../ui/Icon.tsx';
+import { usePanelFocus } from '../ui/panels/panel-focus.ts';
 
 function ReadinessNotice() {
   const [status, setStatus] = useState<ProbeStatus>({ phase: 'pending' });
@@ -23,15 +25,21 @@ function ReadinessNotice() {
 }
 
 export function App({ store }: { store: DocumentStore }) {
+  const panelFocus = usePanelFocus();
+  const [playbackSlot, setPlaybackSlot] = useState<HTMLDivElement | null>(null);
   return (
     <div className="app-shell">
       <header className="app-header">
-        <h1>Neural Network Lab</h1>
-        <PanelNavigation />
-        <div className="header-controls"><HeaderMenu label="Налаштування" icon="⚙"><ThemeControl /></HeaderMenu><FileControls store={store} /></div>
+        <div className="app-brand"><Icon name="brand" /><h1>Neural Network Lab</h1></div>
+        <PanelNavigation panelFocus={panelFocus} />
+        <div className="header-controls">
+          <HeaderMenu label="Налаштування" icon={<Icon name="settings" />}><ThemeControl /></HeaderMenu>
+          <FileControls store={store} />
+          <div className="playback-slot" ref={setPlaybackSlot} />
+        </div>
       </header>
       <ReadinessNotice />
-      <Workspace store={store} />
+      <Workspace store={store} panelFocus={panelFocus} playbackSlot={playbackSlot} />
     </div>
   );
 }

@@ -1,27 +1,34 @@
 /* Семантичні пари: light-dark(світла, темна). Правила використання — README. */
 :root {
   color-scheme: light dark;
-  --color-background: light-dark(#f5f7fa, #101820);
-  --color-surface: light-dark(#ffffff, #1b2834);
-  --color-modal-backdrop: light-dark(#182b3a80, #000000a6);
-  --color-text: light-dark(#182b3a, #edf2f7);
-  --color-text-muted: light-dark(#526572, #b3c2cf);
-  --color-border: light-dark(#b5c2ce, #536b7e);
-  --color-divider: light-dark(#dce2e7, #354c5e);
-  --color-resize-handle: light-dark(#627786, #9bb0c1);
-  --color-hover: light-dark(#e3edf5, #2b4052);
-  --color-active: light-dark(#cfdfed, #36536b);
+  --color-background: light-dark(#edf1f2, #171c20);
+  --color-surface: light-dark(#ffffff, #23292e);
+  --color-surface-muted: light-dark(#f5f7f8, #1c2226);
+  --color-modal-backdrop: light-dark(#18272e80, #000000a6);
+  --color-text: light-dark(#202b31, #eef2f4);
+  --color-text-muted: light-dark(#52636c, #b3c0c7);
+  --color-border: light-dark(#b9c7ce, #526169);
+  --color-divider: light-dark(#dbe3e7, #39464e);
+  --color-resize-handle: light-dark(#6c818d, #9bafb9);
+  --color-hover: light-dark(#e8eef1, #303b42);
+  --color-active: light-dark(#dce8ee, #394a54);
   --color-focus: light-dark(#21699c, #8bcaff);
-  --color-focus-surface: light-dark(#e3eff9, #263e52);
-  --color-control: light-dark(#ffffff, #1b2834);
+  --color-focus-surface: light-dark(#ebf5fa, #243d4c);
+  --color-control: var(--color-surface);
   --color-control-text: var(--color-text);
-  --color-control-border: light-dark(#627786, #9bb0c1);
-  --color-action: light-dark(#234c6b, #9bcfff);
-  --color-action-text: light-dark(#ffffff, #102638);
-  --color-action-hover: light-dark(#193c57, #b9deff);
-  --color-action-active: light-dark(#102b40, #79b8ef);
-  --color-error-surface: light-dark(#fff3ef, #3b2528);
-  --color-error-text: light-dark(#922525, #ffb9af);
+  --color-control-border: light-dark(#788a93, #788a93);
+  --color-action: light-dark(#195b7d, #9acde7);
+  --color-action-text: light-dark(#ffffff, #142a37);
+  --color-action-hover: light-dark(#124961, #b4def3);
+  --color-action-active: light-dark(#103b4f, #81b9da);
+  --color-error-surface: light-dark(#fff1ed, #402b2c);
+  --color-error-text: light-dark(#972f2c, #ffbdb1);
+  --color-error-border: light-dark(#bb6e66, #bd7971);
+  --radius-control: 6px;
+  --radius-surface: 9px;
+  --control-height: 32px;
+  --control-gap: 6px;
+  --shadow-popover: 0 6px 20px light-dark(#152b3926, #0006);
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }

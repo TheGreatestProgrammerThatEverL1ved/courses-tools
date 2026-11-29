@@ -3,6 +3,8 @@ import type { DocumentStore } from '../state/store.ts';
 import { createFileController } from './controller.ts';
 import type { FileController, FileState } from './controller.ts';
 import { HeaderMenu } from '../ui/HeaderMenu.tsx';
+import { Icon } from '../ui/Icon.tsx';
+import { isPanelFocusTarget } from '../ui/panels/panel-focus.ts';
 import { Inspector } from '../ui/Inspector.tsx';
 import { canFocus, focusAndReveal } from '../ui/focus/focus.ts';
 import { Library } from './Library.tsx';
@@ -30,9 +32,9 @@ export function FileControls({store}:{store:DocumentStore}){
  useEffect(()=>{setDraft(null);setError('');},[snapshot.versions.documentEpoch]);
  function title(){if(draft===null)return;try{store.setWorkTitle(draft);setDraft(null);setError('');}catch(e){setError((e as Error).message);}}
  return <div className="file-controls" aria-label="Файл демонстрації">
-  <HeaderMenu label="Файл демонстрації" triggerRef={root} icon={<>▤<span className="dirty-indicator" aria-hidden="true">{state.dirty?"•":""}</span></>}>
-  <label>Назва роботи<input aria-label="Назва роботи" maxLength={200} value={draft??snapshot.work.title} onChange={e=>setDraft(e.target.value)} onBlur={title} onKeyDown={e=>{if(e.key==='Enter')title();if(e.key==='Escape'&&draft!==null){e.stopPropagation();setDraft(null);setError('');}}} /></label>
-  <button type="button" disabled={state.exporting||state.phase==='validating'} onClick={()=>{void controller.current?.exportCurrent();}}>Експортувати демонстрацію</button>
+   <HeaderMenu label="Файл демонстрації" triggerRef={root} icon={<><Icon name="file" />{state.dirty&&<span className="dirty-indicator" aria-hidden="true" />}</>}>
+   <label>Назва роботи<input aria-label="Назва роботи" maxLength={200} value={draft??snapshot.work.title} onChange={e=>setDraft(e.target.value)} onBlur={event=>{if(!isPanelFocusTarget(event.relatedTarget))title();}} onKeyDown={e=>{if(e.key==='Enter')title();if(e.key==='Escape'&&draft!==null){e.stopPropagation();setDraft(null);setError('');}}} /></label>
+   <button type="button" className="button-primary" disabled={state.exporting||state.phase==='validating'} onClick={()=>{void controller.current?.exportCurrent();}}>Експортувати демонстрацію</button>
    <button type="button" onClick={()=>input.current?.click()}>Імпортувати демонстрацію</button>
    <input type="file" ref={input} accept=".nnlab.json,application/json" aria-label="Файл .nnlab.json" hidden onChange={e=>{
     const file=e.target.files?.[0];e.target.value='';
@@ -75,9 +77,11 @@ export function FileControls({store}:{store:DocumentStore}){
    {state.phase==='confirming'&&importOpener.current&&<Inspector title="Замінити незбережену роботу?" returnFocus={importOpener.current} fallbackFocus={root} onClose={()=>controller.current?.cancel()}>
    <p>Відкривається «{state.candidateTitle}». Чинна робота ще не замінена. Експорт поточного файла не підтверджує заміну.</p>
    <p role="status">{state.message}</p>
-   <button type="button" disabled={state.exporting} onClick={()=>{void controller.current?.exportCurrent();}}>Експортувати поточну</button>
-   <button type="button" disabled={state.exporting} onClick={()=>controller.current?.replace()}>Замінити</button>
-   <button type="button" onClick={()=>controller.current?.cancel()}>Скасувати</button>
+    <div className="dialog-actions">
+      <button type="button" disabled={state.exporting} onClick={()=>{void controller.current?.exportCurrent();}}>Експортувати поточну</button>
+      <button type="button" className="button-danger" disabled={state.exporting} onClick={()=>controller.current?.replace()}>Замінити</button>
+      <button type="button" onClick={()=>controller.current?.cancel()}>Скасувати</button>
+    </div>
   </Inspector>}
  </div>;
 }

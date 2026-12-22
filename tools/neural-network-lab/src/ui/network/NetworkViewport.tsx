@@ -9,8 +9,8 @@ const metric=(points:Map<number,Point>)=>{
 };
 
 /** This camera belongs only to the diagram; it never edits the mathematical viewport. */
-export function NetworkViewport({width,height,fitWidth,fitHeight,children}:{
-  width:number;height:number;fitWidth:boolean;fitHeight:boolean;children:ReactNode;
+export function NetworkViewport({width,height,fitWidth,fitHeight,children,help}:{
+  width:number;height:number;fitWidth:boolean;fitHeight:boolean;children:ReactNode;help?:ReactNode;
 }){
   const host=useRef<HTMLDivElement>(null),[extent,setExtent]=useState({width:0,height:0});
   const [view,setView]=useState<View>({kind:'auto'}),viewRef=useRef(view);
@@ -101,6 +101,7 @@ export function NetworkViewport({width,height,fitWidth,fitHeight,children}:{
   function reset(kind:'fit'|'natural'){cancel.current();publish({kind});}
   return <>
     <div className="network-scale" aria-label="Вигляд схеми">
+      {help}
       <button type="button" aria-label="Збільшити схему" onClick={()=>zoom(2)}>+</button>
       <button type="button" aria-label="Зменшити схему" onClick={()=>zoom(.5)}>−</button>
       <button type="button" aria-pressed={view.kind==='fit'||view.kind==='auto'&&(fitWidth||fitHeight)} onClick={()=>reset('fit')}>Вписати схему</button>

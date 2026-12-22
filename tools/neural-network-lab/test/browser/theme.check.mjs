@@ -9,7 +9,7 @@ import { createToolServer } from '../../../../server.mjs';
 import { themeStorageKey } from '../../src/ui/theme.ts';
 import { observeWorkers, waitForPong } from './worker-observer.mjs';
 
-const background = { light: 'rgb(245, 247, 250)', dark: 'rgb(16, 24, 32)' };
+const background = { light: 'rgb(237, 241, 242)', dark: 'rgb(23, 28, 32)' };
 const control = page => page.getByRole('combobox', { name: 'Тема', exact: true, includeHidden: true });
 const settle = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 async function expectTheme(page, theme) {
@@ -238,6 +238,9 @@ test('E1.4: теми на production build', { timeout: 90000 }, async t => {
       assert.equal(await page.locator('.activation-help summary').evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
       const helpFocus = await visibleFocus(page.locator('.activation-help summary'));
       check(theme, 'довідка фокус', helpFocus.outline, surface.background, 3);
+      await page.keyboard.press('Tab');
+      const panelFocus = page.getByRole('button', { name: 'Розгорнути панель «Функції»', exact: true });
+      check(theme, 'розгортання фокус', (await visibleFocus(panelFocus)).outline, surface.background, 3);
       await page.keyboard.press('Tab');
       const splitter = page.getByRole('separator', { name: 'Функції', exact: true });
       await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'separator');

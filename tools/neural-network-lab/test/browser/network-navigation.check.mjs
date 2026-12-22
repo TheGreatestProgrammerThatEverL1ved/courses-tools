@@ -70,7 +70,7 @@ test('C1 network diagram: wheel zoom, mouse pan, touch and isolated camera lifec
    });
    await p.waitForFunction(()=>{
     const outputs=[...document.querySelectorAll('[data-network-outputs] output')],s=window.__plot.store.getSnapshot(),r=window.__workerTraffic.flatMap(w=>w.responses).filter(r=>r.type==='result').at(-1);
-    return document.querySelector('.network-diagram')?.getAttribute('aria-busy')==='false'&&outputs.length===32&&outputs.every(o=>o.textContent.endsWith(' = 1.2345678901234567e+123'))&&r&&Object.keys(s.versions).every(k=>s.versions[k]===r[k]);
+    return document.querySelector('.network-diagram')?.getAttribute('aria-busy')==='false'&&outputs.length===32&&outputs.every(o=>o.querySelector('.readonly-number')?.title==='1.2345678901234567e+123')&&r&&Object.keys(s.versions).every(k=>s.versions[k]===r[k]);
    });
    const diagram=await area(p).boundingBox();assert.ok(diagram.height>=120,`diagram collapsed to ${diagram.height}`);
    const outputs=p.locator('[data-network-outputs]');

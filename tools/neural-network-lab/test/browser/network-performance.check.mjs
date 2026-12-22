@@ -18,7 +18,7 @@ test('C1-PERF actual parallel diagram Worker, bounded DOM, precise selection and
  const traffic=await p.evaluate(()=>window.__workerTraffic.map(w=>({requests:w.requests.map(r=>({type:r.type,diagram:!!r.color})),results:w.responses.map(r=>({diagram:!!r.blob,pixels:r.pixels}))})));
  assert.ok(traffic.some(w=>w.requests.some(r=>r.type==='evaluate')));assert.ok(traffic.some(w=>w.results.some(r=>r.diagram&&r.pixels<=4000000)));
  let sum=58;for(let l=1;l<10;l++)sum=20/(1+Math.exp(-sum));
- const actual=await p.locator('[data-output-id="c1-y1"]').textContent();assert.ok(Math.abs(Number(actual.split(' = ')[1])-(sum+1))<1e-10);
+  const actual=await p.locator('[data-output-id="c1-y1"]').evaluate(el=>el.querySelector('.readonly-number')?.title??el.textContent.split(' = ')[1]);assert.ok(Math.abs(Number(actual)-(sum+1))<1e-10);
  // Camera transforms the single world raster with the nodes; selecting a
  // horizontal first edge uses independent world coordinates (108,50).
  const point=await p.locator('[data-network-raster]').evaluate(el=>{const m=el.getScreenCTM();return {x:m.a*108+m.c*50+m.e,y:m.b*108+m.d*50+m.f};});

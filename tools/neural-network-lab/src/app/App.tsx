@@ -19,7 +19,7 @@ function ReadinessNotice() {
   return status.phase === 'error'
     ? <div className="readiness-error">
       <p role="alert">{status.message}</p>
-      <button onClick={() => setAttempt(value => value + 1)}>Повторити</button>
+      <button className="button-primary" onClick={() => setAttempt(value => value + 1)}>Повторити</button>
     </div>
     : null;
 }

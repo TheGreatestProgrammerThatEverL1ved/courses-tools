@@ -164,6 +164,9 @@ test('E1.3: production layout і fixture з реальним React/store', { tim
     await page.keyboard.press('Tab');
     assert.equal(await page.locator('.activation-help summary').evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
     await page.keyboard.press('Tab');
+    const expand = page.getByRole('button', {name:'Розгорнути панель «Функції»',exact:true});
+    assert.equal(await expand.evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
+    await page.keyboard.press('Tab');
     const focus = separator(page, 'Функції');
     assert.equal(await focus.evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
     assert.equal(await focus.getAttribute('aria-orientation'), 'vertical');

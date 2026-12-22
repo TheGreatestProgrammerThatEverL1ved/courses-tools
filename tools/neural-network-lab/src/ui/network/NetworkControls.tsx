@@ -41,7 +41,7 @@ function NetworkControlsView({store,snapshot}:{store:DocumentStore;snapshot:Stor
         <label>Кількість входів<input aria-label="Кількість входів" value={(shape??sizes).inputs} onChange={e=>setShape({...shape??sizes,inputs:e.target.value})} /></label>
         <label>Приховані шари (через кому; порожньо — без них)<input aria-label="Приховані шари" value={(shape??sizes).hidden} onChange={e=>setShape({...shape??sizes,hidden:e.target.value})} /></label>
         <label>Кількість виходів<input aria-label="Кількість виходів" value={(shape??sizes).outputs} onChange={e=>setShape({...shape??sizes,outputs:e.target.value})} /></label>
-        <button onClick={()=>perform(()=>{const draft=shape??sizes;
+        <button className="button-primary" onClick={()=>perform(()=>{const draft=shape??sizes;
           const inputs=numericLiteral(draft.inputs),outputs=numericLiteral(draft.outputs),hidden=draft.hidden.trim()?draft.hidden.split(',').map(s=>numericLiteral(s)):[];
           if(inputs===undefined||outputs===undefined||hidden.some(v=>v===undefined))throw Error('Введіть цілі розміри шарів.');
           if(n)store.dispatch({type:'resize-network',inputs,hidden:hidden as number[],outputs});
@@ -49,7 +49,7 @@ function NetworkControlsView({store,snapshot}:{store:DocumentStore;snapshot:Stor
           setShape(null);
         })}>{n?'Застосувати архітектуру':'Створити мережу'}</button>
         <details className="control-explanation"><summary>Що зміниться</summary><p>Зберігаються вцілілі входи, початкові приховані шари й вихідний шар. Нові weights = 1, biases та inputs = 0. Видалені ID не використовуються повторно.</p></details>
-        {n&&<button onClick={()=>perform(()=>{store.dispatch({type:'set-network'});setShape(null);})}>Видалити мережу</button>}
+        {n&&<button className="button-danger" onClick={()=>perform(()=>{store.dispatch({type:'set-network'});setShape(null);})}>Видалити мережу</button>}
       </fieldset>
       <details className="network-presets"><summary>Нова мережа з пресету</summary>
         <p>Замінює поточну мережу новою. Попередні пов’язані рядки залишаються з позначкою missing-source; скасування відновлює джерело.</p>

@@ -53,7 +53,7 @@ async function checkFrame(page, id, x, step, options = {}) {
       && r.sessionId === request.sessionId && r.documentEpoch === request.documentEpoch);
     const panel = document.querySelector('.plot-panel[data-geometry="accepted"][aria-busy="false"]');
     const output = document.querySelector('.network-diagram[aria-busy="false"] [data-output-id]');
-    const displayed = Number(output?.textContent.split(' = ')[1]);
+    const displayed = Number(output?.querySelector('.readonly-number')?.title ?? output?.textContent.split(' = ')[1]);
     const selector = `[data-item-id="${CSS.escape(id)}"]`;
     const paths = [...(panel?.querySelectorAll(`.plot-renderer path${selector}`) ?? [])]
       .filter(node => getComputedStyle(node).visibility === 'visible' && node.getTotalLength() > 0);

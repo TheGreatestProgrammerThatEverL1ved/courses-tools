@@ -4,6 +4,7 @@ import type { DocumentStore, MathItem, StoreSnapshot, SliderSettings } from '../
 import { copySlider, requireMathItem } from '../state/index.ts';
 import type { EvaluatedRow } from './dependencies.ts';
 import { numericLiteral, scalarLiteral } from './scalar-literal.ts';
+import { isPanelFocusTarget } from '../ui/panels/panel-focus.ts';
 
 export function ScalarSlider({item,store,snapshot,result,current=true}:{item:MathItem;store:DocumentStore;snapshot:StoreSnapshot;result?:EvaluatedRow;current?:boolean}){
   const literal=scalarLiteral(item.source);
@@ -11,6 +12,7 @@ export function ScalarSlider({item,store,snapshot,result,current=true}:{item:Mat
   const gesture=useRef<{token:object;epoch:number;bounds:SliderSettings;external:string;dependencies:readonly string[];frame?:number;pending?:number}|null>(null);
   const [draft,setDraft]=useState(''),[editing,setEditing]=useState(false),[error,setError]=useState('');
   const draftOrigin=useRef({source:'',text:''});
+  const resumeDraft=useRef(false);
   const resolved=result?.sliderResult?.ok?result.sliderResult.value:undefined;
   const settings=gesture.current?.bounds??resolved??item.slider??{min:Math.min(-10,literal?.value??-10),max:Math.max(10,literal?.value??10),step:1};
   const sources=item.sliderBounds??{min:String(settings.min),max:String(settings.max),step:String(settings.step)};
@@ -78,11 +80,11 @@ export function ScalarSlider({item,store,snapshot,result,current=true}:{item:Mat
       onPointerCancel={()=>{end(false);pointer.current=null;}} onLostPointerCapture={()=>{end(false);pointer.current=null;}}
       onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();end(false);}else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(event.key)){if(suppressed.current&&event.repeat){event.preventDefault();return;}if(pointer.current===null&&!event.repeat)suppressed.current=false;if(begin())heldKey.current=event.key;}}}
       onKeyUp={event=>{if(event.key!==heldKey.current)return;try{end(!suppressed.current);}catch(e){setError((e as Error).message);end(false);}heldKey.current=null;suppressed.current=false;}} onBlur={()=>{try{end(true);}catch(e){setError((e as Error).message);end(false);}}} /></label><output>{literal.value}</output>
-    <label className="scalar-exact"><span className="visually-hidden">Точне значення {literal.head}</span><input type="text" inputMode="decimal" value={editing?draft:String(literal.value)} disabled={snapshot.history.transactionActive||unavailable}
-      onFocus={()=>{const text=String(literal.value);draftOrigin.current={source:item.source,text};setDraft(text);setEditing(true);}}
+     <label className="scalar-exact"><span className="visually-hidden">Точне значення {literal.head}</span><input type="text" inputMode="decimal" value={editing?draft:String(literal.value)} disabled={snapshot.history.transactionActive||unavailable&&!editing}
+       onFocus={()=>{if(resumeDraft.current){resumeDraft.current=false;return;}const text=String(literal.value);draftOrigin.current={source:item.source,text};setDraft(text);setEditing(true);}}
       onChange={event=>{if(!editing){draftOrigin.current={source:item.source,text:String(literal.value)};setEditing(true);}setDraft(event.target.value);}}
       onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();exact();}else if(event.key==='Escape'){event.preventDefault();setEditing(false);setError('');}}}
-      onBlur={exact} /></label>
+       onBlur={event=>{if((isPanelFocusTarget(event.relatedTarget)||unavailable)&&editing&&draft!==draftOrigin.current.text)resumeDraft.current=true;else exact();}} /></label>
     <details><summary>Межі та крок слайдера</summary><fieldset disabled={snapshot.history.transactionActive}>
       {(['min','max','step'] as const).map(key=><label key={key}>{key}<input type="text" maxLength={1000} value={limits[key]} onChange={event=>setLimits({...limits,[key]:event.target.value})} /></label>)}
       <button type="button" onClick={()=>{try{const values={min:numericLiteral(limits.min),max:numericLiteral(limits.max),step:numericLiteral(limits.step)};

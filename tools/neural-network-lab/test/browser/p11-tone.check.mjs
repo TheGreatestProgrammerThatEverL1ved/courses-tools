@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { reveal } from './disclosures.mjs';
+import { openInteraction, reveal } from './disclosures.mjs';
 import { createPlotHarness, publication } from './plot-helpers.mjs';
 
 const button=(p,name)=>p.getByRole('button',{name,exact:true});
@@ -9,7 +9,7 @@ const frequency=p=>p.getByLabel('Джерело частоти',{exact:true});
 const volume=p=>p.getByLabel('Джерело гучності',{exact:true});
 const start=p=>button(p,'Відтворити тон');
 const stop=p=>button(p,'Вимкнути звук');
-const openTone=p=>p.locator('.interaction-panel > details > summary').click();
+const openTone=p=>openInteraction(p,'tone');
 const result=(p,id)=>p.locator(`[data-result-id="${id}"]`);
 const ready=(p,id,text)=>p.waitForFunction(({id,text})=>{
   const out=document.querySelector(`[data-result-id="${id}"]`);
@@ -186,6 +186,7 @@ test('P11 graph click changes both bound Tone parameters in one accepted action'
   await frequency(p).selectOption(f);await volume(p).selectOption(b);
   await p.getByLabel('Тривалість (с)',{exact:true}).fill('10');
   await button(p,'Застосувати тон').click();
+  await openInteraction(p,'actions');
   for(const [id,label,hz,gain] of [[valid,'Два параметри','660','1'],[invalid,'Поза межами','800','3']]){
     await button(p,'Додати дію').click();
     await p.getByText('Редагувати: Нова дія',{exact:true}).click();

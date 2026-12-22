@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createPlotHarness, publication } from './plot-helpers.mjs';
-import { reveal, tabToControl } from './disclosures.mjs';
+import { openInteraction, reveal, tabToControl } from './disclosures.mjs';
 
 const button=(p,name)=>p.getByRole('button',{name,exact:true});
 const board=p=>p.locator('.plot-board');
@@ -97,7 +97,7 @@ test('P11 clicks on a point, curve and image; rejected gestures, static export, 
   await ready(p);
   await place(p);
   const original=await state(p),[slider,point,curve]=original.document.items.map(item=>item.id),imageId=original.document.images[0].id;
-  await summary(p).click();
+  await openInteraction(p,'actions');
   await configure(p,'point',point);
   await configure(p,'curve',curve);
   await configure(p,'image',imageId);

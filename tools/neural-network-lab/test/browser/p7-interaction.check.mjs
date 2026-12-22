@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createPlotHarness,publication} from './plot-helpers.mjs';
-import {chooseTheme,reveal} from './disclosures.mjs';
+import {chooseTheme,openInteraction,reveal} from './disclosures.mjs';
 
 const snap=p=>p.evaluate(()=>window.__plot.store.getSnapshot());
 const byButton=(p,name)=>p.getByRole('button',{name,exact:true});
@@ -62,7 +62,7 @@ test('P7 authored demo, action history, bounded playback and audio/import callba
   const [a,b,m,r,q,curve,point]=(await snap(p)).document.items.map(item=>item.id);
   const expectedName='P7 — Перетворення кривої / C2';
   const title=p.getByLabel('Назва роботи',{exact:true});await reveal(title);await title.fill(expectedName);await title.press('Enter');
-  await p.locator('.interaction-panel > details > summary').click();
+  await openInteraction(p,'animations');
   await p.getByLabel('Слайдер для анімації').selectOption(a);await byButton(p,'Додати анімацію').click();
   await p.getByLabel('Режим анімації').selectOption('bounce');await p.getByLabel('Кроків за секунду').fill('5');
   await byButton(p,'Застосувати анімацію').click();
@@ -72,6 +72,7 @@ test('P7 authored demo, action history, bounded playback and audio/import callba
   await slider.getByLabel('max',{exact:true}).fill('m');
   await slider.getByLabel('step',{exact:true}).fill('1');
   await slider.getByRole('button',{name:'Застосувати межі'}).click();await ready(p);
+  await openInteraction(p,'actions');
   await byButton(p,'Додати дію').click();
   await p.getByText('Редагувати: Нова дія',{exact:true}).click();
   await p.getByLabel('Назва дії').fill('Крок a');await byButton(p,'Застосувати дію').click();
@@ -88,8 +89,10 @@ test('P7 authored demo, action history, bounded playback and audio/import callba
   await editor.getByLabel('Назва дії').fill('Крок b');await editor.getByLabel('Ціль',{exact:true}).selectOption(b);
   await editor.getByLabel('Числовий операнд').fill('0.25');await editor.getByRole('button',{name:'Застосувати дію'}).click();
   const tick=(await snap(p)).document.interaction.actions.find(action=>action.id!==increment).id;
+  await openInteraction(p,'ticker');
   await p.getByLabel('Дія ticker').selectOption(tick);await p.getByLabel('Інтервал ticker (мс)').fill('100');
   await byButton(p,'Застосувати ticker').click();
+  await openInteraction(p,'tone');
   await p.getByLabel('Форма хвилі').selectOption('triangle');await p.getByLabel('Частота (Гц)').fill('523');
   await p.getByLabel('Тривалість (с)').fill('1.75');await p.getByLabel('Гучність (0–1)').fill('0.12');
   await byButton(p,'Застосувати тон').click();
@@ -161,7 +164,7 @@ test('P7 authored demo, action history, bounded playback and audio/import callba
   const clean=await h.open(t,h.origin);
   await installDelayedAudio(clean);
   await importWork(clean,first.bytes);await ready(clean);
-  await clean.locator('.interaction-panel > details > summary').click();
+  await openInteraction(clean,'tone');
   await byButton(clean,'Відтворити тон').waitFor();await byButton(clean,'Запустити ticker').waitFor();
   await clean.getByRole('button',{name:/^Пуск анімації:/}).waitFor();
   await clean.screenshot({path:join(h.artifacts,'p7-light.png')});
@@ -277,7 +280,7 @@ test('P7 real App library bridge: save, restore, dirty cancel, independent copy,
   assert.equal(copied.resources[0].sha256,demo.resources[0].sha256);
   assert.deepEqual(sample(copied.document,copied.document.items.find(i=>i.source.startsWith('R=')).id),sample(demo.document,'c2-random'));
   assert.equal(copied.document.interaction.animations[0].itemId,newA);
-  await p.locator('.interaction-panel > details > summary').click();
+  await openInteraction(p,'actions');
   await byButton(p,'Виконати: Крок a').click();
   await ready(p);assert.equal(await source(p,newA),'a=2');
 

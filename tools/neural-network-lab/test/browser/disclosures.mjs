@@ -24,6 +24,13 @@ export async function exportDemonstration(page){
  await reveal(button);await button.click();
 }
 
+export async function openInteraction(page, section) {
+  const interaction=page.locator('.interaction-panel > details');
+  if(!await interaction.evaluate(element=>element.open))await interaction.locator(':scope > summary').click();
+  const details=page.locator(`.interaction-section[data-interaction-section="${section}"]`);
+  if(!await details.evaluate(element=>element.open))await details.locator(':scope > summary').click();
+}
+
 // Assert native keyboard reachability without pinning the number of controls
 // introduced by later product packages. No programmatic focus or app mutation.
 export async function tabToControl(page,control,limit=32,key='Tab'){

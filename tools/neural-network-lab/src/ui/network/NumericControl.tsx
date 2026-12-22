@@ -3,11 +3,13 @@ import type { DocumentStore } from '../../state/store.ts';
 import type { Parameter } from '../../network/model.ts';
 import { numericLiteral } from '../../calculator/scalar-literal.ts';
 import { copySlider } from '../../state/items.ts';
+import { isPanelFocusTarget } from '../panels/panel-focus.ts';
 
 export function NumericControl({store,parameter,label}:{store:DocumentStore;parameter:Parameter;label:string}){
   const [draft,setDraft]=useState<string|null>(null),[error,setError]=useState(''),[limitError,setLimitError]=useState('');
   const [limits,setLimits]=useState({min:String(parameter.slider.min),max:String(parameter.slider.max),step:String(parameter.slider.step)});
   const base=useRef({value:parameter.value,epoch:store.getSnapshot().versions.documentEpoch});
+  const resumeDraft=useRef(false);
   const gesture=useRef<{token:object;epoch:number;frame?:number;value?:number}|null>(null);
   const suppressed=useRef(false),pointer=useRef<number|null>(null),key=useRef<string|null>(null);
   const p=parameter,epoch=store.getSnapshot().versions.documentEpoch;
@@ -46,9 +48,13 @@ export function NumericControl({store,parameter,label}:{store:DocumentStore;para
   const disabled=store.getSnapshot().history.transactionActive&&!gesture.current;
   return <div className="network-number" data-parameter-id={p.id}>
     <label>{label}<input aria-label={`Точне значення ${label}`} inputMode="decimal" type="text" value={draft??String(p.value)} disabled={disabled}
-      aria-invalid={!!error} onFocus={()=>{base.current={value:p.value,epoch:store.getSnapshot().versions.documentEpoch};setDraft(String(p.value));}}
+      aria-invalid={!!error} onFocus={()=>{if(resumeDraft.current){resumeDraft.current=false;return;}base.current={value:p.value,epoch:store.getSnapshot().versions.documentEpoch};setDraft(String(p.value));}}
       onChange={e=>{if(draft===null)base.current={value:p.value,epoch:store.getSnapshot().versions.documentEpoch};setDraft(e.target.value);}}
-       onBlur={commit} onKeyDown={e=>{
+       onBlur={e=>{
+         if(!isPanelFocusTarget(e.relatedTarget))commit();
+         else if(draft!==null&&draft!==String(base.current.value))resumeDraft.current=true;
+         else{setDraft(null);setError('');}
+       }} onKeyDown={e=>{
          if(e.key==='Enter'){e.preventDefault();commit();}
          if(e.key==='Escape'){
            // A local edit gets first Escape. Otherwise let the containing

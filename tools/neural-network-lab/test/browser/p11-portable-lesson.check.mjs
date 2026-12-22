@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { createToolServer } from '../../../../server.mjs';
-import { exportDemonstration, reveal, rowMenu } from './disclosures.mjs';
+import { exportDemonstration, openInteraction, reveal, rowMenu } from './disclosures.mjs';
 
 const fixture = new URL('../fixtures/persistence/p11-portable-lesson.nnlab.json', import.meta.url);
 const c2 = new URL('../fixtures/persistence/c2-interactive.nnlab.json', import.meta.url);
@@ -69,7 +69,7 @@ test('P11 lesson export: clean paused import, linked output, and image action �
   const networkOutput = page.locator('.network-diagram[aria-busy="false"] [data-output-id]');
   const waitNetwork = value => page.waitForFunction(value => {
     const out = document.querySelector('.network-diagram[aria-busy="false"] [data-output-id]');
-    return Math.abs(Number(out?.textContent.split(' = ')[1]) - value) < 1e-9;
+    return Math.abs(Number(out?.querySelector('.readonly-number')?.title ?? out?.textContent.split(' = ')[1]) - value) < 1e-9;
   }, value);
   await waitNetwork(0.986614298);
   await page.locator('.interaction-panel > details > summary').click();
@@ -82,9 +82,11 @@ test('P11 lesson export: clean paused import, linked output, and image action �
   };
   assert.deepEqual(await reexport(), expected);
   assert.deepEqual(await page.evaluate(() => window.__lessonTones), []);
+  await openInteraction(page, 'tone');
   assert.equal(await page.getByLabel('Джерело частоти').inputValue(), 'p11-frequency');
   assert.equal(await page.getByLabel('Джерело гучності').inputValue(), 'p11-volume');
 
+  await openInteraction(page, 'actions');
   const increment = button(page, 'Виконати: Крок a');
   await increment.click();
   await output(page, 'c2-a').and(page.locator('[aria-busy="false"]')).filter({ hasText: /^= 2$/ }).waitFor({ state: 'attached' });

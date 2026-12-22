@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { createUuid } from '../ids.ts';
 import { scalarLiteral } from '../calculator/scalar-literal.ts';
 import type { PlotDisplay } from '../plot/session.ts';
@@ -12,16 +13,18 @@ import type { RefObject } from 'react';
 import type { ClickSource } from './model.ts';
 import type { RunPlotAction } from '../plot/click-actions.ts';
 import { plotItems } from '../calculator/tables/projection.ts';
+import { Icon } from '../ui/Icon.tsx';
 
 type ClickOption={source:ClickSource;title:string};
 
 function field(data:FormData,key:string){return String(data.get(key)??'');}
 function decimal(data:FormData,key:string){const value=field(data,key).trim();if(!value)throw Error('Заповніть числове поле.');return Number(value);}
 
-export function InteractionPanel({store,snapshot,readDisplay,calculation,plotActionRef}:{store:DocumentStore;snapshot:StoreSnapshot;readDisplay:()=>PlotDisplay|undefined;calculation?:PlotDisplay;plotActionRef:RefObject<RunPlotAction|undefined>}){
+export function InteractionPanel({store,snapshot,readDisplay,calculation,plotActionRef,playbackSlot}:{store:DocumentStore;snapshot:StoreSnapshot;readDisplay:()=>PlotDisplay|undefined;calculation?:PlotDisplay;plotActionRef:RefObject<RunPlotAction|undefined>;playbackSlot:HTMLElement|null}){
   const controller=useRef<Playback|null>(null),[view,setView]=useState(stoppedPlayback);
   const [error,setError]=useState(''),[animationTarget,setAnimationTarget]=useState(''),[expanded,setExpanded]=useState(false);
-  const actionGroup=useId();
+  const [visited,setVisited]=useState(false);
+  const actionGroup=useId(),settingsGroup=useId();
   const config=snapshot.document.interaction??emptyInteraction;
   const busy=snapshot.history.transactionActive;
   const rows=expanded?snapshot.document.items.flatMap(item=>{
@@ -56,12 +59,43 @@ export function InteractionPanel({store,snapshot,readDisplay,calculation,plotAct
   const targetOptions=rows.filter(row=>row.target);
   const toneOptions=expanded?toneSourceOptions(snapshot,calculation):[];
   const errors=Object.entries(view.errors);
+  const runningCount=view.animations.length+Number(view.ticker)+Number(view.tone);
+  const animationTitle=(id:string)=>rows.find(row=>row.id===id)?.title??'відсутній слайдер';
   return <section className="interaction-panel" aria-label="Інтерактивність демонстрації">
-    <button type="button" onClick={()=>controller.current?.pauseAll()}>Призупинити все</button>
-    <details onToggle={event=>setExpanded(event.currentTarget.open)}>
-      <summary>Анімації, дії, ticker і звук</summary>
-      {expanded&&<><section aria-label="Анімації слайдерів">
-        <h3>Анімації слайдерів</h3>
+    {playbackSlot&&createPortal(<button type="button" className="playback-stop" data-running={runningCount>0||undefined}
+      title="Призупинити все" aria-label="Призупинити все" onClick={()=>controller.current?.pauseAll()}>
+      <Icon name="pause" />
+      <span className="playback-stop-label">Призупинити все</span>
+    </button>,playbackSlot)}
+    <details onToggle={event=>{
+      const open=event.currentTarget.open;
+      setExpanded(open);
+      if(open)setVisited(true);
+    }}>
+      <summary>Інтерактивність {runningCount>0&&<span className="interaction-running">Активні: {runningCount}</span>}</summary>
+      {visited&&<><div className="interaction-quick" role="group" aria-label="Керування відтворенням">
+        {config.animations.length>0&&<div className="interaction-animations" role="group" aria-label="Пуск і пауза анімацій">
+          {config.animations.map(a=>{
+            const title=animationTitle(a.itemId),running=view.animations.includes(a.itemId);
+            return <div className="interaction-animation-quick" key={a.itemId}>
+              <span title={title}>{title}</span>
+              <button type="button" aria-label={`${running?'Пауза':'Пуск'} анімації: ${title}`} disabled={busy&&!running}
+                data-running={running||undefined} onClick={()=>controller.current?.toggleSlider(a.itemId)}>{running?'Пауза':'Пуск'}</button>
+            </div>;
+          })}
+        </div>}
+        <div className="interaction-transport">
+          <button type="button" disabled={!view.ticker&&(busy||!config.ticker?.actionId)}
+            title={!config.ticker?.actionId?'Оберіть дію в налаштуваннях ticker':undefined} data-running={view.ticker||undefined}
+            onClick={()=>controller.current?.toggleTicker()}>{view.ticker?'Зупинити ticker':'Запустити ticker'}</button>
+          <button type="button" disabled={!view.tone&&(busy||!config.tone)}
+            title={!config.tone?'Застосуйте налаштування тону':undefined} data-running={view.tone||undefined}
+            onClick={()=>{void controller.current?.toggleTone();}}>{view.tone?'Вимкнути звук':'Відтворити тон'}</button>
+        </div>
+      </div>
+      <details className="interaction-section" name={settingsGroup} data-interaction-section="animations">
+        <summary>Анімації слайдерів <span>{config.animations.length}</span></summary>
+        <div className="interaction-settings">
         <label>Слайдер для анімації <select value={animationTarget} onChange={e=>setAnimationTarget(e.currentTarget.value)}>
           <option value="">Оберіть слайдер</option>{targetOptions.filter(row=>!config.animations.some(a=>a.itemId===row.id)).map(row=><option key={row.id} value={row.id}>{row.title}</option>)}
         </select></label>
@@ -69,7 +103,7 @@ export function InteractionPanel({store,snapshot,readDisplay,calculation,plotAct
           animation({itemId:animationTarget,mode:'loop',stepsPerSecond:5});setAnimationTarget('');
         })}>Додати анімацію</button>
         {config.animations.map(a=>{
-          const title=rows.find(row=>row.id===a.itemId)?.title??'відсутній слайдер',running=view.animations.includes(a.itemId);
+          const title=animationTitle(a.itemId);
           return <div key={a.itemId} data-animation-item={a.itemId}>
             <p>{title}</p>
             <form key={JSON.stringify(a)} onSubmit={e=>submit(e,data=>animation({...a,mode:field(data,'mode') as SliderAnimation['mode'],stepsPerSecond:decimal(data,'speed')}))}>
@@ -77,22 +111,25 @@ export function InteractionPanel({store,snapshot,readDisplay,calculation,plotAct
               <label>Кроків за секунду <input name="speed" type="number" min={0.1} max={20} step="any" required defaultValue={a.stepsPerSecond}/></label>
               <button disabled={busy}>Застосувати анімацію</button>
             </form>
-            <button type="button" aria-label={`${running?'Пауза':'Пуск'} анімації: ${title}`} disabled={busy&&!running} onClick={()=>controller.current?.toggleSlider(a.itemId)}>{running?'Пауза':'Пуск'}</button>
-            <button type="button" disabled={busy} onClick={()=>safely(()=>edit({animations:config.animations.filter(other=>other!==a)}))}>Прибрати анімацію</button>
-          </div>;
-        })}
-      </section>
-      <section aria-label="Дії">
-        <h3>Дії</h3>
+             <button className="action-danger" type="button" disabled={busy} onClick={()=>safely(()=>edit({animations:config.animations.filter(other=>other!==a)}))}>Прибрати анімацію</button>
+           </div>;
+         })}
+        </div>
+      </details>
+      <details className="interaction-section" name={settingsGroup} data-interaction-section="actions">
+        <summary>Дії <span>{config.actions.length}</span></summary>
+        <div className="interaction-settings">
         <button type="button" disabled={busy||config.actions.length>=MAX_ACTIONS} onClick={()=>safely(()=>edit({actions:[...config.actions,{id:createUuid(),label:'Нова дія',assignments:[{targetId:targetOptions[0]?.id??null,operation:'add',operand:{value:1}}]}]}))}>Додати дію</button>
         {config.actions.map(action=><ActionEditor key={action.id} action={action} rows={rows} busy={busy} group={actionGroup}
           clickOptions={clickOptions.filter(option=>!config.actions.some(other=>other.id!==action.id&&other.clickSource?.id===option.source.id))}
           save={next=>safely(()=>edit({actions:config.actions.map(old=>old.id===action.id?next:old)}))}
           remove={()=>safely(()=>edit({actions:config.actions.filter(old=>old.id!==action.id)}))}
           run={()=>controller.current?.run(action.id)}/>)}
-      </section>
-      <section aria-label="Ticker">
-        <h3>Ticker</h3>
+        </div>
+      </details>
+      <details className="interaction-section" name={settingsGroup} data-interaction-section="ticker">
+        <summary>Ticker</summary>
+        <div className="interaction-settings">
         <form key={JSON.stringify(config.ticker)} onSubmit={e=>submit(e,data=>edit({ticker:{actionId:field(data,'action')||null,intervalMs:decimal(data,'interval')}}))}>
           <label>Дія ticker <select name="action" defaultValue={config.ticker?.actionId??''}>
             <option value="">Оберіть збережену дію</option>
@@ -102,10 +139,11 @@ export function InteractionPanel({store,snapshot,readDisplay,calculation,plotAct
           <label>Інтервал ticker (мс) <input name="interval" type="number" min={100} max={60000} step="any" required defaultValue={config.ticker?.intervalMs??500}/></label>
           <button disabled={busy}>Застосувати ticker</button>
         </form>
-        <button type="button" disabled={busy&&!view.ticker} onClick={()=>controller.current?.toggleTicker()}>{view.ticker?'Зупинити ticker':'Запустити ticker'}</button>
-      </section>
-      <section aria-label="Тон">
-        <h3>Тон</h3>
+        </div>
+      </details>
+      <details className="interaction-section" name={settingsGroup} data-interaction-section="tone">
+        <summary>Тон</summary>
+        <div className="interaction-settings">
         <form key={JSON.stringify(config.tone)} onSubmit={e=>submit(e,data=>{
           const frequencyItemId=field(data,'frequencyItemId'),volumeItemId=field(data,'volumeItemId');
           edit({tone:{waveform:field(data,'waveform') as ToneSettings['waveform'],frequency:decimal(data,'frequency'),
@@ -123,8 +161,8 @@ export function InteractionPanel({store,snapshot,readDisplay,calculation,plotAct
           <p>Числові поля частоти й гучності діють, коли відповідне джерело — «Число».</p>
           <button disabled={busy}>Застосувати тон</button>
         </form>
-        <button type="button" disabled={busy&&!view.tone} onClick={()=>{void controller.current?.toggleTone();}}>{view.tone?'Вимкнути звук':'Відтворити тон'}</button>
-      </section></>}
+        </div>
+      </details></>}
     </details>
     {(error||errors.length>0)&&<div role="alert">{error&&<p>{error}</p>}{errors.map(([key,message])=><p key={key}>{key==='ticker'?'Ticker: ':key==='tone'?'Тон: ':key.startsWith('action:')?`${config.actions.find(a=>`action:${a.id}`===key)?.label??'Дія'}: `:'Анімація: '}{message}</p>)}</div>}
   </section>;
@@ -183,14 +221,14 @@ function ActionEditor({action,rows,busy,group,save,remove,run,clickOptions}:{
           {rows.map(row=><option value={row.id} key={row.id}>{row.title}</option>)}
         </select></label>
         {'value' in a.operand&&<label>Числовий операнд <input type="number" step="any" value={Number.isNaN(a.operand.value)?'':a.operand.value} onChange={e=>update(i,{operand:{value:e.currentTarget.valueAsNumber}})}/></label>}
-        <button type="button" onClick={()=>setAssignments(old=>old.filter((_,index)=>index!==i))}>Прибрати присвоєння {i+1}</button>
+        <button className="action-danger" type="button" onClick={()=>setAssignments(old=>old.filter((_,index)=>index!==i))}>Прибрати присвоєння {i+1}</button>
       </fieldset>)}
       <button type="button" disabled={assignments.length>=MAX_ASSIGNMENTS} onClick={()=>setAssignments(old=>[...old,{targetId:null,operation:'add',operand:{value:1}}])}>Додати присвоєння</button>
       <button type="button" disabled={busy} onClick={()=>{
         if(assignments.some(a=>'value' in a.operand&&!Number.isFinite(a.operand.value))){setLocalError('Введіть скінченний числовий операнд.');return;}
         setLocalError('');save({id:action.id,label,assignments,...(clickSource?{clickSource}:{})});
       }}>Застосувати дію</button>
-      <button type="button" disabled={busy} onClick={remove}>Видалити дію</button>
+      <button className="action-danger" type="button" disabled={busy} onClick={remove}>Видалити дію</button>
       {localError&&<p role="alert">{localError}</p>}</>}
     </details>
     <button type="button" disabled={busy} onClick={run}>{`Виконати: ${action.label}`}</button>

@@ -29,6 +29,8 @@ import type { GraphFormat } from './export.ts';
 import { hitClickAction, mountPlotClicks } from './click-actions.ts';
 import type { RunPlotAction } from './click-actions.ts';
 import { onPauseWorkPlayback, workPlaybackHeld } from '../interaction/boundary.ts';
+import { FitTarget } from './FitTarget.tsx';
+import { Icon } from '../ui/Icon.tsx';
 
 
 export function PlotPanel({ store, transactionActive, onCalculation, shuffleContext, runPlotAction }: { store: DocumentStore; transactionActive: boolean; onCalculation?:(state:PlotDisplay)=>void; shuffleContext?:RefObject<ReadShuffleContext|undefined>; runPlotAction:RunPlotAction }) {
@@ -164,14 +166,18 @@ export function PlotPanel({ store, transactionActive, onCalculation, shuffleCont
     </div>
     <div className="plot-notice">
       <p id={instructionsId} className="visually-hidden">{locked ? 'Навігацію графіка заблоковано. ' : 'Стрілки рухають графік на 10 пікселів, Shift зі стрілкою — на 40. '}Tab або Shift+Tab — вихід із площини. Коліщатко / Ctrl+коліщатко — масштаб графіка. Shift+коліщатко біля осі масштабує тільки її. Для масштабу сторінки перемістіть курсор за площину. Один палець рухає графік; два — рухають і масштабують. Третій скасовує жест. Для прокрутки сторінки заблокуйте вид або почніть поза площиною. Escape — скасувати жест.</p>
-      <p id={`${instructionsId}-fit-target`} className="plot-fit-target visually-hidden">Ціль fit: {selectedItem?.kind === 'math' ? `рядок ${snapshot.document.items.slice(0, selectedIndex + 1).filter(item => item.kind === 'math').length}: ${selectedItem.binding ? 'пов’язана формула мережі; для fit створіть незалежну копію' : selectedItem.source ? selectedItem.source.slice(0,40)+(selectedItem.source.length>40?'…':'') : 'порожній'}` : 'оберіть математичний рядок'}</p>
+       <FitTarget id={`${instructionsId}-fit-target`}
+         row={selectedItem?.kind === 'math' ? snapshot.document.items.slice(0, selectedIndex + 1).filter(item => item.kind === 'math').length : undefined}
+         source={selectedItem?.kind === 'math' ? selectedItem.source : undefined}
+         linked={selectedItem?.kind === 'math' && !!selectedItem.binding}
+         feature={selectedItem?.kind === 'math' ? selectedItem.featureBinding?.symbol : undefined} />
        <div className="plot-navigation">
          <CoordinateControls store={store} viewport={snapshot.document.viewport} disabled={transactionActive || locked}/>
          <label><input type="checkbox" checked={snapshot.document.complexMode===true} disabled={transactionActive}
            onChange={event=>store.dispatch({type:'set-complex-mode',enabled:event.currentTarget.checked})}/> Комплексний режим</label>
         <button type="button" className="plot-lock" aria-label="Блокування виду" aria-pressed={locked}
           title={locked ? 'Розблокувати навігацію графіка' : 'Заблокувати навігацію графіка'}
-          onClick={() => viewportLock.setLocked(!viewportLock.getSnapshot())}><span aria-hidden="true">{locked ? '🔒' : '🔓'}</span><span className="visually-hidden">{locked ? 'Вид замкнено' : 'Вид вільний'}</span></button>
+           onClick={() => viewportLock.setLocked(!viewportLock.getSnapshot())}><Icon name={locked ? 'lock' : 'unlock'} /><span className="visually-hidden">{locked ? 'Вид замкнено' : 'Вид вільний'}</span></button>
         <ZoomControls reportError={setPanError} targetId={`${instructionsId}-fit-target`} disabled={transactionActive || locked}
           zoomAxis={(axis,direction)=>{ session.current?.zoomAxis(axis,direction,extent()); }}
           zoom={direction => { session.current?.zoom(direction, extent()); }} home={() => { session.current?.home(); }}
@@ -184,10 +190,11 @@ export function PlotPanel({ store, transactionActive, onCalculation, shuffleCont
          </div>
        </div>
       <details className="plot-help"><summary className="plot-wheel-hint" aria-label="Керування графіком" title="Керування графіком">?</summary><p>Коліщатко / Ctrl+коліщатко — масштаб. Shift біля осі — масштаб однієї осі; або оберіть X/Y біля +/−. Один палець — рух, два — масштаб. Escape скасовує жест; блокування виду дозволяє прокручувати сторінку над графіком.</p></details>
-      <CurveFitControl navigationError={panError} fallbackRetry={state.phase==='error'?()=>session.current?.retry():undefined} fallbackMessage={`${!state.visible?'Графік приховано. ':''}${state.message}`} targetId={`${instructionsId}-fit-target`} state={curveFitState} available={!!session.current?.canFitCurve()} disabled={transactionActive || locked}
-         fit={() => { void session.current?.fitCurve(CURVE_FIT_OPTIONS); }} retry={() => session.current?.retry()} />
-        {exportError&&<p className="plot-pan-error" role="alert">{exportError}</p>}
-        {projectionError&&<p className="plot-pan-error" role="alert">Зображення не вміщується в числові межі цього виду. Змініть масштаб площини або розмір зображення.</p>}
+       <CurveFitControl navigationError={panError} fallbackRetry={state.phase==='error'?()=>session.current?.retry():undefined} fallbackMessage={`${!state.visible?'Графік приховано. ':''}${state.message}`} targetId={`${instructionsId}-fit-target`} state={curveFitState} available={!!session.current?.canFitCurve()} disabled={transactionActive || locked}
+          fit={() => { void session.current?.fitCurve(CURVE_FIT_OPTIONS); }} retry={() => session.current?.retry()} alerts={<>
+          {exportError&&<span className="plot-pan-error fit-extra-alert" role="alert">{exportError}</span>}
+          {projectionError&&<span className="plot-pan-error fit-extra-alert" role="alert">Зображення не вміщується в числові межі цього виду. Змініть масштаб площини або розмір зображення.</span>}
+        </>} />
     </div>
   </div>;
 }

@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {isPanelFocusTarget} from '../ui/panels/panel-focus.ts';
 import {PRESENTATION_FIELDS,PRESENTATION_LIMITS} from '../plot/presentation/model.ts';
 import type {PresentationField,PresentationSources,PresentationResults} from '../plot/presentation/model.ts';
 const names:Record<PresentationField,string>={curveColor:'Кольору лінії',pointColor:'Кольору точки',curveWidth:'Товщини лінії',curveOpacity:'Непрозорості лінії',curveLine:'Типу лінії',pointSize:'Розміру точки',pointOpacity:'Непрозорості точки',pointFilled:'Заповнення точки',visible:'Видимості рисунка',curveLabel:'Підпису кривої',pointLabel:'Підпису точки',curveLabelVisible:'Видимості підпису кривої',pointLabelVisible:'Видимості підпису точки'};
@@ -6,7 +7,7 @@ const defaults:Record<PresentationField,string>={curveColor:'rgb(255,0,0)',point
 function Source({field,value,epoch,disabled,commit}:{field:PresentationField;value:string;epoch:number;disabled:boolean;commit:(source:string)=>void}){
  const [draft,setDraft]=useState(value);useEffect(()=>setDraft(value),[value,epoch]);const template=PRESENTATION_FIELDS[field]==='template';
  return <label>{template?'Шаблон':'Формула'} {names[field].toLowerCase()}<input type="text" aria-label={`${template?'Шаблон':'Формула'} ${names[field].toLowerCase()}`} value={draft} autoComplete="off" spellCheck={false} disabled={disabled} maxLength={template?PRESENTATION_LIMITS.templateLength:PRESENTATION_LIMITS.sourceLength}
- onChange={event=>setDraft(event.target.value)} onBlur={()=>{if(draft!==value)commit(draft);}} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();event.currentTarget.blur();}else if(event.key==='Escape'){event.preventDefault();setDraft(value);}}}/></label>;
+ onChange={event=>setDraft(event.target.value)} onBlur={event=>{if(!isPanelFocusTarget(event.relatedTarget)&&draft!==value)commit(draft);}} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();event.currentTarget.blur();}else if(event.key==='Escape'){event.preventDefault();setDraft(value);}}}/></label>;
 }
 /** Only sources are authored here. Values and diagnostics come from the accepted
  * Worker publication. The owner fences commits against source/epoch changes. */

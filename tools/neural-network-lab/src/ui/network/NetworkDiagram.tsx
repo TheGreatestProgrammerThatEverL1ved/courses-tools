@@ -1,5 +1,5 @@
 import {memo,useMemo} from 'react';
-import {diagramPositions,closestDiagramEdge} from '../../network/diagram-layout.ts';
+import {diagramPositions,closestDiagramEdge,type DiagramEdge} from '../../network/diagram-layout.ts';
 import {useDiagramRaster} from './useDiagramRaster.ts';
 import {LargeNetworkPicker} from './LargeNetworkPicker.tsx';
 import type { DocumentStore, StoreSnapshot } from '../../state/store.ts';
@@ -7,7 +7,9 @@ import type { PlotDisplay } from '../../plot/session.ts';
 import { neuronLabel } from '../../network/bindings.ts';
 import type { Result } from '../../math/contract.ts';
 import { NetworkViewport } from './NetworkViewport.tsx';
-const compactNumber=(value:number)=>Number(value.toPrecision(6)).toString();
+import { compactNumber } from '../compact-number.ts';
+import { ReadonlyNumber } from '../ReadonlyNumber.tsx';
+const diagramNumber=(value:number)=>compactNumber(value,6,false);
 export const displayNumber=(value:Result<number>|undefined)=>!value?'—':value.ok?String(value.value):'недоступно';
 function NetworkDiagramView({store,snapshot,calculation}:{store:DocumentStore;snapshot:StoreSnapshot;calculation?:PlotDisplay}){
   const n=snapshot.document.network;
@@ -23,13 +25,22 @@ function NetworkDiagramBody({store,snapshot,calculation}:{store:DocumentStore;sn
   const fitWidth=n.layers.length-1>3,fitHeight=layers.some(layer=>layer.length>4);
 
   const positions=useMemo(()=>diagramPositions(n),[n]);
+  // Fixed world-space density: 2×2 is the last crossing gap that keeps
+  // individually spaced labels. Larger one-sided fans also lose labels.
+  const labelledGaps=layers.slice(1).map((layer,i)=>layer.length*layers[i].length<=4);
+  const dense=large||labelledGaps.some(labelled=>!labelled);
   const selected=snapshot.session.selectedNetworkId;
+  const selectedNode=selected ? positions.get(selected) ?? positions.get(n.layers
+    .flatMap(layer=>layer.neurons).find(neuron=>neuron.bias.id===selected)?.id??'') : undefined;
+  let selectedEdge: Pick<DiagramEdge,'id'|'x1'|'y1'|'x2'|'y2'>|undefined;
+  if(large)selectedEdge=raster.result?.edges.find(e=>e.id===selected);
   function activate(id:string){store.selectNetwork(id);}
   return <div className="network-diagram" data-network-id={n.id} aria-busy={calculation?.phase==='waiting'||raster.pending} data-network-render={large?'raster':'svg'}>
     <p role="status" className={large?'network-preparation':frame&&calculation?.phase!=='waiting'?'visually-hidden':undefined} title={raster.error}>{raster.error??(raster.pending?'Готується схема…':calculation?.phase==='waiting'?'Оновлюється — показано попередній кадр.':frame?'Значення поточного вектора входів.':'Очікування обчислення мережі.')}</p>
-    <details className="network-legend"><summary aria-label="Як читати схему" title="Як читати схему">?</summary><p>Стрілка: вхід → нейрон. Ваги підписано зі знаком; колір і товщина не кодують чисел. Підписи округлено до 6 значущих цифр; точні числа — в інспекторі. Натисніть нейрон або зв’язок, щоб обрати його параметри. Коліщатко масштабує навколо курсора; перетягування рухає схему. Один палець — рух, два — рух і масштаб. У фокусі схеми: стрілки — рух, +/− — масштаб, Home — вписати; Esc скасовує перетягування.</p></details>
-    {large&&<>{raster.error&&<button type="button" onClick={raster.retry}>Повторити підготовку схеми</button>}<LargeNetworkPicker model={n} selected={selected} store={store} /></>}
-    <NetworkViewport key={`${snapshot.versions.documentEpoch}:${n.id}:${width}:${height}`} width={width} height={height} fitWidth={fitWidth} fitHeight={fitHeight}>
+    {large&&raster.error&&<button type="button" onClick={raster.retry}>Повторити підготовку схеми</button>}
+    {dense&&<LargeNetworkPicker model={n} selected={selected} store={store} />}
+    <NetworkViewport key={`${snapshot.versions.documentEpoch}:${n.id}:${width}:${height}`} width={width} height={height} fitWidth={fitWidth} fitHeight={fitHeight}
+      help={<details className="network-legend"><summary aria-label="Як читати схему" title="Як читати схему">?</summary><p>Стрілка: вхід → нейрон. Підписи ваг зі знаком округлено до 6 значущих цифр; у щільних шарах їх приховано. Колір і товщина не кодують чисел. Оберіть нейрон або зв’язок для точного значення в інспекторі. Коліщатко масштабує навколо курсора; перетягування рухає схему. Один палець — рух, два — рух і масштаб. У фокусі схеми: стрілки — рух, +/− — масштаб, Home — вписати; Esc скасовує перетягування.</p></details>}>
       <defs><marker id="network-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6" fill="currentColor" /></marker></defs>
       {layers.map((_,l)=><text key={l} x={55+l*110} y="20" textAnchor="middle">{l===0?'Входи':l===layers.length-1?'Вихід':`Шар ${l}`}</text>)}
       {large?<>
@@ -38,14 +49,14 @@ function NetworkDiagramBody({store,snapshot,calculation}:{store:DocumentStore;sn
           const point=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
           const edge=closestDiagramEdge(raster.result.edges,point.x,point.y,8/Math.hypot(matrix.a,matrix.b));if(edge)activate(edge.id);
         }} />}
-        {raster.result?.edges.filter(e=>e.id===selected).map(e=><g key={e.id} data-network-edge={e.id} aria-label={`weight ${e.value}`}><line className="network-edge selected" x1={e.x1} y1={e.y1} x2={e.x2} y2={e.y2} /><text x={e.x1*.6+e.x2*.4-4.2} y={e.y1*.6+e.y2*.4-5} textAnchor="middle">{e.value>=0?'+':''}{e.value}</text></g>)}
-      </>:n.layers.flatMap(layer=>layer.neurons.flatMap(neuron=>neuron.weights.map(w=>{
+      </>:n.layers.flatMap((layer,i)=>layer.neurons.flatMap(neuron=>neuron.weights.map(w=>{
         const a=positions.get(w.from)!,b=positions.get(neuron.id)!;
+        if(selected===w.id)selectedEdge={id:w.id,x1:a.x+27,y1:a.y,x2:b.x-30,y2:b.y};
         return <g key={w.id} role="button" tabIndex={0} aria-pressed={selected===w.id} aria-label={`${neuronLabel(n,w.from)} → ${neuronLabel(n,neuron.id)}, weight ${w.value}`} data-network-edge={w.id}
           onClick={()=>activate(w.id)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate(w.id);}}}>
           <line className="network-edge-hit" x1={a.x+27} y1={a.y} x2={b.x-30} y2={b.y} />
           <line className={selected===w.id?'network-edge selected':'network-edge'} x1={a.x+27} y1={a.y} x2={b.x-30} y2={b.y} markerEnd="url(#network-arrow)" />
-          <text x={a.x*.6+b.x*.4} y={a.y*.6+b.y*.4-5} textAnchor="middle">{w.value>=0?'+':''}{compactNumber(w.value)}</text>
+          {labelledGaps[i]&&<text data-weight-label x={a.x*.6+b.x*.4} y={a.y*.6+b.y*.4-5} textAnchor="middle">{w.value>=0?'+':''}{diagramNumber(w.value)}</text>}
         </g>;
       })))}
       {layers.flatMap(layer=>layer.map(node=>{
@@ -54,12 +65,25 @@ function NetworkDiagramBody({store,snapshot,calculation}:{store:DocumentStore;sn
           onClick={()=>activate(node.id)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate(node.id);}}}>
           <circle className={selected===node.id?'network-node selected':'network-node'} cx={p.x} cy={p.y} r="27" />
           <text x={p.x} y={p.y+4} textAnchor="middle">{neuronLabel(n,node.id)}</text>
-          <text x={p.x} y={p.y+46} textAnchor="middle" className="network-node-value">{input?value===undefined?'—':compactNumber(value):activation?.ok?compactNumber(activation.value):displayNumber(activation)}</text>
+          <text x={p.x} y={p.y+46} textAnchor="middle" className="network-node-value">{input?value===undefined?'—':diagramNumber(value):activation?.ok?diagramNumber(activation.value):displayNumber(activation)}</text>
         </g>;
       }))}
+      {(selectedEdge||selectedNode)&&<g className="network-selection-overlay" pointerEvents="none" aria-hidden="true"
+        data-network-edge={large?selectedEdge?.id:undefined}>
+        {selectedEdge&&<>
+          <line className="network-selection-halo" {...edgeLine(selectedEdge)} />
+          <line className="network-selection-accent" {...edgeLine(selectedEdge)} />
+        </>}
+        {selectedNode&&<circle className="network-selection-accent" cx={selectedNode.x} cy={selectedNode.y} r="27" />}
+      </g>}
     </NetworkViewport>
-    <div className="network-outputs" data-network-outputs role="region" aria-label="Виходи мережі" tabIndex={0}>{n.layers.at(-1)!.neurons.map(neuron=><output key={neuron.id} data-output-id={neuron.id}>{neuronLabel(n,neuron.id)} = {displayNumber(frame?.forward?.neurons[neuron.id]?.a)}</output>)}</div>
+    <div className="network-outputs" data-network-outputs role="region" aria-label="Виходи мережі" tabIndex={0}>{n.layers.at(-1)!.neurons.map(neuron=>{
+      const value=frame?.forward?.neurons[neuron.id]?.a;
+      return <output key={neuron.id} data-output-id={neuron.id}>{neuronLabel(n,neuron.id)} = {value?.ok?<ReadonlyNumber value={value.value}/>:displayNumber(value)}</output>;
+    })}</div>
   </div>;
 }
+
+function edgeLine({x1,y1,x2,y2}: Pick<DiagramEdge,'x1'|'y1'|'x2'|'y2'>){return {x1,y1,x2,y2};}
 
 export const NetworkDiagram=memo(NetworkDiagramView,(a,b)=>a.store===b.store&&a.snapshot.document.network===b.snapshot.document.network&&a.snapshot.versions.documentEpoch===b.snapshot.versions.documentEpoch&&a.snapshot.session.selectedNetworkId===b.snapshot.session.selectedNetworkId&&a.calculation?.network===b.calculation?.network&&(a.calculation?.phase==='waiting')===(b.calculation?.phase==='waiting'));

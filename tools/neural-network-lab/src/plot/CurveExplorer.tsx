@@ -7,8 +7,10 @@ import type {InspectionTarget} from './feature-command.ts';
 import type {DocumentStore} from '../state/store.ts';
 import type {PlotDisplay} from './session.ts';
 import {displayPoint,displayViewport,worldPoint} from './coordinates/transform.ts';
+import {ReadonlyNumber} from '../ui/ReadonlyNumber.tsx';
 const names={trace:'Точка кривої',root:'Нуль',intersection:'Перетин',minimum:'Мінімум',maximum:'Максимум'};
-const number=(n:number)=>Number(n.toPrecision(9)).toString();
+const pair=([x,y]:readonly [number,number])=><>(<ReadonlyNumber value={x}/>, <ReadonlyNumber value={y}/>)</>;
+const interval=([min,max]:readonly [number,number])=><><ReadonlyNumber value={min}/> … <ReadonlyNumber value={max}/></>;
 export function CurveExplorer({store,host,getTarget,display}:{store:DocumentStore;host:RefObject<HTMLDivElement|null>;getTarget:()=>InspectionTarget|undefined;display:PlotDisplay}){
  const targetRef=useRef(getTarget);targetRef.current=getTarget;
  const [command]=useState(()=>createFeatureCommand(store,()=>targetRef.current()));
@@ -45,7 +47,7 @@ export function CurveExplorer({store,host,getTarget,display}:{store:DocumentStor
   {opened&&host.current?.closest('.plot-panel')&&createPortal(<div className="curve-explorer-body" style={{maxHeight:Math.max(60,Math.min(390,host.current.clientHeight-16))}}>
     <p>{target?'Оберіть дію для поточної кривої.':'Оберіть видимий рядок кривої та дочекайтеся побудови.'}</p>
     <label><input type="checkbox" checked={tracing} disabled={!target} onChange={event=>{setTracing(event.target.checked);if(!event.target.checked)command.cancel();}}/>Координати кривої під курсором</label>
-    {cursor&&<output aria-label="Координати курсора">Курсор: ({number(cursor[0])}, {number(cursor[1])})</output>}
+     {cursor&&<output aria-label="Координати курсора">Курсор: {pair(cursor)}</output>}
     <label>{parameter?'Параметр t/θ для trace':'X для trace'}<input aria-label={parameter?'Параметр t/θ для trace':'X для trace'} type="number" step="any" value={x} onChange={event=>{setTracing(false);setCursor(undefined);command.cancel();setX(event.target.value);}}/></label>
     <button type="button" disabled={!target||!x.trim()||!Number.isFinite(Number(x))} onClick={()=>run('trace')}>{parameter?'Точка при параметрі':'Точка при X'}</button>
     <div className="feature-actions"><button type="button" disabled={!target} onClick={()=>run('roots')}>Знайти нулі</button><button type="button" disabled={!target} onClick={()=>run('extrema')}>Знайти екстремуми</button></div>
@@ -54,10 +56,10 @@ export function CurveExplorer({store,host,getTarget,display}:{store:DocumentStor
     {state.phase==='pending'&&<p role="status">Дослідження…</p>}
     {state.phase==='error'&&<p role="status">{state.message}</p>}
     {current&&<>
-     {current.result.secondParameterDomain&&<p>Межі другого параметра: {current.result.secondParameterDomain.map(number).join(' … ')}.</p>}
-     {current.result.parameterDomain&&<p>Межі параметра: {current.result.parameterDomain.map(number).join(' … ')}.</p>}
+      {current.result.secondParameterDomain&&<p>Межі другого параметра: {interval(current.result.secondParameterDomain)}.</p>}
+      {current.result.parameterDomain&&<p>Межі параметра: {interval(current.result.parameterDomain)}.</p>}
      <p role="status">{current.result.status==='partial'?'Частковий результат: є неуточнені ділянки.':current.result.points.length?`Знайдено точок: ${current.result.points.length}.`:'На цьому інтервалі ізольованих точок не знайдено.'}</p>
-     <ol className="curve-feature-list">{current.result.points.map((point,index)=><li key={index}><output>{names[point.kind]}: ({number(point.coordinates[0])}, {number(point.coordinates[1])}){point.parameter!==undefined?` · параметр ${number(point.parameter)}`:''}{point.otherParameter!==undefined?` · другий параметр ${number(point.otherParameter)}`:''}</output>
+      <ol className="curve-feature-list">{current.result.points.map((point,index)=><li key={index}><output>{names[point.kind]}: {pair(point.coordinates)}{point.parameter!==undefined&&<> · параметр <ReadonlyNumber value={point.parameter}/></>}{point.otherParameter!==undefined&&<> · другий параметр <ReadonlyNumber value={point.otherParameter}/></>}</output>
       <button type="button" aria-label={`Скопіювати точку ${index+1}`} onClick={()=>command.save(index,false)}>Незалежна копія</button>
       <button type="button" aria-label={`Зберегти живу точку ${index+1}`} disabled={current.result.status!=='complete'} onClick={()=>command.save(index,true)}>Жива точка</button>
      </li>)}</ol>

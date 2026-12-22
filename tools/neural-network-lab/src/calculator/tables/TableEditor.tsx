@@ -5,6 +5,7 @@ import {rowsWithShuffle} from '../shuffle-rows.ts';
 import {hasRandomSource} from '../syntax/statistical-source.ts';
 import {PresentationControls} from '../PresentationControls.tsx';
 import {useEffect,useId,useRef,useState} from 'react';
+import {isPanelFocusTarget} from '../../ui/panels/panel-focus.ts';
 import type {DocumentStore} from '../../state/store.ts';
 import type {EvaluatedRow} from '../dependencies.ts';
 import {copyEditedTable as copyTable,createTableColumn} from './model.ts';
@@ -27,7 +28,7 @@ function Draft({value,epoch,label,disabled,commit,paste,diagnosticId}: {value:st
   if(!disabled&&next!==value)commit(next);
  }
  return <input value={draft??value} aria-label={label} aria-describedby={diagnosticId} aria-invalid={diagnosticId?true:undefined} disabled={disabled} autoComplete="off" spellCheck={false}
-  onChange={e=>edit(e.target.value)} onBlur={finish}
+   onChange={e=>edit(e.target.value)} onBlur={e=>{if(!isPanelFocusTarget(e.relatedTarget))finish();}}
   onKeyDown={e=>{
    if(e.nativeEvent.isComposing||e.keyCode===229)return;
    if(e.key==='Enter'){e.preventDefault();finish();}
